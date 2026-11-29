@@ -2,9 +2,9 @@ import { useContext, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { EnvContext } from '@/pages/_app'
 import { getPersonalWalletTenantId, getPersonalWalletToken } from '@/utils/portalTenant'
-import { useGuides, type GuideClient, type GuideKey } from '../../shared/guides'
+import { SECTION_TIP_KEYS, useGuides, type GuideClient, type GuideKey } from '../../shared/guides'
 
-export const TIP_KEYS: GuideKey[] = ['tip_inbox', 'tip_records', 'tip_network', 'tip_scan', 'tip_operations', 'tip_org_settings']
+export const TIP_KEYS: GuideKey[] = SECTION_TIP_KEYS
 
 const headers = () => ({ Authorization: `Bearer ${getPersonalWalletToken() || ''}` })
 

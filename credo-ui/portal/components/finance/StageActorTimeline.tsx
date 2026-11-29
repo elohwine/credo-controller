@@ -90,6 +90,7 @@ export function StageActorTimeline({
   media,
   links,
   stageExtra,
+  onOpenIntakeFile,
   title = 'Progress',
   help,
 }: {
@@ -114,11 +115,14 @@ export function StageActorTimeline({
   links?: Record<string, RelatedWorkLink[]>
   /** Extra content for one step, keyed by the progress stage (for example Request materials on Receipts). */
   stageExtra?: Record<string, React.ReactNode>
+  /** Opens a file that came with an emailed job. Without it the file is listed but cannot be opened here. */
+  onOpenIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<void>
 }) {
   // A finished job has no "current" step. Colour every stage that has been reached,
   // so a green tick shows on each done stage, not only the first.
   const timelineActive = stages.reduce((last, stage, index) => (stage.status === 'pending' ? last : index), -1)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
+  const [opening, setOpening] = useState(false)
 
   return (
     <>
@@ -205,6 +209,23 @@ export function StageActorTimeline({
           ))}
           {preview?.href && (
             <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl">
+              Open file
+            </Button>
+          )}
+          {preview?.intakeFile && onOpenIntakeFile && (
+            <Button
+              variant="light"
+              radius="xl"
+              loading={opening}
+              onClick={async () => {
+                setOpening(true)
+                try {
+                  await onOpenIntakeFile(preview.intakeFile!)
+                } finally {
+                  setOpening(false)
+                }
+              }}
+            >
               Open file
             </Button>
           )}

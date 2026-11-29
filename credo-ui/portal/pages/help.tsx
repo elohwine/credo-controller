@@ -7,6 +7,7 @@ import { showGuidesAgain } from '@/components/guides/SectionGuides'
 import { useAppGuides } from '@/lib/guides'
 import { usePortalContext } from '@/lib/portalContext'
 import { HelpAndFeedback } from '../../shared/HelpAndFeedback'
+import { whereToFindFor } from '../../shared/whereToFind'
 import { ORG_SETTINGS_GROUPS } from '../../shared/orgSettings'
 
 export default function HelpPage() {
@@ -27,6 +28,9 @@ export default function HelpPage() {
           </div>
           <HelpAndFeedback
             context={`Portal · ${from}`}
+            surface="portal"
+            places={whereToFindFor({ isOrg, role: activeOrg?.role })}
+            onOpenPlace={(path) => void router.push(path)}
             canOpenSetting={(id) => isOrg && (orgAdmin || !items.find((item) => item.id === id)?.adminOnly)}
             onOpenSetting={(id) => {
               const item = items.find((entry) => entry.id === id)
@@ -35,7 +39,7 @@ export default function HelpPage() {
             onOpenSetup={isOrg ? () => void router.push('/organization/setup') : undefined}
             onShowGuides={() => {
               void showGuidesAgain(guides.mark).then(() =>
-                notifications.show({ color: 'green', message: 'The guide is back at the top of Inbox.' }),
+                notifications.show({ color: 'green', message: 'The guide is back at the top of Inbox, and each section shows its tip again.' }),
               )
             }}
           />

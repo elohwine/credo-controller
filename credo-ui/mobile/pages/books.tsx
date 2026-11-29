@@ -3,7 +3,8 @@ import { Box, Button, Text, Title } from '@mantine/core'
 import { useRouter } from 'next/router'
 
 import AppShellMobile from '@/components/layout/AppShellMobile'
-import { getActiveOrgId } from '@/lib/auth'
+import { SectionTip } from '@/components/guides/SectionGuides'
+import { getActiveOrgId, getOrgRoleClaim } from '@/lib/auth'
 import { usePhoneOperations } from '@/lib/operations'
 import { BooksWorkspace } from '../../shared/books/BooksWorkspace'
 
@@ -25,6 +26,7 @@ export default function BooksPage() {
           Profit and loss, balance sheet, cash flow and VAT from your books; your bank statements matched to payments; and the
           accounts your accountant works from.
         </Text>
+        <SectionTip tip="tip_books" role={getOrgRoleClaim()} when={Boolean(orgTenantId)} wrap={{ marginBottom: 16 }} />
         {orgTenantId === null ? null : orgTenantId ? (
           <BooksWorkspace
             api={books}

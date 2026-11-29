@@ -5,7 +5,13 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { jest } from '@jest/globals'
 
-import { buildJobAuditTrail, jobSheetEvidence, stageMedia } from '../../../credo-ui/mobile/lib/jobAuditTrail'
+import {
+  buildJobAuditTrail,
+  jobSheetEvidence,
+  jobSourceWords,
+  missingPurchaseOrderWords,
+  stageMedia,
+} from '../../../credo-ui/mobile/lib/jobAuditTrail'
 import { fieldJobSourceOf } from '../../config/fieldJobSource'
 import { jobSheetMissing, quoteTotal } from '../../config/jobSheet'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
@@ -475,6 +481,61 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
       'user-boss',
     )
     expect(done.attachments.filter((file) => file.stage === 'RECEIPTS')).toHaveLength(2)
+  })
+
+  it('marks the office-added PO, and keeps a file added without a purpose as it was', async () => {
+    addJob('RUN-PO', { reference: 'FR-PO', assigneeId: FARAI })
+    const po = { dataUrl: `data:application/pdf;base64,${Buffer.from('%PDF-1.4 client po').toString('base64')}`, fileName: 'PO-9.pdf' }
+    const other = { dataUrl: `data:image/png;base64,${TINY_PNG}`, fileName: 'site.png' }
+    await sheets.addStageAttachments(ORG, 'RUN-PO', { stage: 'REQUEST_CREATED', files: [po], purpose: 'po' }, 'user-boss')
+    await sheets.addStageAttachments(ORG, 'RUN-PO', { stage: 'BEFORE_EVIDENCE', files: [other], purpose: 'junk' as any }, 'user-boss')
+    const state = JSON.parse((db.prepare(`SELECT output FROM workflow_runs WHERE id = 'RUN-PO'`).get() as any).output)
+    expect(state.stageAttachments.map((file: any) => [file.fileName, file.purpose])).toEqual([
+      ['PO-9.pdf', 'po'],
+      ['site.png', undefined],
+    ])
+    const run = { id: 'RUN-PO', status: 'paused', input: { reference: 'FR-PO', assigneeId: FARAI }, output: state }
+    const created = stageMedia(buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }])).REQUEST_CREATED
+    expect(created).toHaveLength(1)
+    expect(created[0].lines).toContain('Purchase order added by Tendai Owner')
+  })
+
+  it('shows where a job came from, puts email files on Job created, and says when an emailed job has no PO', () => {
+    const emailed = {
+      reference: 'EM-1',
+      sourceType: 'email',
+      sourceSender: 'stores@client.test',
+      sourceSubject: 'Leaking tap',
+      jobIntakeId: 'intake-1',
+      sourceAttachments: [{ id: 'att-1', filename: 'PO-77.pdf', mediaType: 'application/pdf', sizeBytes: 2048, sha256: 'x' }],
+    }
+    expect(jobSourceWords(emailed)).toBe('From email · stores@client.test · Leaking tap')
+    expect(jobSourceWords({ sourceType: 'import' })).toBe('Imported from a file')
+    expect(jobSourceWords({ reference: 'FR-1' })).toBe('Added by office')
+    expect(jobSourceWords({ bookedVia: 'link' })).toBe('Client booking')
+
+    const trail = buildJobAuditTrail({ id: 'R1', status: 'paused', input: emailed, output: {} }, [])
+    const files = stageMedia(trail).REQUEST_CREATED
+    expect(files).toEqual([
+      expect.objectContaining({
+        label: 'PO-77.pdf',
+        record: true,
+        intakeFile: { intakeId: 'intake-1', attachmentId: 'att-1' },
+        lines: ['Came with the email', 'From stores@client.test', '2 KB'],
+      }),
+    ])
+    expect(trail.steps.find((step) => step.id === 'created')?.details).toContain('Source: From email · stores@client.test · Leaking tap')
+    expect(missingPurchaseOrderWords(emailed)).toBe('')
+
+    const bare = { ...emailed, sourceAttachments: [] }
+    expect(missingPurchaseOrderWords(bare)).toBe('No PO or work order came with this email. Add one if you have it.')
+    expect(missingPurchaseOrderWords({ ...bare, sourceAttachmentsSkipped: 2 })).toBe(
+      '2 files in the email could not be kept. Add the PO or work order yourself.',
+    )
+    // The office adds one: the prompt goes away. Other sources never get the prompt.
+    expect(missingPurchaseOrderWords(bare, { stageAttachments: [{ id: 'a', stage: 'REQUEST_CREATED', kind: 'document', fileUri: 'data:x', purpose: 'po' }] })).toBe('')
+    expect(missingPurchaseOrderWords({ reference: 'FR-1', jobIntakeId: 'i' })).toBe('')
+    expect(missingPurchaseOrderWords({ sourceType: 'import' })).toBe('')
   })
 
   it('prices a quote from the rate card', () => {

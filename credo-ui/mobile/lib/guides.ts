@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '@/lib/api'
 import { getPersonalWalletTenantId, getPersonalWalletToken } from '@/lib/auth'
-import { useGuides, type GuideClient, type GuideKey } from '../../shared/guides'
+import { SECTION_TIP_KEYS, useGuides, type GuideClient, type GuideKey } from '../../shared/guides'
 
 const headers = () => ({ Authorization: `Bearer ${getPersonalWalletToken() || ''}` })
 
@@ -11,7 +11,7 @@ export const guideClient: GuideClient = {
   put: async (path, body) => (await api.put(path, body, { headers: headers() })).data,
 }
 
-export const TIP_KEYS: GuideKey[] = ['tip_inbox', 'tip_records', 'tip_network', 'tip_scan', 'tip_operations', 'tip_org_settings']
+export const TIP_KEYS: GuideKey[] = SECTION_TIP_KEYS
 
 export function useAppGuides() {
   const [account, setAccount] = useState<string | null>(null)

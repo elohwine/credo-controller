@@ -3,6 +3,7 @@ import { useRouter } from 'next/router'
 import { Container, Stack, Text, Title } from '@mantine/core'
 
 import Layout from '@/components/Layout'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import { usePortalOperations } from '@/lib/operations'
 import { EnvContext } from '@/pages/_app'
 import { getPersonalToken } from '@/utils/organizationContext'
@@ -28,6 +29,7 @@ export default function MyDocumentsPage() {
               Your contract, policies and certificates from the organisations you work for. Some ask you to sign to say you have read them.
             </Text>
           </div>
+          <SectionTip tip="tip_documents" />
           <MyDocuments api={api} surface="portal" focusId={focusId} notify={notify} />
         </Stack>
       </Container>

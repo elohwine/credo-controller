@@ -127,6 +127,7 @@ import {
   holdIsLive,
   holdWaitsForOrganisation,
   jobHeading,
+  jobSourceWords,
   jobSheetEvidence,
   liveHoldOf,
   purchaseReceiptsFromHandoffs,
@@ -237,7 +238,8 @@ import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers } from '../../../src/config/stageAttachment'
+import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
+import { openIntakeFile } from '../../shared/operations/openIntakeFile'
 import {
   ATTENTION_WORDS,
   JOB_CATEGORY_WORDS,
@@ -588,6 +590,7 @@ function JobEvidenceTabs({
 }) {
   const sheets = jobSheetEvidence(run?.output)
   const [attachOpen, setAttachOpen] = useState(false)
+  const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
   const [replacing, setReplacing] = useState(false)
@@ -666,9 +669,32 @@ function JobEvidenceTabs({
   return (
     <Box id={`job-receipts-${run?.id || ''}`}>
       {canAttach && operations && notify && run?.id && (
-        <Button radius="xl" variant="light" mih={48} mb="sm" fullWidth onClick={() => setAttachOpen(true)}>
-          Add a photo or file
-        </Button>
+        <Stack gap="xs" mb="sm">
+          <Button
+            radius="xl"
+            variant="light"
+            mih={48}
+            fullWidth
+            onClick={() => {
+              setAttachPurpose(undefined)
+              setAttachOpen(true)
+            }}
+          >
+            Add a photo or file
+          </Button>
+          <Button
+            radius="xl"
+            variant="light"
+            mih={48}
+            fullWidth
+            onClick={() => {
+              setAttachPurpose('po')
+              setAttachOpen(true)
+            }}
+          >
+            Add PO or work order
+          </Button>
+        </Stack>
       )}
       <Tabs
         value={tab}
@@ -711,6 +737,7 @@ function JobEvidenceTabs({
                 )}
                 whoDid={whoDidStages(auditTrail)}
                 media={stageMedia(auditTrail)}
+                onOpenIntakeFile={operations && notify ? (file) => openIntakeFile(operations, file, notify) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
                   RECEIPTS: run?.id ? (
@@ -888,6 +915,7 @@ function JobEvidenceTabs({
           surface="phone"
           runId={String(run.id)}
           pauseReason={String(run?.output?.pauseReason || '')}
+          purpose={attachPurpose}
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
@@ -8359,6 +8387,9 @@ export default function FinancePage() {
                   {heading.detail}
                 </Text>
               ) : null}
+              <Text size="xs" c="dimmed" lineClamp={1}>
+                Source: {jobSourceWords(selectedFieldRun?.output?.workflowInput || selectedFieldRun?.input)}
+              </Text>
             </Stack>
           )
         })()}

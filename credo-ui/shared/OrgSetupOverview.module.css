@@ -148,3 +148,56 @@ a.secondary {
 .resume .primary {
   margin-top: 0.875rem;
 }
+
+/* Where to find things: 72dp list items, the whole row is the touch target. */
+.place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 72px;
+  padding: 0.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--mantine-color-default-border);
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.placeText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.placeLabel {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.placeLine {
+  color: var(--mantine-color-dimmed);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.placeWhere {
+  color: var(--mantine-color-dimmed);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.placeGo {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+  font-size: 1.5rem;
+}

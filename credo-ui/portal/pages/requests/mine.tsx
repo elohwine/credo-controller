@@ -6,6 +6,7 @@ import {
 import { IconBuilding, IconChevronRight, IconFileText, IconRefresh } from '@tabler/icons-react'
 import Link from 'next/link'
 import Layout from '@/components/Layout'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import JobDepositPanel from '@/components/requests/JobDepositPanel'
 import JobAuditTrailPanel from '@/components/workflows/JobAuditTrailPanel'
 import { StageActorTimeline } from '@/components/finance/StageActorTimeline'
@@ -216,6 +217,8 @@ export default function MyRequestsPage() {
               Refresh
             </Button>
           </Group>
+
+          <SectionTip tip="tip_requests" />
 
           {loading && <Group justify="center" py="xl"><Loader size="sm" /></Group>}
           {loadError && <Alert color="red">{loadError}</Alert>}

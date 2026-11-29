@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import Layout from '@/components/Layout'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import { getOrgScopedToken, getPersonalToken, readActiveOrganization } from '@/utils/organizationContext'
 import {
     Anchor,
@@ -532,6 +533,8 @@ export default function DashboardPage() {
                             {checkOpen && <RecordCheckPanel />}
                         </Modal>
                     </Group>
+
+                    <SectionTip tip="tip_home" role={orgName ? readActiveOrganization()?.role : null} wrap={{ maxWidth: 720 }} />
 
                     {readinessPercent != null && orgName && (
                         <Group gap="xs">

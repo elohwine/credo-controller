@@ -47,6 +47,8 @@ export interface JobIntakeInput {
   sourceSubject?: string
   /** The mail conversation: later replies in it are kept on this job instead of becoming new jobs. */
   sourceConversationId?: string
+  /** Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out. */
+  sourceAttachmentsSkipped?: number
   attachments?: JobIntakeAttachmentInput[]
 }
 

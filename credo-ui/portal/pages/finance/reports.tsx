@@ -11,7 +11,8 @@ import { IconCopy, IconDeviceMobile, IconSend } from '@tabler/icons-react';
 
 import { useRequireOrgContext } from '@/lib/portalContext';
 import { usePortalOperations } from '@/lib/operations';
-import { getOrgScopedToken } from '@/utils/organizationContext';
+import { getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext';
+import { SectionTip } from '@/components/guides/SectionGuides';
 import { getPreferredTenantToken } from '@/utils/portalTenant';
 import { BooksWorkspace } from '../../../shared/books/BooksWorkspace';
 import type { AnyStatement, StatementKind } from '../../../shared/books/BooksStatements';
@@ -109,6 +110,7 @@ const FinanceReports = () => {
             Profit and loss, balance sheet, cash flow and VAT from your books; your bank statements matched to payments; and the accounts your accountant works from.
           </Text>
         </div>
+        <SectionTip tip="tip_books" role={readActiveOrganization()?.role} wrap={{ maxWidth: 720 }} />
         <BooksWorkspace
           api={books}
           surface="portal"

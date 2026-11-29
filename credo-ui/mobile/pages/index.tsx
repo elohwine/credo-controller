@@ -30,6 +30,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys, STALE_TIME } from '@/lib/queries/keys'
 import { useSessionStore } from '@/lib/state/session'
 import ActionCenter from '@/components/home/ActionCenter'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import HomeActionQueueItem, { HomeActionKind } from '@/components/home/HomeActionQueueItem'
 import {
   getContextMode,
@@ -37,6 +38,7 @@ import {
   getUserName,
   getActiveOrgLabel,
   getActiveOrgId,
+  getOrgRoleClaim,
   getPreferredToken,
   getWalletToken,
   getOrgToken,
@@ -1042,6 +1044,8 @@ export default function HomePage() {
             </Button>
           </Group>
         </Box>
+
+        <SectionTip tip="tip_home" role={isOrgContext ? getOrgRoleClaim() : null} />
 
         {isOrgContext ? (
           <>

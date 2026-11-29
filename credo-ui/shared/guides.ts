@@ -15,6 +15,12 @@ export type GuideKey =
   | 'tip_scan'
   | 'tip_operations'
   | 'tip_org_settings'
+  | 'tip_home'
+  | 'tip_people'
+  | 'tip_books'
+  | 'tip_integrations'
+  | 'tip_requests'
+  | 'tip_documents'
   | 'records_seen'
   | 'device_signin'
   | 'next_use'
@@ -94,6 +100,30 @@ export const TIP_COPY: Record<TipKey, { title: string; body: string }> = {
         title: 'Set up your organisation',
         body: 'Answer a few short questions and we prepare the rest. The checklist shows what is left.',
       },
+  tip_home: {
+    title: 'Start here',
+    body: 'The things you do most are at the top. Anything waiting for you is in Inbox. Help & Feedback lists where everything is.',
+  },
+  tip_people: {
+    title: 'Your team',
+    body: 'Add people, see who has accepted their staff card, and open payroll and time off from here.',
+  },
+  tip_books: {
+    title: 'Books and reports',
+    body: 'Reports, the bank and accounts for your organisation. Only people who handle money see this.',
+  },
+  tip_integrations: {
+    title: 'Connect what you already use',
+    body: 'Xero, SenseHR and the jobs mailbox connect here. Each card says whether it is working. Move one job at a time.',
+  },
+  tip_requests: {
+    title: 'Requests you made',
+    body: 'Leave, expenses, purchases and advances are here. Open one to see who has it now.',
+  },
+  tip_documents: {
+    title: 'Your documents',
+    body: 'Payslips and letters from the organisations you work for are kept here. Open one to read or save it.',
+  },
 }
 
 const FIELD_ROLES = new Set(['field_worker', 'technician', 'driver', 'worker'])
@@ -114,8 +144,30 @@ export function tipCopyFor(tip: TipKey, role?: string | null): { title: string; 
       return { title: 'Work to check', body: 'Jobs to sign off and requests to decide. You confirm with your staff card.' }
     }
   }
+  if (tip === 'tip_home' && FIELD_ROLES.has(value)) {
+    return { title: 'Your day starts here', body: 'Jobs given to you are under Operations. Anything waiting for you is in Inbox.' }
+  }
+  if (tip === 'tip_books' && MONEY_ROLES.has(value)) {
+    return { title: 'Your reports and accounts', body: 'Reports, the bank and accounts. Open a line to see where it came from.' }
+  }
   return TIP_COPY[tip]
 }
+
+/** Every section tip, in the order a person meets them. Both apps reset these in "Show guides again". */
+export const SECTION_TIP_KEYS: GuideKey[] = [
+  'tip_inbox',
+  'tip_records',
+  'tip_network',
+  'tip_scan',
+  'tip_operations',
+  'tip_org_settings',
+  'tip_home',
+  'tip_people',
+  'tip_books',
+  'tip_integrations',
+  'tip_requests',
+  'tip_documents',
+]
 
 type Progress = Partial<Record<GuideKey, GuideStatus>>
 interface Snapshot {

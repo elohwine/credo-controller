@@ -108,7 +108,7 @@ request/workflow model instead of a dedicated SGK job-card app:
   keep the existing flow; enabled jobs require a live photo with location before after-work evidence.
 - The board can identify unassigned jobs and highlight those waiting over a week. Operational Intake
   now persists tenant-scoped, unassigned manual submissions and source documents until an authorized
-  dispatcher assigns a worker and starts the existing FEPT run.
+  dispatcher assigns a worker and starts the existing FEPT run. Since 2026-11-29 the job shows its source, files that came by email show on the Job created step, and the office can add a PO or work order directly on the job (`docs/WORKFLOW_ALIGNMENT.md`).
 - The job detail now includes an office closeout checklist projected from the same job audit trail,
   including operational proof, customer billing, payout, and reconciliation status.
 - The existing Catalog, Inventory, quote, invoice, and reconciliation capabilities are not yet

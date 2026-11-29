@@ -69,6 +69,13 @@ function mailHealth(mail: MailStatus): Health {
   if (mail.lastError) {
     return { word: 'Needs attention', color: 'warning', line: `${mail.mailbox || 'The mailbox'} could not be read: ${mail.lastError}` }
   }
+  if (mail.signedIn === false && !mail.lastReadAt) {
+    return {
+      word: 'Needs attention',
+      color: 'warning',
+      line: `Sign in as ${mail.mailbox || 'the mailbox'} so jobs sent by email come in.`,
+    }
+  }
   const bits = [`Reads ${mail.mailbox || 'the mailbox'}`]
   if (read) bits.push(`last read ${read}`)
   if (mail.imported) bits.push(`${mail.imported} brought in`)
@@ -147,11 +154,14 @@ export function IntegrationsDashboard({
   canChange,
   notify,
   returnNote,
+  canSignInMailbox = false,
 }: {
   books: BooksApi | null
   ops: OperationsApi | null
   surface: Surface
   canChange: boolean
+  /** Owners, admins, dispatchers and managers sign the jobs mailbox in. The server checks it again. */
+  canSignInMailbox?: boolean
   notify: Notify
   /** Set when Xero sends the browser back here. */
   returnNote?: string
@@ -467,6 +477,20 @@ export function IntegrationsDashboard({
       meta: mailStatus.connected && mailStatus.repeats ? [['Possible repeats', String(mailStatus.repeats)]] : undefined,
       actions: mailStatus.connected
         ? [
+            ...(canSignInMailbox
+              ? [
+                  button(
+                    mailStatus.signedIn ? 'Sign in again' : 'Sign in',
+                    () =>
+                      void run(
+                        'mail-sign-in',
+                        async () => window.location.assign((await ops.mailSignIn()).url),
+                        'The mailbox sign-in could not be opened.',
+                      ),
+                    { key: 'mail-sign-in', variant: mailStatus.signedIn ? 'light' : 'filled' },
+                  ),
+                ]
+              : []),
             button(
               'Read now',
               () =>

@@ -30,6 +30,7 @@ import {
   STAGE_ATTACHMENT_MAX_BYTES,
   STAGE_ATTACHMENT_MAX_FILES,
   STAGE_ATTACHMENT_TYPES,
+  isStageAttachmentPurpose,
   stageAttachmentsOf,
   waitingEvidenceStage,
   type StageAttachment,
@@ -252,6 +253,7 @@ export class FieldJobSheetService {
     if (files.length === 0) throw new Error('Choose at least one photo or file')
     if (files.length > STAGE_ATTACHMENT_MAX_FILES) throw new Error(`Add up to ${STAGE_ATTACHMENT_MAX_FILES} files at a time`)
     const notes = clean(body?.notes, 500) || undefined
+    const purpose = isStageAttachmentPurpose(body?.purpose) ? body.purpose : undefined
     const existing = stageAttachmentsOf(state)
     const addedAt = new Date().toISOString()
     const fresh: StageAttachment[] = []
@@ -277,6 +279,7 @@ export class FieldJobSheetService {
         mimeType,
         sha256,
         ...(notes ? { notes } : {}),
+        ...(purpose ? { purpose } : {}),
         addedBy: by,
         addedAt,
       })

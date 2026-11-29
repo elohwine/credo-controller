@@ -34,6 +34,14 @@ describe('GuideProgressService', () => {
     expect(service.get('wallet-1').guides.getting_started).toBeUndefined()
   })
 
+  it('keeps a first-visit tip for every section that has one', () => {
+    const sections = ['tip_home', 'tip_people', 'tip_books', 'tip_integrations', 'tip_requests', 'tip_documents']
+    for (const key of sections) service.set('wallet-1', key, 'done')
+    expect(Object.keys(service.get('wallet-1').guides).sort()).toEqual([...sections].sort())
+    service.set('wallet-1', 'tip_books', 'reset')
+    expect(service.get('wallet-1').guides.tip_books).toBeUndefined()
+  })
+
   it('refuses unknown guides and statuses', () => {
     expect(() => service.set('wallet-1', 'anything', 'done')).toThrow('Unknown guide')
     expect(() => service.set('wallet-1', 'welcome', 'maybe')).toThrow('status must be')

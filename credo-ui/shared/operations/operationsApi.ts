@@ -422,6 +422,8 @@ export interface MailStatus {
   /** Settings still to be filled in on the server, by name. */
   missing?: string[]
   mailbox?: string
+  /** The mailbox has signed in once, so the server can read it as itself. */
+  signedIn?: boolean
   lastReadAt?: string
   lastError?: string
   imported?: number
@@ -1120,6 +1122,8 @@ export function operationsApi(backend: string, token: string | null | undefined)
       },
     ) => call<VanEvent>(`${base}/vans/${encodeURIComponent(vanId)}/accidents`, { method: 'POST', body }),
     mailStatus: () => call<MailStatus>('/api/platform/job-intake/mail'),
+    /** The address Microsoft opens for the mailbox to sign in. It comes back to Integrations with `mailbox=`. */
+    mailSignIn: () => call<{ url: string }>('/api/platform/job-intake/mail/microsoft/start'),
     mailSync: () =>
       call<{
         imported: number

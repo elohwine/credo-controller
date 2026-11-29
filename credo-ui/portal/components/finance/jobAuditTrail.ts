@@ -11,6 +11,7 @@ import { plainStepName } from './financeStages'
 import { fieldStageOutcome, isOrganisationJobRecord } from '../../../shared/fieldJobOutcomes'
 import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '../../../shared/relatedWork'
 import { stageAttachmentsOf, type StageAttachment } from '../../../../src/config/stageAttachment'
+import { fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../../src/config/fieldJobSource'
 
 export type AuditPerson = { userId: string; role?: string; displayName?: string; phone?: string }
 
@@ -201,7 +202,7 @@ export interface JobAuditTrail {
   records: AuditRecord[]
   holds: AuditHold[]
   stageChanges: AuditStageChange[]
-  /** Files the office added to a step for someone who could not add them. */
+  /** Files the office added to a step for someone who could not add them, and the files an emailed job came with. */
   added?: AuditAddedFile[]
 }
 
@@ -359,6 +360,69 @@ function sourceDocumentWords(input: Record<string, any>): string {
   return input.jobIntakeId ? 'No client source documents attached' : ''
 }
 
+/** Where a job came from, in the same words as the Jobs list, with who sent it when it came by email. */
+export interface JobSourceView {
+  source: FieldJobSource
+  label: string
+  detail?: string
+}
+
+export function jobSourceOf(input: Record<string, any> | null | undefined): JobSourceView {
+  const value = input || {}
+  const source = fieldJobSourceOf(value)
+  const detail =
+    source === 'email'
+      ? [String(value.sourceSender || '').trim(), String(value.sourceSubject || '').trim()].filter(Boolean).join(' · ')
+      : ''
+  return { source, label: fieldJobSourceLabel(source), ...(detail ? { detail } : {}) }
+}
+
+/** "From email · name@client.com · Subject", the one line the job heading and the first step both show. */
+export function jobSourceWords(input: Record<string, any> | null | undefined): string {
+  const view = jobSourceOf(input)
+  return [view.label, view.detail].filter(Boolean).join(' · ')
+}
+
+/** Files that came with the email, or that the office added as the PO, are the job's purchase order paperwork. */
+function hasJobPaperwork(input: Record<string, any>, state: Record<string, any>): boolean {
+  if (Array.isArray(input.sourceAttachments) && input.sourceAttachments.length > 0) return true
+  return stageAttachmentsOf(state).some((file) => file.purpose === 'po')
+}
+
+/**
+ * Said on the first step when an emailed job has no PO or work order file on it, so the office knows
+ * to add one. Other sources say nothing (an import or a form often has none, and that is normal).
+ */
+export function missingPurchaseOrderWords(input: Record<string, any>, state: Record<string, any> = {}): string {
+  if (fieldJobSourceOf(input) !== 'email' || hasJobPaperwork(input, state)) return ''
+  const left = Number(input.sourceAttachmentsSkipped || 0)
+  return left > 0
+    ? `${left} file${left === 1 ? '' : 's'} in the email could not be kept. Add the PO or work order yourself.`
+    : 'No PO or work order came with this email. Add one if you have it.'
+}
+
+/** The files an emailed job arrived with, as items on the "Job created" step. The bytes stay with the intake. */
+function emailFileItems(input: Record<string, any>): AuditAddedFile[] {
+  const intakeId = String(input.jobIntakeId || '').trim()
+  const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : []
+  if (!intakeId || files.length === 0) return []
+  const from = String(input.sourceSender || '').trim()
+  return files
+    .filter((file: any) => file && typeof file.id === 'string')
+    .map((file: any) => {
+      const kb = Math.max(1, Math.ceil(Number(file.sizeBytes || 0) / 1024))
+      return {
+        stage: 'REQUEST_CREATED',
+        item: {
+          label: String(file.filename || 'Attachment from the email'),
+          record: true,
+          intakeFile: { intakeId, attachmentId: String(file.id) },
+          lines: ['Came with the email', from ? `From ${from}` : '', Number(file.sizeBytes) > 0 ? `${kb} KB` : ''].filter(Boolean),
+        },
+      }
+    })
+}
+
 /** Directory names plus the names the job response already carries. A real name wins over "Team member". */
 export function peopleOnJob(run: any, directory: AuditPerson[] = []): AuditPerson[] {
   const attached = Array.isArray(run?.people) ? run.people : []
@@ -493,13 +557,14 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     byUserId: input.createdByUserId || input.requesterId || input.requestedBy || input.dispatcherId,
     at: run?.createdAt || run?.created_at || stageAt('REQUEST_CREATED'),
     details: [
+      `Source: ${jobSourceWords(input)}`,
       input.location ? `Site: ${String(input.location)}` : '',
       input.scheduledDate || input.scheduledFor
         ? `Scheduled for ${String(input.scheduledDate || input.scheduledFor)}`
         : '',
       moneyWords(input.amount, input.currency) ? `Job value ${moneyWords(input.amount, input.currency)}` : '',
       input.problemType ? `Problem: ${String(input.problemType)}` : '',
-      sourceDocumentWords(input),
+      missingPurchaseOrderWords(input, state) || sourceDocumentWords(input),
     ],
   })
 
@@ -840,7 +905,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     records,
     holds,
     stageChanges,
-    added: stageAttachmentsOf(state).map((file) => addedFileItem(file, people)),
+    added: [...emailFileItems(input), ...stageAttachmentsOf(state).map((file) => addedFileItem(file, people))],
   }
 }
 
@@ -848,13 +913,21 @@ function addedFileItem(file: StageAttachment, people: AuditPerson[]): AuditAdded
   const by = nameOf(file.addedBy, people)?.name
   const when = new Date(file.addedAt)
   const lines = [
-    by ? `Added by ${by}` : 'Added by the office',
+    file.purpose === 'po'
+      ? by
+        ? `Purchase order added by ${by}`
+        : 'Purchase order added by the office'
+      : by
+        ? `Added by ${by}`
+        : 'Added by the office',
     Number.isNaN(when.getTime())
       ? ''
       : `Added ${when.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
     file.notes ? `Notes: ${file.notes}` : '',
   ].filter(Boolean)
-  const label = file.fileName || (file.kind === 'photo' ? 'Photo added by the office' : 'File added by the office')
+  const label =
+    file.fileName ||
+    (file.purpose === 'po' ? 'Purchase order' : file.kind === 'photo' ? 'Photo added by the office' : 'File added by the office')
   return {
     stage: file.stage,
     item: file.kind === 'photo' ? { src: file.fileUri, label, lines } : { label, record: true, href: file.fileUri, lines },
@@ -931,6 +1004,8 @@ export interface StageMediaItem {
   lines?: string[]
   /** A file to open, such as a PDF the office added. */
   href?: string
+  /** A file that came with an emailed job. It is fetched on open, because the bytes stay with the intake. */
+  intakeFile?: { intakeId: string; attachmentId: string }
 }
 
 /** Heading for a job: the work itself, with client, site and reference underneath. */

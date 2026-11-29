@@ -66,6 +66,7 @@ import {
   jobSheetEvidence,
   peopleOnJob,
   jobHeading,
+  jobSourceWords,
   stageMedia,
   stageRelatedWork,
   whoDidStages,
@@ -82,7 +83,8 @@ import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers } from '../../../../src/config/stageAttachment'
+import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
+import { openIntakeFile } from '../../../shared/operations/openIntakeFile'
 
 const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
   details: <IconFileText size={16} />,
@@ -210,6 +212,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     !['CANCELLED', 'REVOKED'].includes(String(job?.output?.workflowStage || '').toUpperCase()) &&
     String(job?.status || '').toLowerCase() !== 'cancelled'
   const [attachOpen, setAttachOpen] = useState(false)
+  const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
     !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
@@ -224,33 +227,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const openSourceAttachment = async (attachment: any) => {
     const intakeId = String(input.jobIntakeId || '').trim()
     const attachmentId = String(attachment?.id || '').trim()
-    const token = getOrgScopedToken() || getPreferredTenantToken()
-    if (!intakeId || !attachmentId || !token) {
+    if (!intakeId || !attachmentId || !operations) {
       feedback.error('The source document is not available in this organization context.')
       return
     }
-    try {
-      const response = await axios.get(
-        `${backend}/api/platform/job-intake/${encodeURIComponent(intakeId)}/attachments/${encodeURIComponent(attachmentId)}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-      const raw = atob(String(response.data?.dataBase64 || ''))
-      const bytes = new Uint8Array(raw.length)
-      for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index)
-      const url = URL.createObjectURL(new Blob([bytes], { type: response.data.mediaType }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = response.data.filename || attachment.filename || 'job-document'
-      link.rel = 'noopener'
-      link.click()
-      URL.revokeObjectURL(url)
-    } catch (error) {
-      feedback.error(
-        axios.isAxiosError(error)
-          ? error.response?.data?.message || error.response?.data?.error || error.message
-          : 'Could not open the source document.',
-      )
-    }
+    // The same call the timeline uses, so the Documents tab and the "Job created" step open the file alike.
+    await openIntakeFile(operations, { intakeId, attachmentId }, (message) => feedback.error(message))
   }
 
   const assigneeId = String(state?.assignment?.assigneeId || state?.assigneeId || input.assigneeId || '')
@@ -634,6 +616,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 {heading.detail}
               </Text>
             )}
+            <Text size="xs" c="dimmed" lineClamp={1}>
+              Source: {jobSourceWords(input)}
+            </Text>
           </Stack>
         )
       })()}
@@ -768,9 +753,28 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         </Alert>
       )}
       {canAddFiles && operations && (
-        <Button variant="light" radius="xl" mb="md" onClick={() => setAttachOpen(true)}>
-          Add a photo or file
-        </Button>
+        <Group gap="sm" mb="md">
+          <Button
+            variant="light"
+            radius="xl"
+            onClick={() => {
+              setAttachPurpose(undefined)
+              setAttachOpen(true)
+            }}
+          >
+            Add a photo or file
+          </Button>
+          <Button
+            variant="light"
+            radius="xl"
+            onClick={() => {
+              setAttachPurpose('po')
+              setAttachOpen(true)
+            }}
+          >
+            Add PO or work order
+          </Button>
+        </Group>
       )}
       <Tabs value={tab} onChange={(value) => setTab((value as typeof tab) || 'details')}>
         <Tabs.List mb="md">
@@ -969,6 +973,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 assigneeName={assigneeName}
                 whoDid={whoDid}
                 media={mediaByStage}
+                onOpenIntakeFile={operations ? (file) => openIntakeFile(operations, file, notify) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
                   RECEIPTS: job?.id ? (
@@ -1415,6 +1420,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           surface="portal"
           runId={String(job.id)}
           pauseReason={pauseReason}
+          purpose={attachPurpose}
           api={operations}
           notify={notify}
           onSaved={onRefresh}

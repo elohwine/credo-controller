@@ -8,14 +8,21 @@ import {
   STAGE_FILE_STEPS,
   waitingEvidenceStage,
   type StageAttachmentFile,
+  type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
 import { BooksSheet } from '../books/BooksSheet'
 import type { OperationsApi } from './operationsApi'
+
+/** The step the client's PO or work order is filed on: the first one, where the job was created. */
+const PO_STEP = 'REQUEST_CREATED'
 
 /**
  * An owner, admin or supervisor adds a photo, a purchase order or a receipt to one step,
  * for someone who could not. Same sheet on the website and the phone. The files show on
  * that step of the timeline, with the photos and receipts.
+ *
+ * With `purpose="po"` it is the fallback for a job whose email brought no PO or work order (or
+ * a job made by hand): the files go on the "Job created" step and are marked as the purchase order.
  */
 export function StageAttachSheet({
   opened,
@@ -23,6 +30,7 @@ export function StageAttachSheet({
   surface,
   runId,
   pauseReason,
+  purpose,
   api,
   notify,
   onSaved,
@@ -32,13 +40,15 @@ export function StageAttachSheet({
   surface: 'portal' | 'phone'
   runId: string
   pauseReason?: string
+  purpose?: StageAttachmentPurpose
   api: OperationsApi
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onSaved: () => void
 }) {
   const phone = surface === 'phone'
-  const waiting = waitingEvidenceStage(pauseReason)
-  const [stage, setStage] = useState(waiting || 'RECEIPTS')
+  const isPo = purpose === 'po'
+  const waiting = isPo ? undefined : waitingEvidenceStage(pauseReason)
+  const [stage, setStage] = useState(isPo ? PO_STEP : waiting || 'RECEIPTS')
   const [notes, setNotes] = useState('')
   const [finishStep, setFinishStep] = useState(false)
   const [files, setFiles] = useState<File[]>([])
@@ -47,12 +57,12 @@ export function StageAttachSheet({
 
   useEffect(() => {
     if (!opened) return
-    setStage(waiting || 'RECEIPTS')
+    setStage(isPo ? PO_STEP : waiting || 'RECEIPTS')
     setNotes('')
     setFinishStep(Boolean(waiting))
     setFiles([])
     setError(null)
-  }, [opened, waiting])
+  }, [opened, waiting, isPo])
 
   const canFinish = Boolean(waiting) && stage === waiting
 
@@ -75,7 +85,7 @@ export function StageAttachSheet({
 
   const save = async () => {
     if (files.length === 0) {
-      setError('Choose at least one photo or file')
+      setError(isPo ? 'Choose the PO or work order file' : 'Choose at least one photo or file')
       return
     }
     setBusy(true)
@@ -86,10 +96,12 @@ export function StageAttachSheet({
         files: await readFiles(files),
         notes: notes.trim() || undefined,
         finishStep: canFinish && finishStep,
+        ...(isPo ? { purpose: 'po' as const } : {}),
       })
       if (result.added === 0) notify('Those files are already on this step.', 'info')
       else if (result.stepError) notify(result.stepError, 'info')
       else if (result.finished) notify('Added, and this step is finished.', 'success')
+      else if (isPo) notify('PO or work order added to the job.', 'success')
       else notify('Added to this step.', 'success')
       onSaved()
       onClose()
@@ -101,23 +113,36 @@ export function StageAttachSheet({
   }
 
   return (
-    <BooksSheet opened={opened} onClose={onClose} title="Add a photo or file" surface={surface}>
+    <BooksSheet
+      opened={opened}
+      onClose={onClose}
+      title={isPo ? 'Add the PO or work order' : 'Add a photo or file'}
+      surface={surface}
+    >
       <Stack gap="sm" p="md">
         <Text size="sm" c="dimmed">
-          For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.
+          {isPo
+            ? 'For a job whose email did not bring the client’s PO or work order. It shows on the Job created step and says the office added it. Photos and PDFs only.'
+            : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
         </Text>
-        <Select
-          label="Step"
-          data={STAGE_FILE_STEPS}
-          value={stage}
-          onChange={(value) => setStage(value || 'RECEIPTS')}
-          allowDeselect={false}
-          size={phone ? 'md' : 'sm'}
-        />
+        {!isPo && (
+          <Select
+            label="Step"
+            data={STAGE_FILE_STEPS}
+            value={stage}
+            onChange={(value) => setStage(value || 'RECEIPTS')}
+            allowDeselect={false}
+            size={phone ? 'md' : 'sm'}
+          />
+        )}
         <FileButton onChange={setFiles} accept={STAGE_ATTACHMENT_ACCEPT} multiple>
           {(props) => (
             <Button {...props} variant="light" radius="xl" mih={phone ? 48 : undefined}>
-              {files.length === 0 ? 'Choose photos or files' : `${files.length} chosen`}
+              {files.length === 0
+                ? isPo
+                  ? 'Choose the PO or work order'
+                  : 'Choose photos or files'
+                : `${files.length} chosen`}
             </Button>
           )}
         </FileButton>
@@ -126,7 +151,7 @@ export function StageAttachSheet({
         )}
         <Textarea
           label="Notes"
-          placeholder="Why these were added"
+          placeholder={isPo ? 'For example the PO number, or who sent it' : 'Why these were added'}
           value={notes}
           onChange={(event) => setNotes(event.currentTarget.value)}
           maxLength={500}
@@ -152,7 +177,7 @@ export function StageAttachSheet({
             Cancel
           </Button>
           <Button radius="xl" mih={phone ? 48 : undefined} loading={busy} onClick={() => void save()}>
-            Add to this step
+            {isPo ? 'Add to the job' : 'Add to this step'}
           </Button>
         </Group>
       </Stack>

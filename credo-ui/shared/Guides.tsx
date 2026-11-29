@@ -31,13 +31,13 @@ const Bulb = () => (
 export function GuideTip({ tip, onDismiss, role }: { tip: TipKey; onDismiss: () => void; role?: string | null }) {
   const copy = tipCopyFor(tip, role)
   return (
-    <aside className={`${styles.root} ${styles.tip}`} role="note" aria-label="Tip">
+    <aside className={`${styles.root} ${styles.tip}`} role="region" aria-label={`Tip: ${copy.title}`}>
       <span className={styles.tipIcon}><Bulb /></span>
       <div className={styles.tipText}>
         <h3>{copy.title}</h3>
         <p>{copy.body}</p>
       </div>
-      <button type="button" className={styles.ghost} onClick={onDismiss}>Got it</button>
+      <button type="button" className={styles.ghost} onClick={onDismiss} aria-label={`Got it, close the tip: ${copy.title}`}>Got it</button>
     </aside>
   )
 }

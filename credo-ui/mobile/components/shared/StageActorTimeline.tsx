@@ -89,6 +89,7 @@ export function StageActorTimeline({
   media,
   links,
   stageExtra,
+  onOpenIntakeFile,
   title = 'Progress',
   help,
 }: {
@@ -108,9 +109,12 @@ export function StageActorTimeline({
   links?: Record<string, RelatedWorkLink[]>
   /** Extra content for one step, keyed by the progress stage (for example Request materials on Receipts). */
   stageExtra?: Record<string, React.ReactNode>
+  /** Opens a file that came with an emailed job. Without it the file is listed but cannot be opened here. */
+  onOpenIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<void>
 }) {
   const active = stages.reduce((last, stage, index) => (stage.status === 'pending' ? last : index), -1)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
+  const [opening, setOpening] = useState(false)
 
   return (
     <>
@@ -194,6 +198,24 @@ export function StageActorTimeline({
           {preview?.lines?.map((line) => <Text key={line} size="sm">{line}</Text>)}
           {preview?.href && (
             <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl" mih={48}>
+              Open file
+            </Button>
+          )}
+          {preview?.intakeFile && onOpenIntakeFile && (
+            <Button
+              variant="light"
+              radius="xl"
+              mih={48}
+              loading={opening}
+              onClick={async () => {
+                setOpening(true)
+                try {
+                  await onOpenIntakeFile(preview.intakeFile!)
+                } finally {
+                  setOpening(false)
+                }
+              }}
+            >
               Open file
             </Button>
           )}

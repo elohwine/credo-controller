@@ -3,6 +3,7 @@ import { Box, Button, Text, Title } from '@mantine/core'
 import { useRouter } from 'next/router'
 
 import AppShellMobile from '@/components/layout/AppShellMobile'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import { getActiveOrgId, getOrgRoleClaim } from '@/lib/auth'
 import { usePhoneOperations } from '@/lib/operations'
 import { PeopleDirectory } from '../../shared/people/PeopleDirectory'
@@ -30,6 +31,7 @@ export default function PeoplePage() {
         <Text size="sm" c="dimmed" mb="md">
           One list for your team. Add people, manage app access, and see their staff number, van and work.
         </Text>
+        <SectionTip tip="tip_people" when={Boolean(orgTenantId)} wrap={{ marginBottom: 16 }} />
         {orgTenantId ? (
           <PeopleDirectory
             api={api}

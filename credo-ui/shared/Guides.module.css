@@ -31,7 +31,7 @@
 .tipText { flex: 1; min-width: 0; padding-top: 1px; }
 .tipText h3 { font-size: 14px; font-weight: 600; }
 .tipText p { margin-top: 2px; color: var(--muted); font-size: 13px; text-wrap: pretty; }
-.ghost { flex-shrink: 0; min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blue); font-weight: 600; font-size: 13px; }
+.ghost { flex-shrink: 0; min-height: 48px; min-width: 48px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blue); font-weight: 600; font-size: 13px; }
 
 /* Getting started */
 .checklist { padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); box-shadow: 0 6px 18px #123e5908; }

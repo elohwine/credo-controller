@@ -451,6 +451,7 @@ export class MicrosoftGraphMailIntakeService {
         sourceSender: sender || undefined,
         sourceSubject: subject || undefined,
         sourceConversationId: message.conversationId ? String(message.conversationId).slice(0, 500) : undefined,
+        sourceAttachmentsSkipped: left > 0 ? left : undefined,
       }
       let saved
       try {

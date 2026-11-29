@@ -8,6 +8,7 @@ import ReceiptProofField, { receiptProofPayload, type ReceiptProof } from '@/com
 import { IconFileText, IconBuilding, IconChevronRight, IconRefresh } from '@tabler/icons-react';
 import { useRouter } from 'next/router';
 import AppShellMobile from '@/components/layout/AppShellMobile';
+import { SectionTip } from '@/components/guides/SectionGuides';
 import JobDepositPanel from '@/components/requests/JobDepositPanel';
 import EmptyState from '@/components/shared/EmptyState';
 import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel';
@@ -298,6 +299,8 @@ export default function MyRequestsPage() {
             </Button>
           </Group>
         </Box>
+
+        <SectionTip tip="tip_requests" wrap={{ padding: '16px 16px 0' }} />
 
         {rows.length === 0 ? (
           <Box p="md">

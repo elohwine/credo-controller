@@ -3,6 +3,7 @@ import { feedbackChannels, helpTopics, type HelpTopic } from './orgHelp'
 import { ORG_SETTINGS_GROUPS, type OrgSettingsItemId } from './orgSettings'
 import styles from './OrgSetupOverview.module.css'
 import { PRODUCT_NAME } from '../../src/config/productEdition'
+import type { WherePlace } from './whereToFind'
 
 const settingLabel = (id: OrgSettingsItemId) =>
   ORG_SETTINGS_GROUPS.flatMap((group) => group.items).find((item) => item.id === id)?.label ?? 'Settings'
@@ -14,7 +15,14 @@ export function HelpAndFeedback({
   onOpenSetting,
   onOpenSetup,
   onShowGuides,
+  places,
+  surface,
+  onOpenPlace,
 }: {
+  /** The places this person can open, from `whereToFindFor`. Left out, the list is not shown. */
+  places?: WherePlace[]
+  surface?: 'portal' | 'phone'
+  onOpenPlace?: (path: string) => void
   /** Where the person came from, added to the feedback message. */
   context: string
   canOpenSetting: (id: OrgSettingsItemId) => boolean
@@ -22,6 +30,7 @@ export function HelpAndFeedback({
   onOpenSetup?: () => void
   onShowGuides?: () => void
 }) {
+  const placesId = useId()
   const topicsId = useId()
   const feedbackId = useId()
   const channels = feedbackChannels(context)
@@ -59,6 +68,38 @@ export function HelpAndFeedback({
 
   return (
     <div className={styles.overview}>
+      {places && places.length > 0 && onOpenPlace && (
+        <section aria-labelledby={placesId}>
+          <h3 id={placesId} className={styles.title}>
+            Where to find things
+          </h3>
+          <p className={styles.muted}>Tap a place to open it.</p>
+          <ul className={styles.list}>
+            {places.map((place) => {
+              const spot = surface === 'phone' ? place.phone : place.portal
+              return (
+                <li key={place.id}>
+                  <button
+                    type="button"
+                    className={styles.place}
+                    onClick={() => onOpenPlace(spot.path)}
+                    aria-label={`${place.label}. ${place.line} ${spot.where}. Opens it.`}
+                  >
+                    <span className={styles.placeText}>
+                      <span className={styles.placeLabel}>{place.label}</span>
+                      <span className={styles.placeLine}>{place.line}</span>
+                      <span className={styles.placeWhere}>{spot.where}</span>
+                    </span>
+                    <span aria-hidden="true" className={styles.placeGo}>
+                      ›
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby={topicsId}>
         <h3 id={topicsId} className={styles.title}>
           Common questions

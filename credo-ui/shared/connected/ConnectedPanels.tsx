@@ -261,3 +261,10 @@ export function xeroReturnNote(xero: string, reason: string): string {
   if (xero === 'error') return reason || 'Xero could not be connected. Try again.'
   return ''
 }
+
+/** What to say when Microsoft sends the browser back from the jobs mailbox sign-in. Never a token. */
+export function mailboxReturnNote(mailbox: string, reason: string): string {
+  if (mailbox === 'connected') return 'Signed in to the jobs mailbox.'
+  if (mailbox === 'error') return reason || 'The jobs mailbox could not be signed in. Try again.'
+  return ''
+}

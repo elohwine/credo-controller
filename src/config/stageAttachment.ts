@@ -15,8 +15,16 @@ export interface StageAttachment {
   mimeType: string
   sha256: string
   notes?: string
+  /** `po` when the office added the client's purchase order or work order. Absent on every older file. */
+  purpose?: StageAttachmentPurpose
   addedBy: string
   addedAt: string
+}
+
+export type StageAttachmentPurpose = 'po'
+
+export function isStageAttachmentPurpose(value: unknown): value is StageAttachmentPurpose {
+  return value === 'po'
 }
 
 export interface StageAttachmentFile {
@@ -28,6 +36,8 @@ export interface StageAttachmentInput {
   stage: string
   files: StageAttachmentFile[]
   notes?: string
+  /** `po` marks the files as the client's purchase order or work order. */
+  purpose?: StageAttachmentPurpose
   /** When the job is waiting at this very photo or receipt step, finish it with these files. */
   finishStep?: boolean
 }

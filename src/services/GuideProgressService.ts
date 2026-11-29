@@ -12,6 +12,13 @@ export const GUIDE_KEYS = [
   'tip_scan',
   'tip_operations',
   'tip_org_settings',
+  // First-visit tips for the other sections. Jobs keeps `tip_operations`; Help lists where things are instead of a tip.
+  'tip_home',
+  'tip_people',
+  'tip_books',
+  'tip_integrations',
+  'tip_requests',
+  'tip_documents',
   // Set when the person has opened Records and seen at least one saved card there.
   'records_seen',
   // Phone-only prompt. Closing the shared checklist must not hide this step.

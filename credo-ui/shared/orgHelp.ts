@@ -47,6 +47,28 @@ const ALL_HELP_TOPICS: HelpTopic[] = [
     setting: 'team',
   },
   {
+    id: 'emailed-jobs',
+    question: 'Where do emailed jobs appear?',
+    answer:
+      'In Jobs, with the source "From email" and who sent it. Files that came with the email are on the Job created step of the timeline. If no PO or work order came, add one with "Add PO or work order".',
+  },
+  {
+    id: 'jobs-mailbox',
+    question: 'How do I connect the jobs mailbox?',
+    answer:
+      'Open Integrations, find the Microsoft 365 mailbox card and choose Sign in. Sign in as the mailbox itself. Owners, admins, dispatchers and managers can do this. The mailbox is read every two minutes after that.',
+  },
+  {
+    id: 'my-documents',
+    question: 'Where are my payslips and documents?',
+    answer: 'In My documents. On the phone, open it from Home. On the website, it is under Work in the menu.',
+  },
+  {
+    id: 'books-access',
+    question: 'Who can see Books?',
+    answer: 'Owners, admins and the people who handle money, such as accountants and finance managers.',
+  },
+  {
     id: 'hidden',
     question: 'Why can I not see some settings?',
     answer: 'Payments, roles, records and connected systems are only shown to organisation owners and admins.',

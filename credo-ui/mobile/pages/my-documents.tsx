@@ -3,6 +3,7 @@ import { useRouter } from 'next/router'
 import { Box, Text, Title } from '@mantine/core'
 
 import AppShellMobile from '@/components/layout/AppShellMobile'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import { API_BASE_URL } from '@/lib/api'
 import { getPersonalWalletToken, getWalletToken } from '@/lib/auth'
 import { usePhoneOperations } from '@/lib/operations'
@@ -26,6 +27,7 @@ export default function MyDocumentsPage() {
         <Text size="sm" c="dimmed" mb="md">
           Your contract, policies and certificates from the organisations you work for. Some ask you to sign to say you have read them.
         </Text>
+        <SectionTip tip="tip_documents" wrap={{ marginBottom: 16 }} />
         <MyDocuments api={api} surface="phone" focusId={focusId} notify={notify} />
       </Box>
     </AppShellMobile>

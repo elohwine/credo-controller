@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import { IconBeach, IconChevronRight, IconChecklist, IconReceipt, IconReceipt2, IconUsers } from '@tabler/icons-react';
 import Layout from '@/components/Layout';
+import { SectionTip } from '@/components/guides/SectionGuides';
 import { formatCurrency } from '@/lib/theme';
 import { EnvContext } from '@/pages/_app';
 import { requestStatusWords } from '@/lib/requestCatalog';
@@ -125,6 +126,8 @@ export default function HRHub() {
             The people who work for {org?.name || 'this organisation'}: their details, what they can do in the app, and what is waiting on them.
           </Text>
         </div>
+
+        <SectionTip tip="tip_people" wrap={{ maxWidth: 720 }} />
 
         {error && <Text c="red" size="sm">{error}</Text>}
 
