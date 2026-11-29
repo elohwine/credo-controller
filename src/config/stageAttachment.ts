@@ -1,0 +1,96 @@
+/**
+ * A file the office adds to one step of a job for someone who could not add it themselves:
+ * a photo, a purchase order, a receipt. It sits on the step's timeline next to what the worker
+ * added, with who added it. Read by the server, the website and the phone.
+ */
+
+export interface StageAttachment {
+  id: string
+  /** Timeline stage the file belongs to (`RECEIPTS`, `BEFORE_EVIDENCE`, `ASSIGNED`, …). */
+  stage: string
+  kind: 'photo' | 'document'
+  /** `data:` URL. A photo shows inline; a PDF opens as a file. */
+  fileUri: string
+  fileName?: string
+  mimeType: string
+  sha256: string
+  notes?: string
+  addedBy: string
+  addedAt: string
+}
+
+export interface StageAttachmentFile {
+  dataUrl: string
+  fileName?: string
+}
+
+export interface StageAttachmentInput {
+  stage: string
+  files: StageAttachmentFile[]
+  notes?: string
+  /** When the job is waiting at this very photo or receipt step, finish it with these files. */
+  finishStep?: boolean
+}
+
+export interface StageAttachmentResult {
+  attachments: StageAttachment[]
+  added: number
+  /** The waiting step was finished with these files. */
+  finished: boolean
+  /** Why the step could not be finished; the files were still added to the step. */
+  stepError?: string
+}
+
+export const STAGE_ATTACHMENT_MAX_FILES = 6
+export const STAGE_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024
+export const STAGE_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'] as const
+/** For a file picker's `accept`. */
+export const STAGE_ATTACHMENT_ACCEPT = STAGE_ATTACHMENT_TYPES.join(',')
+
+/** The photo and receipt steps a waiting job can take from an upload, by the stage they sit on. */
+export const EVIDENCE_PHASE_FOR_STAGE: Record<string, 'before' | 'receipt' | 'after'> = {
+  BEFORE_EVIDENCE: 'before',
+  RECEIPTS: 'receipt',
+  EVIDENCE_CAPTURED: 'after',
+}
+
+/** Steps a file can be added to, in the order they happen on a field job. */
+export const STAGE_FILE_STEPS: Array<{ value: string; label: string }> = [
+  { value: 'REQUEST_CREATED', label: 'Job created' },
+  { value: 'ASSIGNED', label: 'Assigned' },
+  { value: 'IN_PROGRESS', label: 'Job started' },
+  { value: 'ARRIVAL', label: 'Arrived on site' },
+  { value: 'SITE_INSPECTION', label: 'Site inspection' },
+  { value: 'RISK_ASSESSMENT', label: 'Safety check' },
+  { value: 'BEFORE_EVIDENCE', label: 'Before photos' },
+  { value: 'RECEIPTS', label: 'Receipts' },
+  { value: 'WORK', label: 'Work in progress' },
+  { value: 'EVIDENCE_CAPTURED', label: 'After photos' },
+  { value: 'COMPLETION_REVIEW', label: 'Work review' },
+  { value: 'ACKNOWLEDGED', label: 'Signed off' },
+  { value: 'CLIENT_INVOICE', label: 'Client invoice' },
+  { value: 'PAYMENT_TRIGGERED', label: 'Payment' },
+  { value: 'RECEIPT_ISSUED', label: 'Receipt issued' },
+  { value: 'RECONCILED', label: 'Reconciled' },
+]
+
+/** Owners, admins, supervisors and the people who book jobs. The server checks this again. */
+export function canAddFilesForOthers(role: unknown): boolean {
+  return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager'].includes(String(role || '').toLowerCase())
+}
+
+/** The stage of the photo or receipt step a paused job is waiting at, if any. */
+export function waitingEvidenceStage(pauseReason: unknown): string | undefined {
+  const reason = String(pauseReason || '').toLowerCase()
+  return Object.entries(EVIDENCE_PHASE_FOR_STAGE).find(([, phase]) => reason === `await_evidence_${phase}`)?.[0]
+}
+
+/** Files the office added to a job, oldest first. Tolerates a run saved before they existed. */
+export function stageAttachmentsOf(state: unknown): StageAttachment[] {
+  const list = (state as { stageAttachments?: unknown } | null | undefined)?.stageAttachments
+  if (!Array.isArray(list)) return []
+  return list.filter(
+    (item): item is StageAttachment =>
+      Boolean(item) && typeof item.stage === 'string' && typeof item.fileUri === 'string' && typeof item.id === 'string',
+  )
+}

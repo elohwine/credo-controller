@@ -1,4 +1,4 @@
-import { editionHasPresetSetup } from '../config/productEdition'
+import { editionHasPresetSetup, editionStaffCardSignsIn } from '../config/productEdition'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { ROLE_FALLBACK_BY_STAGE_ACTION } from './OrgWorkflowActorService'
 
@@ -216,8 +216,16 @@ export class GettingStartedService {
        WHERE tenant_id = ? AND source_type = 'platform_identity' AND accepted_at IS NOT NULL LIMIT 1`,
       ownerTenantId,
     )
+    // Where the staff card signs people in, invited members get no identity card: nothing to accept.
+    const identityNotNeeded =
+      editionStaffCardSignsIn() &&
+      !exists(
+        `SELECT 1 FROM wallet_pending_offers
+         WHERE tenant_id = ? AND source_type = 'platform_identity' AND resolved_at IS NULL LIMIT 1`,
+        ownerTenantId,
+      )
     return {
-      identityCard: identityAccepted,
+      identityCard: identityAccepted || identityNotNeeded,
       deviceSignIn: exists(
         `SELECT 1 FROM device_keys WHERE wallet_tenant_id = ? AND revoked_at IS NULL AND key_usage = 'login' LIMIT 1`,
         ownerTenantId,

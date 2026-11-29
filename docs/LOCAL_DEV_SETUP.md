@@ -311,14 +311,18 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 
 Jobs mailbox (optional, SGK): leave these unset to keep the mailbox off. With them set, the API reads
 the mailbox every `MICROSOFT_GRAPH_POLL_SECONDS` and puts each new job mail under Waiting to be booked.
-This is the same app-only sign-in the LDK website uses to read its mailbox, with the same setting
-names (the older `MS_GRAPH_*` names still work). Drafts and no-reply or bounce mail are read but not
-turned into jobs. If some settings are missing, the API log at start-up lists them by name.
+The setting names match the LDK website (the older `MS_GRAPH_*` names still work). Drafts and no-reply
+or bounce mail are read but not turned into jobs. If some settings are missing, the API log at start-up
+lists them by name.
 
-What the organisation provides: its own Entra app registration with the `Mail.Read` **application**
-permission and admin consent, a client secret (the value, not its id), and the mailbox address. Do not
-reuse another company's app. Because that permission reaches every mailbox in the tenant, limit the app
-to the one jobs mailbox with an Exchange application access policy.
+The mailbox signs in once as itself. `GET /api/platform/job-intake/mail/microsoft/start` returns the
+Microsoft address to open. The redirect lands on
+`/api/platform/job-intake/mail/microsoft/callback`, which must be registered on the Entra app, and the
+server keeps a refresh token so it can keep reading. The scopes are `User.Read`, `Mail.Read`,
+`Mail.Send`, `Calendars.ReadWrite`, `BookingsAppointment.ReadWrite.All`, `Bookings.ReadWrite.All`, and
+`offline_access`. The account that signs in must be the jobs mailbox. The token is never returned by
+the API. An organisation that already has admin consent for application `Mail.Read` can leave the
+mailbox unsigned-in; the app then signs in on its own. Do not reuse another company's app.
 
 ```env
 MICROSOFT_GRAPH_TENANT_ID=<azure-tenant-id>

@@ -184,6 +184,8 @@ export interface RunHandoffsView {
     currency: string
     nextDueDate?: string
     paymentLinkId?: string
+    /** Amounts owed on this job, so the screen can say which one is in Xero. */
+    obligationIds?: string[]
   }
 }
 
@@ -904,7 +906,8 @@ export class WorkflowHandoffService {
                 COALESCE(SUM(o.original_amount - o.balance_due), 0) AS settledAmount,
                 MAX(o.currency) AS currency,
                 MIN(CASE WHEN o.status IN ('open', 'partially_settled') THEN o.due_date END) AS nextDueDate,
-                MIN(CASE WHEN p.status = 'active' THEN p.id END) AS paymentLinkId
+                MIN(CASE WHEN p.status = 'active' THEN p.id END) AS paymentLinkId,
+                GROUP_CONCAT(o.id) AS obligationIds
            FROM business_transactions t
            JOIN financial_obligations o ON o.business_transaction_id = t.id AND o.direction = 'receivable'
            LEFT JOIN payment_links p ON p.obligation_id = o.id
@@ -922,6 +925,7 @@ export class WorkflowHandoffService {
       currency: row.currency || 'USD',
       nextDueDate: row.nextDueDate || undefined,
       paymentLinkId: row.paymentLinkId || undefined,
+      obligationIds: String(row.obligationIds || '').split(',').filter(Boolean),
     }
   }
 

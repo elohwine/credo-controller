@@ -10,6 +10,7 @@
 import { plainStepName } from './financeStages'
 import { fieldStageOutcome, isOrganisationJobRecord } from '../../../shared/fieldJobOutcomes'
 import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '../../../shared/relatedWork'
+import { stageAttachmentsOf, type StageAttachment } from '../../../../src/config/stageAttachment'
 
 export type AuditPerson = { userId: string; role?: string; displayName?: string; phone?: string }
 
@@ -200,6 +201,14 @@ export interface JobAuditTrail {
   records: AuditRecord[]
   holds: AuditHold[]
   stageChanges: AuditStageChange[]
+  /** Files the office added to a step for someone who could not add them. */
+  added?: AuditAddedFile[]
+}
+
+/** One file the office added, on the timeline stage it belongs to. */
+export interface AuditAddedFile {
+  stage: string
+  item: StageMediaItem
 }
 
 /** Office closeout at a glance: steps finished (or not needed) and the ones still to do, in order. */
@@ -604,7 +613,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       id,
       title,
       status: done ? 'done' : pauseReason === pause ? 'active' : 'pending',
-      byUserId: evidence?.capturedBy,
+      byUserId: evidence?.addedBy || evidence?.capturedBy,
       at: evidence?.capturedAt,
       deviceAt: evidence?.deviceCapturedAt,
       proof: evidence?.vcType ? 'Record attached' : evidence?.evidenceHash ? 'Sealed photo' : undefined,
@@ -612,6 +621,9 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       details: [
         count > 1 ? `${count} photos` : count === 1 ? '1 photo' : '',
         gpsWords(evidence?.gps) || '',
+        evidence?.addedBy && evidence?.capturedBy && evidence.addedBy !== evidence.capturedBy
+          ? `Added for ${nameOf(evidence.capturedBy, people)?.name || 'the worker'}`
+          : '',
         evidence?.notes ? `Notes: ${String(evidence.notes)}` : '',
       ],
       photos: photoList(evidence),
@@ -828,6 +840,24 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     records,
     holds,
     stageChanges,
+    added: stageAttachmentsOf(state).map((file) => addedFileItem(file, people)),
+  }
+}
+
+function addedFileItem(file: StageAttachment, people: AuditPerson[]): AuditAddedFile {
+  const by = nameOf(file.addedBy, people)?.name
+  const when = new Date(file.addedAt)
+  const lines = [
+    by ? `Added by ${by}` : 'Added by the office',
+    Number.isNaN(when.getTime())
+      ? ''
+      : `Added ${when.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+    file.notes ? `Notes: ${file.notes}` : '',
+  ].filter(Boolean)
+  const label = file.fileName || (file.kind === 'photo' ? 'Photo added by the office' : 'File added by the office')
+  return {
+    stage: file.stage,
+    item: file.kind === 'photo' ? { src: file.fileUri, label, lines } : { label, record: true, href: file.fileUri, lines },
   }
 }
 
@@ -899,6 +929,8 @@ export interface StageMediaItem {
   record?: boolean
   /** What the step or record actually says, in plain words. */
   lines?: string[]
+  /** A file to open, such as a PDF the office added. */
+  href?: string
 }
 
 /** Heading for a job: the work itself, with client, site and reference underneath. */
@@ -977,6 +1009,7 @@ export function stageMedia(trail: JobAuditTrail): Record<string, StageMediaItem[
     }
     out[stageKey] = items
   }
+  for (const file of trail.added || []) out[file.stage] = [...(out[file.stage] || []), file.item]
   return out
 }
 
@@ -1025,11 +1058,22 @@ export interface JobSheetPhoto {
   notes?: string
 }
 
+/** A PDF or other file the office added. Shown with the receipt photos, and opened as a file. */
+export interface JobSheetAddedFile {
+  key: string
+  label: string
+  href: string
+  notes?: string
+  stage: string
+}
+
 export interface JobSheetEvidence {
   before?: JobSheetPhoto
   after?: JobSheetPhoto
   otherPhotos: JobSheetPhoto[]
   receiptPhotos: JobSheetPhoto[]
+  /** PDFs the office added. Photos are in `otherPhotos` and `receiptPhotos`. */
+  addedDocuments: JobSheetAddedFile[]
   supplierReceipts: Array<{ supplierName: string; reference: string; amount: string }>
   records: Array<{ type: string; label: string; to?: string }>
   /** Minutes between the before and after photos, when both have a time. */
@@ -1074,6 +1118,19 @@ function sheetMinutesBetween(a?: string, b?: string): string | undefined {
   if (mins < 60) return `${mins} min`
   const hours = Math.floor(mins / 60)
   return `${hours} h ${mins % 60} min`
+}
+
+function addedSheetPhoto(file: StageAttachment): JobSheetPhoto {
+  return {
+    key: `added-${file.id}`,
+    phase: file.stage === 'RECEIPTS' ? 'receipt' : 'added',
+    label: file.stage === 'RECEIPTS' ? 'Receipt added by the office' : 'Photo added by the office',
+    photoUri: file.fileUri,
+    extras: [],
+    sealed: false,
+    capturedAt: file.addedAt,
+    notes: file.notes,
+  }
 }
 
 function sheetPhoto(ev: any, index: number): JobSheetPhoto {
@@ -1121,6 +1178,21 @@ export function jobSheetEvidence(state: any): JobSheetEvidence {
   const isReceipt = (item: any) => String(item?.type || item?.phase || '').toLowerCase() === 'receipt'
   const photos = evidence.filter((item) => !isReceipt(item)).map(sheetPhoto)
   const receiptPhotos = evidence.filter((item) => isReceipt(item) && !item.skipped).map(sheetPhoto)
+  const addedDocuments: JobSheetAddedFile[] = []
+  for (const file of stageAttachmentsOf(state)) {
+    if (file.kind !== 'photo') {
+      addedDocuments.push({
+        key: `added-${file.id}`,
+        label: file.fileName || 'File added by the office',
+        href: file.fileUri,
+        notes: file.notes,
+        stage: file.stage,
+      })
+      continue
+    }
+    const photo = addedSheetPhoto(file)
+    ;(file.stage === 'RECEIPTS' ? receiptPhotos : photos).push(photo)
+  }
   const before = photos.find((item) => item.phase === 'before')
   const after = photos.find((item) => item.phase === 'after')
   const supplierReceipts = (Array.isArray(state?.receipts) ? state.receipts : []).map((vc: any) => ({
@@ -1147,6 +1219,7 @@ export function jobSheetEvidence(state: any): JobSheetEvidence {
     after,
     otherPhotos: photos.filter((item) => item !== before && item !== after),
     receiptPhotos,
+    addedDocuments,
     supplierReceipts,
     records,
     workDuration: sheetMinutesBetween(beforeAt, afterAt),

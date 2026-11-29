@@ -73,7 +73,7 @@ export const DEFAULT_JOB_SHEET: JobSheetItem[] = [
   { id: 'tested', label: 'Tested and working', kind: 'check' },
 ]
 
-export const MAX_SIGNATURE_DATA_URL = 300_000
+export { MAX_SIGNATURE_DATA_URL } from './signature'
 
 export function jobSheetItemsError(items: unknown): string | undefined {
   if (!Array.isArray(items) || items.length === 0) return 'Add at least one line to the job sheet.'

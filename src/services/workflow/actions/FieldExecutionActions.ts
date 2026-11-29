@@ -814,6 +814,14 @@ export class FieldExecutionActions {
       holdsCleared: holdsCleared.length || undefined,
     })
 
+    if (name === 'arrival' && completedBy && context.tenantId && context.runId) {
+      const gps = (check.value as { gps?: { lat?: number; lng?: number } }).gps
+      const { tenantId, runId } = context
+      void import('../../AttendanceService')
+        .then(({ attendanceService }) => attendanceService.startDayFromArrival(tenantId, String(completedBy), runId, gps))
+        .catch(() => undefined)
+    }
+
     emitFeptOutboxEvent({
       context,
       topic: 'field.checkpoint.completed',
@@ -1347,7 +1355,11 @@ export class FieldExecutionActions {
     const receiptVc = context.input?.receiptVc
     const isVcEvidence = !!(performanceVc || receiptVc)
 
+    const workerId = context.input?.assigneeId || context.state.assignment?.assigneeId
+    const actedBy = typeof context.input?.actedByUserId === 'string' ? context.input.actedByUserId : undefined
     const evidence = {
+      // Someone other than the worker sent these for them (an owner, admin or supervisor).
+      addedBy: actedBy && workerId && actedBy !== workerId ? actedBy : undefined,
       evidenceHash: context.input?.evidenceHash || performanceVc?.id || receiptVc?.id,
       gps: context.input?.gps || performanceVc?.credentialSubject?.location || receiptVc?.credentialSubject?.location,
       photoUri:

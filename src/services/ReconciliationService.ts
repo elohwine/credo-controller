@@ -63,6 +63,7 @@ export type ReconciliationEventType =
   | 'FAILED_VISIT_REBOOKED'
   | 'JOB_SHEET_SAVED'
   | 'STORE_SIGNED'
+  | 'STAGE_FILES_ADDED'
   | 'ARRIVAL_CONFIRMED'
   | 'COMPLETION_REVIEWED'
   | 'JOB_STARTED'

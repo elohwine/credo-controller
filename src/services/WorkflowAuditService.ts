@@ -47,6 +47,7 @@ const EVENT_LABELS: Record<string, string> = {
   FAILED_VISIT_REBOOKED: 'Job re-booked',
   JOB_SHEET_SAVED: 'Job sheet filled in',
   STORE_SIGNED: 'Signed by the store',
+  STAGE_FILES_ADDED: 'Files added to a step',
   ARRIVAL_CONFIRMED: 'Arrival confirmed',
   WORK_EVIDENCE_BEFORE: 'Before-work evidence recorded',
   WORK_EVIDENCE_AFTER: 'After-work evidence recorded',

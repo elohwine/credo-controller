@@ -1,7 +1,8 @@
 /**
  * What each team member still has to do before they can act for the organization,
  * in the words the team list uses: has the app, identity card, and one staff card.
- * The staff card carries their role and every step they confirm.
+ * The staff card carries their role and every step they confirm. Where the staff card also signs
+ * people in (`editionStaffCardSignsIn`, the SGK edition), there is no identity card step.
  *
  * Reads `wallet_pending_offers` (what was sent, whether it was accepted, and the claims on the
  * accepted card). Accepted cards sit in the person's Credo wallet, so the accepted offer row is
@@ -17,6 +18,7 @@ import {
   type EmployeeOrgAccess,
 } from '../config/credentials/EmployeeVC'
 import { PLATFORM_IDENTITY_VC_TYPE } from '../config/credentials/PlatformIdentityVC'
+import { editionStaffCardSignsIn } from '../config/productEdition'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { getWalletCredentialsByWalletId } from '../persistence/WalletCredentialRepository'
 import { rootLogger } from '../utils/pinoLogger'
@@ -162,13 +164,50 @@ export class OrgMemberOnboardingService {
     return false
   }
 
+  /** Every identity card this wallet saved is logged at accept time, even when the inbox row was not matched. */
+  private identityLogged(walletTenantId: string): boolean {
+    try {
+      return Boolean(
+        DatabaseManager.getDatabase()
+          .prepare(`SELECT 1 FROM vc_issuance_log WHERE tenant_id = ? AND vc_type LIKE ? LIMIT 1`)
+          .get(walletTenantId, `%${PLATFORM_IDENTITY_VC_TYPE}%`),
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private identityRows(walletTenantId: string) {
+    // The sign-in card only: the optional "Age verification" card shares the type under `<wallet>:age_verification`.
+    const rows = this.offersFor(walletTenantId, PLATFORM_IDENTITY_OFFER_SOURCE_TYPE, walletTenantId)
+    const acceptedRow = rows.find((row) => row.accepted_at && !isWithdrawn(row))
+    // A card they accepted keeps working when a fresh copy is sent later (name fixed on joining, "Send again").
+    const held =
+      Boolean(acceptedRow) || this.holds(walletTenantId, PLATFORM_IDENTITY_VC_TYPE) || this.identityLogged(walletTenantId)
+    return { rows, acceptedRow, held, fromRows: stateFromRows(rows) }
+  }
+
+  /**
+   * Whether this wallet has the platform identity card, without the team list's allowance for
+   * accounts that accepted it at sign-up before inbox rows existed: no row and no saved card is `not_sent`.
+   */
+  public identityCardState(walletTenantId: string): MemberCardState {
+    const { rows, held, fromRows } = this.identityRows(walletTenantId)
+    if (held) return 'accepted'
+    return rows.length ? fromRows.state : 'not_sent'
+  }
+
   private identityCard(walletTenantId: string): MemberCard {
-    const held = this.holds(walletTenantId, PLATFORM_IDENTITY_VC_TYPE)
-    const rows = this.offersFor(walletTenantId, PLATFORM_IDENTITY_OFFER_SOURCE_TYPE)
-    const fromRows = stateFromRows(rows)
+    const { rows, acceptedRow, held, fromRows } = this.identityRows(walletTenantId)
     // Identity is usually accepted during sign-up with no inbox row at all.
-    const state: MemberCardState = held ? 'accepted' : rows.length === 0 ? 'accepted' : fromRows.state
-    return { kind: 'identity', label: 'Identity card', state, sentAt: fromRows.sentAt, acceptedAt: fromRows.acceptedAt }
+    const state: MemberCardState = held || rows.length === 0 ? 'accepted' : fromRows.state
+    return {
+      kind: 'identity',
+      label: 'Identity card',
+      state,
+      sentAt: acceptedRow?.created_at || fromRows.sentAt,
+      acceptedAt: acceptedRow?.accepted_at || fromRows.acceptedAt,
+    }
   }
 
   private employeeCard(orgTenantId: string, userId: string, role: string, walletTenantId: string): MemberCard {
@@ -332,8 +371,12 @@ export class OrgMemberOnboardingService {
     const walletTenantId = row.walletTenantId || undefined
     const displayName =
       row.displayName && !/^(team member|organization owner)$/i.test(row.displayName) ? row.displayName : undefined
+    // Where the staff card signs people in, it is the only card a member needs.
     const cards: MemberCard[] = walletTenantId
-      ? [this.identityCard(walletTenantId), this.employeeCard(orgTenantId, row.userId, row.role, walletTenantId)]
+      ? [
+          ...(editionStaffCardSignsIn() ? [] : [this.identityCard(walletTenantId)]),
+          this.employeeCard(orgTenantId, row.userId, row.role, walletTenantId),
+        ]
       : []
     const base = {
       userId: row.userId,
@@ -370,7 +413,9 @@ export class OrgMemberOnboardingService {
       .prepare('SELECT tenant_id as walletTenantId FROM ssi_users WHERE id = ? LIMIT 1')
       .get(userId) as { walletTenantId?: string } | undefined
 
-    if (wants('identity')) {
+    if (wants('identity') && editionStaffCardSignsIn()) {
+      if (kind === 'identity') result.skipped.push({ kind: 'identity', reason: 'Their staff card signs them in; no identity card is needed.' })
+    } else if (wants('identity')) {
       const identity = before.cards.find((card) => card.kind === 'identity')
       if (identity?.state === 'accepted') result.alreadyHeld.push('identity')
       else if (walletTenantId?.walletTenantId) {

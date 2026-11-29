@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import Layout from '@/components/Layout'
 import { getOrgScopedToken, getPersonalToken, readActiveOrganization } from '@/utils/organizationContext'
@@ -55,6 +55,9 @@ import RecordCheckPanel from '@/components/records/RecordCheckPanel'
 import JobsOverview from '@/components/home/JobsOverview'
 import { getPersonalWalletTenantId } from '@/utils/portalTenant'
 import { SecurityReminder, type SecurityStatus } from '../../shared/security/AccountSecurity'
+import { operationsApi } from '../../shared/operations/operationsApi'
+import { TimeClock } from '../../shared/people/TimePanels'
+import { usePortalOperations } from '@/lib/operations'
 import { isRequestFlowRun } from '../../shared/requestDecision'
 import {
     REQUEST_GROUP_WORDS,
@@ -232,6 +235,11 @@ export default function DashboardPage() {
 
     const [accountKey, setAccountKey] = useState<string | null>(null)
     useEffect(() => setAccountKey(getPersonalWalletTenantId() || null), [contextVersion])
+    const { notify } = usePortalOperations()
+    // Work time belongs to the person, so it uses their own account in either mode.
+    const [personalToken, setPersonalToken] = useState<string | null>(null)
+    useEffect(() => setPersonalToken(getPersonalToken() || null), [contextVersion])
+    const personalApi = useMemo(() => (personalToken ? operationsApi(backendUrl, personalToken) : null), [backendUrl, personalToken])
     const loadSecurity = useCallback(async (): Promise<SecurityStatus> => {
         const res = await axios.get(`${backendUrl}/api/wallet/auth/security-status`, {
             headers: { Authorization: `Bearer ${getPersonalToken() || ''}` },
@@ -548,6 +556,8 @@ export default function DashboardPage() {
               onOpen={() => void router.push('/account-security')}
             />
           )}
+
+          <TimeClock api={personalApi} surface="portal" notify={notify} />
 
           {orgName && jobsToken && (
             <JobsOverview

@@ -35,6 +35,7 @@ import {
   type AttentionItem,
   type JobReport,
   type JobResponseTargets,
+  processReportLines,
   type OperationsApi,
   type ResponsePriority,
 } from './operationsApi'
@@ -270,6 +271,7 @@ export function JobsDashboard({
     )
     .slice(0, phone ? 4 : 6)
   const branchStages = branches.some((branch) => branch.unassigned !== undefined)
+  const processLines = processReportLines(report.process)
 
   return (
     <Stack gap={phone ? 'sm' : 'md'}>
@@ -288,6 +290,16 @@ export function JobsDashboard({
           />
         ))}
       </SimpleGrid>
+
+      {processLines.length > 0 && (
+        <Stack gap={4}>
+          {processLines.map((line) => (
+            <Text key={line} size="sm">
+              {line}
+            </Text>
+          ))}
+        </Stack>
+      )}
 
       {attentionFailed && (
         <Alert color="orange" title="Attention list unavailable">

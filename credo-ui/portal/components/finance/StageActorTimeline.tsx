@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Badge, Group, Image, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { Badge, Button, Group, Image, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
 
 import { StepHelp } from '@/components/help/StepHelp'
 import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
@@ -89,6 +89,7 @@ export function StageActorTimeline({
   actorsLoading = false,
   media,
   links,
+  stageExtra,
   title = 'Progress',
   help,
 }: {
@@ -111,6 +112,8 @@ export function StageActorTimeline({
   /** Photos and attached records per stage key — see `stageMedia` in jobAuditTrail. */
   media?: Record<string, StageMediaItem[]>
   links?: Record<string, RelatedWorkLink[]>
+  /** Extra content for one step, keyed by the progress stage (for example Request materials on Receipts). */
+  stageExtra?: Record<string, React.ReactNode>
 }) {
   // A finished job has no "current" step. Colour every stage that has been reached,
   // so a green tick shows on each done stage, not only the first.
@@ -171,6 +174,7 @@ export function StageActorTimeline({
               )}
               {stage.at && <Text size="xs" c="dimmed" mt={4}>{formatTxnTime(stage.at)}</Text>}
               <RelatedWorkLinks links={links?.[stage.key]} />
+              {stageExtra?.[stage.key]}
               {items.length > 0 && (
                 <Group gap={6} mt={8} wrap="wrap">
                   {items.map((item, index) => (
@@ -199,6 +203,11 @@ export function StageActorTimeline({
           {preview?.lines?.map((line) => (
             <Text key={line} size="sm">{line}</Text>
           ))}
+          {preview?.href && (
+            <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl">
+              Open file
+            </Button>
+          )}
           {!preview?.src && !preview?.lines?.length && (
             <Text size="sm" c="dimmed">Nothing else was recorded for this.</Text>
           )}

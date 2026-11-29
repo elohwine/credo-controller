@@ -1,5 +1,5 @@
 /**
- * Jobs mailbox → job intake, through Microsoft Graph (application permission `Mail.Read`).
+ * Jobs mailbox → job intake, through Microsoft Graph.
  *
  * Every message in the jobs mailbox becomes one unassigned job in intake. Nothing is missed:
  * the delta link only moves forward after every message on the page was saved, so a failed run
@@ -9,8 +9,10 @@
  * to the registers on the way in: its store (site, phone, usual branch), a branch or van the email
  * names, and one of the organisation's problem types. The van follows the worker it is given to.
  *
- * Same approach as the LDK website: an Entra app registration signs in on its own (client
- * credentials, application permission `Mail.Read`, admin consent) and reads one named mailbox.
+ * The mailbox signs in once (delegated `Mail.Read` and the related scopes below). The refresh
+ * token stays in `mail_intake_state` and is never returned by the API. That sign-in does not need
+ * a Global Administrator. When nobody has signed in, the reader falls back to the app signing in
+ * on its own (client credentials, application `Mail.Read`), which does need admin consent.
  * LDK is told about new mail by Graph webhooks; here the mailbox is read on a timer with a
  * delta link, which needs no public address and gives the same guarantees.
  *
@@ -27,14 +29,51 @@
  *   MICROSOFT_GRAPH_READ_SENT (true) keep the office's replies from Sent Items on the job.
  */
 
-import { randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 
+import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { operationsRegisterService } from '../OperationsRegisterService'
 import { jobIntakeRepository, type JobIntakeAttachmentInput } from '../../persistence/JobIntakeRepository'
 import { emailBodyText, parseJobEmail } from './jobEmailParser'
 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
+
+/**
+ * What the jobs mailbox consents to. `offline_access` is what lets the server keep reading
+ * after the browser closes. The other six are the mailbox, calendar and bookings scopes.
+ */
+export const MAILBOX_DELEGATED_SCOPES = [
+  'offline_access',
+  'User.Read',
+  'Mail.Read',
+  'Mail.Send',
+  'Calendars.ReadWrite',
+  'BookingsAppointment.ReadWrite.All',
+  'Bookings.ReadWrite.All',
+] as const
+
+export function mailboxRedirectUri(env: NodeJS.ProcessEnv = process.env): string {
+  const base = String(env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '')
+  return `${base}/api/platform/job-intake/mail/microsoft/callback`
+}
+
+function portalMailboxReturn(query: string, env: NodeJS.ProcessEnv = process.env): string {
+  const base = String(env.PORTAL_URL || 'http://localhost:5000').replace(/\/$/, '')
+  return `${base}/integrations?${query}`
+}
+
+/** The signed-in account must be the jobs mailbox, not some other mailbox in the tenant. */
+export function sameMailbox(
+  mailbox: string,
+  account: { mail?: string | null; userPrincipalName?: string | null; otherMails?: string[] | null },
+): boolean {
+  const want = mailbox.trim().toLowerCase()
+  const have = [account.mail, account.userPrincipalName, ...(account.otherMails || [])].map((value) =>
+    String(value || '').trim().toLowerCase(),
+  )
+  return Boolean(want) && have.includes(want)
+}
 const ALLOWED_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'])
 const MAX_ATTACHMENTS = 6
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
@@ -163,7 +202,8 @@ export function safeOutlookMessageUrl(value: unknown): string | undefined {
 const SELECT = 'id,internetMessageId,conversationId,subject,from,receivedDateTime,sentDateTime,hasAttachments,isDraft,body,webLink'
 
 export class MicrosoftGraphMailIntakeService {
-  private token?: { value: string; expiresAt: number }
+  private token?: { value: string; expiresAt: number; delegated: boolean }
+  private lastFailure?: string
   private running?: Promise<MailSyncResult>
   private timer?: NodeJS.Timeout
 
@@ -195,10 +235,74 @@ export class MicrosoftGraphMailIntakeService {
     return {
       connected: true as const,
       mailbox: config.mailbox,
+      signedIn: Boolean(this.signInRow(config)?.refreshToken),
       lastReadAt: state?.lastPolledAt,
       lastError: state?.lastError || undefined,
       imported: state?.importedCount ?? 0,
       repeats: state?.repeatCount ?? 0,
+    }
+  }
+
+  /** The address the mailbox opens to sign in. The secret is not in the address. */
+  public startSignIn(orgTenantId: string): { url: string } {
+    const config = this.configOf()
+    if (!config || config.orgTenantId !== orgTenantId) {
+      throw new StatusException('The jobs mailbox is not connected for this organisation.', 400)
+    }
+    if (!this.hasSignInColumns()) {
+      throw new StatusException('The jobs mailbox sign-in is not ready on this server yet.', 503)
+    }
+    const state = randomBytes(16).toString('hex')
+    const expires = new Date(Date.now() + 10 * 60_000).toISOString()
+    DatabaseManager.getDatabase()
+      .prepare(`INSERT INTO mail_intake_oauth_states (state, org_tenant_id, expires_at) VALUES (?, ?, ?)`)
+      .run(state, orgTenantId, expires)
+    const url = new URL(`https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/authorize`)
+    url.searchParams.set('client_id', config.clientId)
+    url.searchParams.set('response_type', 'code')
+    url.searchParams.set('redirect_uri', mailboxRedirectUri())
+    url.searchParams.set('response_mode', 'query')
+    url.searchParams.set('scope', MAILBOX_DELEGATED_SCOPES.join(' '))
+    url.searchParams.set('state', state)
+    url.searchParams.set('login_hint', config.mailbox)
+    return { url: url.toString() }
+  }
+
+  /** Microsoft redirects the browser here. Returns the website address to send the person back to. */
+  public async finishSignIn(input: { state?: string; code?: string; error?: string }): Promise<string> {
+    const back = (reason: string) => portalMailboxReturn(`mailbox=error&reason=${encodeURIComponent(reason)}`)
+    if (input.error) return back(input.error === 'access_denied' ? 'Microsoft access was not granted.' : input.error)
+    const state = String(input.state || '')
+    const db = DatabaseManager.getDatabase()
+    const pending = db
+      .prepare(`SELECT org_tenant_id, expires_at FROM mail_intake_oauth_states WHERE state = ?`)
+      .get(state) as { org_tenant_id: string; expires_at: string } | undefined
+    db.prepare(`DELETE FROM mail_intake_oauth_states WHERE state = ?`).run(state)
+    if (!pending || pending.expires_at < new Date().toISOString()) return back('The Microsoft sign-in session expired. Try again.')
+    const config = this.configOf()
+    if (!config || config.orgTenantId !== pending.org_tenant_id) {
+      return back('The jobs mailbox is not connected for this organisation.')
+    }
+    if (!input.code) return back('Microsoft did not return a sign-in code.')
+    try {
+      const token = await this.requestToken(config, {
+        grant_type: 'authorization_code',
+        code: input.code,
+        redirect_uri: mailboxRedirectUri(),
+        scope: MAILBOX_DELEGATED_SCOPES.join(' '),
+      })
+      const meResponse = await this.http(`${GRAPH}/me?$select=mail,userPrincipalName,otherMails`, {
+        headers: { Authorization: `Bearer ${token.accessToken}` },
+      })
+      if (!meResponse.ok) return back('Microsoft did not confirm which mailbox signed in.')
+      const me = (await meResponse.json()) as { mail?: string; userPrincipalName?: string; otherMails?: string[] }
+      if (!sameMailbox(config.mailbox, me)) {
+        return back(`Sign in as ${config.mailbox}. This account is a different mailbox.`)
+      }
+      this.rememberSignIn(config, token, String(me.userPrincipalName || me.mail || config.mailbox))
+      return portalMailboxReturn('mailbox=connected')
+    } catch (error) {
+      return back(error instanceof Error ? error.message : 'Microsoft sign-in failed.')
     }
   }
 
@@ -241,9 +345,10 @@ export class MicrosoftGraphMailIntakeService {
     handle: (message: GraphMessage) => Promise<keyof Omit<MailSyncResult, 'error'>>,
   ): Promise<void> {
     const since = new Date(Date.now() - config.firstSyncDays * 86_400_000).toISOString()
+    const token = await this.accessToken(config)
     let url: string | undefined =
       this.state(config, stateKey)?.deltaLink ||
-      `${GRAPH}/users/${encodeURIComponent(config.mailbox)}/mailFolders/${encodeURIComponent(folder)}/messages/delta` +
+      `${GRAPH}/${this.userPath(config, token.delegated)}/mailFolders/${encodeURIComponent(folder)}/messages/delta` +
         `?$select=${SELECT}` +
         `&$filter=${encodeURIComponent(`receivedDateTime ge ${since}`)}`
     while (url) {
@@ -256,7 +361,10 @@ export class MicrosoftGraphMailIntakeService {
         if (message['@removed']) continue
         result[await handle(message)] += 1
       }
-      if (result.failed > 0) throw new Error(`${result.failed} email(s) could not be saved; they will be read again.`)
+      if (result.failed > 0) {
+        const reason = this.lastFailure ? ` ${this.lastFailure}` : ''
+        throw new Error(`${result.failed} email(s) could not be saved; they will be read again.${reason}`)
+      }
       url = page['@odata.nextLink']
       if (!url && page['@odata.deltaLink']) this.saveState(config, { deltaLink: page['@odata.deltaLink'] }, stateKey)
     }
@@ -327,7 +435,9 @@ export class MicrosoftGraphMailIntakeService {
         : { attachments: [], left: 0 }
       const note = left > 0 ? `\n\n(${left} attachment(s) in the email were not kept: wrong type or too large.)` : ''
       const input = {
-        reference: `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
+        // The PO or work order number is the job's number, as the job number is for an MMW upload.
+        // An email that names none gets an EM- reference.
+        reference: parsed.poNumber || `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
         ...links,
         poNumber: parsed.poNumber,
         description: `${parsed.description}${note}`.slice(0, 4000),
@@ -359,7 +469,9 @@ export class MicrosoftGraphMailIntakeService {
       const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
       await jobIntakeOpeningService.openQuietly(saved)
       return 'imported'
-    } catch {
+    } catch (error) {
+      // The reason is kept so the mailbox card can say why. It is not the email body.
+      this.lastFailure = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().slice(0, 180)
       return 'failed'
     }
   }
@@ -368,9 +480,10 @@ export class MicrosoftGraphMailIntakeService {
     config: MailIntakeConfig,
     messageId: string,
   ): Promise<{ attachments: JobIntakeAttachmentInput[]; left: number }> {
+    const token = await this.accessToken(config)
     const page = (await this.graph(
       config,
-      `${GRAPH}/users/${encodeURIComponent(config.mailbox)}/messages/${encodeURIComponent(messageId)}/attachments`,
+      `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments`,
     )) as { value?: Array<{ '@odata.type'?: string; name?: string; contentType?: string; size?: number; isInline?: boolean; contentBytes?: string }> }
     const kept: JobIntakeAttachmentInput[] = []
     let total = 0
@@ -390,10 +503,16 @@ export class MicrosoftGraphMailIntakeService {
     return { attachments: kept, left }
   }
 
+  /** A signed-in mailbox is read as itself. App-only sign-in names the mailbox. */
+  private userPath(config: MailIntakeConfig, delegated: boolean): string {
+    return delegated ? 'me' : `users/${encodeURIComponent(config.mailbox)}`
+  }
+
   private async graph(config: MailIntakeConfig, url: string, stateKey = config.mailbox): Promise<unknown> {
+    const token = await this.accessToken(config)
     const response = await this.http(assertGraphUrl(url), {
       headers: {
-        Authorization: `Bearer ${await this.accessToken(config)}`,
+        Authorization: `Bearer ${token.value}`,
         // Text body, and ids that stay the same when someone moves the email to another folder.
         Prefer: 'outlook.body-content-type="text", IdType="ImmutableId"',
       },
@@ -407,23 +526,98 @@ export class MicrosoftGraphMailIntakeService {
     return response.json()
   }
 
-  private async accessToken(config: MailIntakeConfig): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value
+  private async accessToken(config: MailIntakeConfig): Promise<{ value: string; delegated: boolean }> {
+    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token
+    const saved = this.signInRow(config)
+    if (saved?.refreshToken) {
+      if (saved.accessToken && saved.accessExpiresAt && Date.parse(saved.accessExpiresAt) > Date.now() + 60_000) {
+        this.token = { value: saved.accessToken, expiresAt: Date.parse(saved.accessExpiresAt), delegated: true }
+        return this.token
+      }
+      const fresh = await this.requestToken(config, {
+        grant_type: 'refresh_token',
+        refresh_token: saved.refreshToken,
+        scope: MAILBOX_DELEGATED_SCOPES.join(' '),
+      })
+      this.rememberSignIn(config, fresh, saved.signedInUpn)
+      return this.token!
+    }
+    const fresh = await this.requestToken(config, {
+      grant_type: 'client_credentials',
+      scope: 'https://graph.microsoft.com/.default',
+    })
+    this.token = { value: fresh.accessToken, expiresAt: Date.now() + fresh.expiresIn * 1000, delegated: false }
+    return this.token
+  }
+
+  private async requestToken(
+    config: MailIntakeConfig,
+    fields: Record<string, string>,
+  ): Promise<{ accessToken: string; refreshToken?: string; expiresIn: number }> {
     const response = await this.http(`https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         client_id: config.clientId,
         client_secret: config.clientSecret,
-        scope: 'https://graph.microsoft.com/.default',
-        grant_type: 'client_credentials',
+        ...fields,
       }).toString(),
     })
-    if (!response.ok) throw new Error(`Microsoft sign-in for the jobs mailbox failed (${response.status})`)
-    const body = (await response.json()) as { access_token?: string; expires_in?: number }
-    if (!body.access_token) throw new Error('Microsoft sign-in for the jobs mailbox returned no token')
-    this.token = { value: body.access_token, expiresAt: Date.now() + Number(body.expires_in || 3600) * 1000 }
-    return this.token.value
+    const body = (await response.json().catch(() => ({}))) as {
+      access_token?: string
+      refresh_token?: string
+      expires_in?: number
+      error_description?: string
+    }
+    if (!response.ok || !body.access_token) {
+      const detail = String(body.error_description || '').replace(/\s+/g, ' ').trim().slice(0, 240)
+      throw new Error(detail || `Microsoft sign-in for the jobs mailbox failed (${response.status})`)
+    }
+    return {
+      accessToken: body.access_token,
+      refreshToken: body.refresh_token || undefined,
+      expiresIn: Number(body.expires_in || 3600),
+    }
+  }
+
+  private hasSignInColumns(): boolean {
+    const columns = DatabaseManager.getDatabase().prepare(`PRAGMA table_info(mail_intake_state)`).all() as Array<{ name: string }>
+    return columns.some((column) => column.name === 'refresh_token')
+  }
+
+  private signInRow(config: MailIntakeConfig) {
+    if (!this.hasSignInColumns()) return undefined
+    return DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT refresh_token AS refreshToken, access_token AS accessToken,
+                access_expires_at AS accessExpiresAt, signed_in_upn AS signedInUpn
+           FROM mail_intake_state WHERE org_tenant_id = ? AND mailbox = ?`,
+      )
+      .get(config.orgTenantId, config.mailbox) as
+      | { refreshToken?: string | null; accessToken?: string | null; accessExpiresAt?: string | null; signedInUpn?: string | null }
+      | undefined
+  }
+
+  private rememberSignIn(
+    config: MailIntakeConfig,
+    token: { accessToken: string; refreshToken?: string; expiresIn: number },
+    upn?: string | null,
+  ): void {
+    const db = DatabaseManager.getDatabase()
+    db.prepare(
+      `INSERT INTO mail_intake_state (org_tenant_id, mailbox) VALUES (?, ?)
+       ON CONFLICT (org_tenant_id, mailbox) DO NOTHING`,
+    ).run(config.orgTenantId, config.mailbox)
+    const expires = new Date(Date.now() + Math.max(60, token.expiresIn - 60) * 1000).toISOString()
+    db.prepare(
+      `UPDATE mail_intake_state
+          SET refresh_token = COALESCE(?, refresh_token),
+              access_token = ?,
+              access_expires_at = ?,
+              signed_in_upn = COALESCE(?, signed_in_upn)
+        WHERE org_tenant_id = ? AND mailbox = ?`,
+    ).run(token.refreshToken || null, token.accessToken, expires, upn || null, config.orgTenantId, config.mailbox)
+    this.token = { value: token.accessToken, expiresAt: Date.parse(expires), delegated: true }
   }
 
   private state(config: MailIntakeConfig, key = config.mailbox) {

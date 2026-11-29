@@ -186,14 +186,8 @@ const ORG_OPS_KINDS: Array<RequestKind & { workflowTypes: string[] }> = [
   },
 ]
 
-/** Leave kinds a person can pick. The key is stored; the label is shown. */
-export const LEAVE_TYPES: Array<{ value: string; label: string }> = [
-  { value: 'annual', label: 'Annual leave' },
-  { value: 'sick', label: 'Sick leave' },
-  { value: 'family', label: 'Family or compassionate' },
-  { value: 'study', label: 'Study leave' },
-  { value: 'unpaid', label: 'Unpaid leave' },
-]
+export { LEAVE_TYPES, countWorkingDays, dayWord, leaveTypeLabel, usesAllowance } from '../../src/config/leave'
+import { LEAVE_TYPES } from '../../src/config/leave'
 
 export const EXPENSE_CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'travel', label: 'Travel and transport' },
@@ -306,6 +300,7 @@ export function requestKindLabel(requestType: unknown): string {
     'hr.onboarding': 'New staff member',
     'hr.offboarding': 'Staff member leaving',
     'hr.delegation_request': 'Stand-in request',
+    'hr.timesheet': 'Timesheet',
     'field.site_access': 'Site access',
     'field.inspection': 'Site check',
     'field.maintenance': 'Maintenance job',
@@ -326,14 +321,91 @@ export function requestKindLabel(requestType: unknown): string {
 }
 
 /** One line under a request in a list: what it is about, from its stored details. */
-export function requestKindLine(requestType: unknown, context?: Record<string, unknown> | null): string {
+/** "2026-12-21" → "21 Dec 2026"; anything else is returned as it came. */
+function plainDate(value: unknown, withYear = true): string {
+  const text = String(value || '')
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)
+  if (!match) return text
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' })
+}
+
+function hoursWords(minutesValue: unknown): string {
+  const minutes = Math.round(Number(minutesValue) || 0)
+  return minutes ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : ''
+}
+
+function dayWords(days: unknown): string {
+  return days ? `${days} day${Number(days) === 1 ? '' : 's'}` : ''
+}
+
+const PURCHASE_KINDS = new Set(['procurement.requisition', 'requisition', 'org.purchase_request'])
+
+function moneyWords(details: Record<string, unknown>): string {
+  const amount = Number(details.amount)
+  if (!Number.isFinite(amount) || amount <= 0) return ''
+  const currency = String(details.currency || '').trim()
+  return `${currency ? `${currency} ` : ''}${amount}`
+}
+
+/** A saved title like "Materials for FR-1793…" is a job reference, not something to show. */
+function carriesRawReference(value: string): boolean {
+  return /[A-Za-z]{1,6}-\d{5,}/.test(value)
+}
+
+/**
+ * Details for one list row. The request body keeps amount and description beside the stored
+ * context, so both are folded in before the title and line are chosen.
+ */
+export function requestListContext(request: {
+  context?: unknown
+  context_json?: unknown
+  description?: unknown
+  amount?: unknown
+  currency?: unknown
+} | null | undefined): Record<string, unknown> {
+  const raw = request?.context
+  const parsed: Record<string, unknown> =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { ...(raw as Record<string, unknown>) }
+      : (() => {
+          try { return JSON.parse(String(request?.context_json || '{}')) } catch { return {} }
+        })()
+  if (!parsed.description && request?.description) parsed.description = request.description
+  if (parsed.amount == null && request?.amount != null && request.amount !== '') parsed.amount = request.amount
+  if (!parsed.currency && request?.currency) parsed.currency = request.currency
+  return parsed
+}
+
+/**
+ * The headline of a request in My requests. Leave and timesheets are named from their details, so
+ * older rows whose saved title carries a raw date read the same as new ones.
+ */
+export function requestRowTitle(requestType: unknown, title: unknown, context?: Record<string, unknown> | null): string {
   const key = normalize(requestType)
   const details = context || {}
   if (key === 'hr.leave') {
     const type = LEAVE_TYPES.find((entry) => entry.value === details.leaveType)?.label || 'Leave'
-    const span = details.startDate && details.endDate ? `${details.startDate} to ${details.endDate}` : ''
-    const days = details.days ? `${details.days} day${Number(details.days) === 1 ? '' : 's'}` : ''
-    return [type, span, days].filter(Boolean).join(' · ')
+    return [type, dayWords(details.days)].filter(Boolean).join(' · ')
+  }
+  if (key === 'hr.timesheet') return ['Timesheet', hoursWords(details.minutes)].filter(Boolean).join(' · ')
+  if (PURCHASE_KINDS.has(key)) {
+    const described = String(details.description || '').trim()
+    const saved = String(title || '').trim()
+    if (described) return described
+    if (saved && !carriesRawReference(saved)) return saved
+    return 'Purchase request'
+  }
+  return String(title || requestKindLabel(requestType))
+}
+
+export function requestKindLine(requestType: unknown, context?: Record<string, unknown> | null): string {
+  const key = normalize(requestType)
+  const details = context || {}
+  if (key === 'hr.leave') {
+    const start = details.startDate ? plainDate(details.startDate, String(details.startDate).slice(0, 4) !== String(details.endDate || '').slice(0, 4)) : ''
+    if (start && details.endDate && details.endDate !== details.startDate) return `${start} to ${plainDate(details.endDate)}`
+    return start ? plainDate(details.startDate) : 'Time off'
   }
   if (key === 'finance.expense_claim') {
     const category = EXPENSE_CATEGORIES.find((entry) => entry.value === details.categoryCode)?.label
@@ -345,6 +417,13 @@ export function requestKindLine(requestType: unknown, context?: Record<string, u
   }
   if (key === 'finance.payout_request') {
     return details.jobReference ? `Job ${details.jobReference}` : 'Finished job waiting for its payment'
+  }
+  if (key === 'hr.timesheet') {
+    return details.weekStart ? `Week of ${plainDate(details.weekStart)}` : 'A week of hours'
+  }
+  if (PURCHASE_KINDS.has(key)) {
+    const where = String(details.deliveryRef || '').replace(/\s+/g, ' ').trim()
+    return [moneyWords(details), where].filter(Boolean).join(' · ')
   }
   if (key === 'platform.general') {
     return String(details.purposeCode || '') === 'resend_record' ? 'Asked for a record to be sent again' : ''
@@ -388,7 +467,7 @@ export function requestStatusWords(status: unknown): { label: string; color: str
  * Kinds that are finished the moment someone says yes (server: PlatformRequestService.DONE_WHEN_APPROVED).
  * Other kinds still have work after approval (pay back, deliver), so "approved" is still waiting.
  */
-const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.salary_advance', 'platform.general', 'finance.payout_request'])
+const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.salary_advance', 'hr.timesheet', 'platform.general', 'finance.payout_request'])
 
 export type RequestListBucket = 'waiting' | 'done' | 'closed'
 

@@ -336,6 +336,7 @@ export class OrgSetupProfileService {
       internal_requisition: 'purchases',
       field_job: 'field_jobs',
       'hr.leave': 'people_payroll',
+      'hr.timesheet': 'people_payroll',
       'finance.expense_claim': 'people_payroll',
       'finance.payment_request': 'collections',
       tpl_employee_onboarding: 'people_payroll',

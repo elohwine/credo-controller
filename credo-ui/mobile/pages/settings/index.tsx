@@ -49,7 +49,8 @@ export default function SettingsHome() {
         ? [
             { key: 'org', icon: <IconBuilding size={20} />, title: 'Organisation settings', summary: 'Next setup step and every organisation setting', onSelect: go('/settings/org/') },
             { key: 'ops', icon: <IconCertificate size={20} />, title: 'Manage records', summary: 'Issue, suspend and revoke', onSelect: go('/credential-operations') },
-            { key: 'systems', icon: <IconPlugConnected size={20} />, title: 'Connected systems', summary: 'Sign-in partners and integrations', onSelect: go('/connected-systems') },
+            { key: 'integrations', icon: <IconPlugConnected size={20} />, title: 'Integrations', summary: 'Xero, SenseHR and the jobs mailbox, and whether each is healthy', onSelect: go('/integrations') },
+            { key: 'systems', icon: <IconPlugConnected size={20} />, title: 'Connected systems', summary: 'Sign-in partners and records your software sends', onSelect: go('/connected-systems') },
           ]
         : [],
     },

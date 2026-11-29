@@ -10,6 +10,7 @@ import {
   memberRequestTypesForModule,
   requestFlowFor,
 } from '../config/requestFlows'
+import { leaveTypeLabel } from '../config/leave'
 import { isStageAction } from '../config/requestExperience'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { compactReceiptRecord, readReceiptProof } from '../utils/receiptProof'
@@ -186,7 +187,7 @@ export interface RequestCardRule {
 }
 
 /** The approval is the last step here; an approved salary advance is paid out by its own payment request. */
-const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.salary_advance', 'platform.general', 'finance.payout_request'])
+const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.timesheet', 'hr.salary_advance', 'platform.general', 'finance.payout_request'])
 
 /**
  * Requests a person can raise from Home, by hand. Everything else in `requests` is started by a
@@ -198,6 +199,7 @@ export const MEMBER_REQUEST_TYPES: readonly string[] = MEMBER_REQUEST_TYPE_KEYS
 /** Plain inbox sentence for a hand-raised request, used when the request has no job family. */
 const SUBMIT_BODY_BY_TYPE: Record<string, string> = {
   'hr.leave': 'A leave request is waiting for your decision.',
+  'hr.timesheet': 'A timesheet is waiting for you to check it.',
   'finance.expense_claim': 'An expense claim is waiting for your decision.',
   'hr.salary_advance': 'A salary advance is waiting for your decision.',
   'finance.payout_request': 'The worker asks for the payment for this job to be released.',
@@ -762,6 +764,23 @@ export class PlatformRequestService {
         }
       }
       if (toStatus === 'completed') this.closeFinishedParents(requestId)
+      if (current.requestType === 'hr.leave') {
+        try {
+          const { leaveService } = await import('./LeaveService')
+          if (toStatus === 'approved' || toStatus === 'completed') leaveService.bookApprovedRequest(requestId)
+          if (toStatus === 'cancelled' || toStatus === 'rejected') leaveService.releaseRequest(requestId)
+        } catch {
+          // The balance catches up from the approved request; it never undoes the decision.
+        }
+      }
+      if (current.requestType === 'hr.timesheet') {
+        try {
+          const { attendanceService } = await import('./AttendanceService')
+          attendanceService.onTimesheetDecision(requestId, toStatus)
+        } catch {
+          // The timesheet row follows its request; it never undoes the decision.
+        }
+      }
       if (toStatus === 'approved') {
         await this.routeNextStepCard(requestId, tenantId)
         if (current.requestType === 'hr.leave' || current.requestType === 'finance.expense_claim') {
@@ -2536,14 +2555,6 @@ export class PlatformRequestService {
     const approvedAt = approver?.at || new Date().toISOString()
     const orgName = row.orgName || 'Your organisation'
 
-    const LEAVE_WORDS: Record<string, string> = {
-      annual: 'Annual leave',
-      sick: 'Sick leave',
-      family: 'Family leave',
-      study: 'Study leave',
-      unpaid: 'Unpaid leave',
-      maternity: 'Maternity leave',
-    }
     const credentialType = type === 'hr.leave' ? 'LeaveApprovalVC' : 'ExpenseApprovalVC'
     const claims =
       type === 'hr.leave'
@@ -2552,7 +2563,7 @@ export class PlatformRequestService {
             employeeId: row.subjectRef,
             employeeName,
             orgName,
-            leaveType: LEAVE_WORDS[String(context.leaveType || '')] || 'Leave',
+            leaveType: leaveTypeLabel(context.leaveType),
             startDate: context.startDate,
             endDate: context.endDate,
             daysCount: context.days,

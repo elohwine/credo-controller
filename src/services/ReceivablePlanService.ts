@@ -269,6 +269,13 @@ export class ReceivablePlanService {
           ) AND status != 'settled'`,
       ).run(now, planId)
     })()
+    const cancelled = db
+      .prepare(
+        `SELECT o.id, o.tenant_id FROM financial_obligations o JOIN ar_plan_installments i ON i.obligation_id = o.id
+          WHERE i.plan_id = ? AND o.status = 'cancelled'`,
+      )
+      .all(planId) as Array<{ id: string; tenant_id: string }>
+    for (const row of cancelled) businessTransactionService.queueLedger('cancel', row.id, row.tenant_id)
     if (plan.business_transaction_id) businessTransactionService.refreshTransactionStatus(plan.business_transaction_id)
     return { planId, status: 'cancelled' }
   }

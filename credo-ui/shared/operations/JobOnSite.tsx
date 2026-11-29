@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Collapse, Group, NumberInput, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { IconChevronDown, IconChevronUp, IconMail } from '@tabler/icons-react'
 
 import { fieldJobInput } from '../../../src/config/fieldJobCategory'
+import { SignaturePad, type SignaturePadHandle } from '../SignaturePad'
 
 import { readableDate, type JobSheetItem, type MailMessage, type OperationsApi } from './operationsApi'
 
@@ -41,8 +42,7 @@ export function JobOnSite({
   const [link, setLink] = useState('')
   // Folded by default so the job's progress timeline stays the first thing seen when a job opens.
   const [open, setOpen] = useState(false)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const drawing = useRef(false)
+  const pad = useRef<SignaturePadHandle>(null)
 
   const load = useCallback(async () => {
     if (!api || !runId) return
@@ -65,12 +65,6 @@ export function JobOnSite({
     void load()
   }, [load])
 
-  const point = (event: PointerEvent<HTMLCanvasElement>) => {
-    const box = canvas.current?.getBoundingClientRect()
-    if (!box || !canvas.current) return null
-    return { x: ((event.clientX - box.left) / box.width) * canvas.current.width, y: ((event.clientY - box.top) / box.height) * canvas.current.height }
-  }
-
   const saveSheet = async () => {
     if (!api) return
     setSaving(true)
@@ -89,10 +83,14 @@ export function JobOnSite({
   }
 
   const saveSignature = async () => {
-    if (!api || !canvas.current) return
-    const imageDataUrl = canvas.current.toDataURL('image/png')
+    if (!api) return
+    const imageDataUrl = pad.current?.dataUrl()
     if (!signerName.trim()) {
       notify('Write the name of the person signing.', 'info')
+      return
+    }
+    if (!imageDataUrl) {
+      notify('Ask them to sign in the box first.', 'info')
       return
     }
     setSaving(true)
@@ -277,34 +275,7 @@ export function JobOnSite({
         )}
         {canFill && (
           <Stack gap="sm" mt="sm">
-            <canvas
-              ref={canvas}
-              width={600}
-              height={200}
-              style={{ width: '100%', height: 140, touchAction: 'none', borderRadius: 12, border: '1px solid var(--mantine-color-default-border)', background: 'var(--mantine-color-body)' }}
-              onPointerDown={(event) => {
-                drawing.current = true
-                const at = point(event)
-                const node = canvas.current
-                const pen = node?.getContext('2d')
-                if (!at || !pen || !node) return
-                pen.strokeStyle = getComputedStyle(node).color || '#222'
-                pen.lineWidth = 2
-                pen.beginPath()
-                pen.moveTo(at.x, at.y)
-              }}
-              onPointerMove={(event) => {
-                if (!drawing.current) return
-                const at = point(event)
-                const pen = canvas.current?.getContext('2d')
-                if (!at || !pen) return
-                pen.lineTo(at.x, at.y)
-                pen.stroke()
-              }}
-              onPointerUp={() => {
-                drawing.current = false
-              }}
-            />
+            <SignaturePad ref={pad} label="Store signature" />
             <TextInput size={size} label="Name" placeholder="Who is signing" value={signerName} onChange={(event) => setSignerName(event.currentTarget.value)} />
             <TextInput size={size} label="Role" placeholder="Store manager" value={signerRole} onChange={(event) => setSignerRole(event.currentTarget.value)} />
             <Group justify="flex-end">
@@ -312,7 +283,7 @@ export function JobOnSite({
                 size={size}
                 variant="default"
                 radius="xl"
-                onClick={() => canvas.current?.getContext('2d')?.clearRect(0, 0, 600, 200)}
+                onClick={() => pad.current?.clear()}
               >
                 Clear
               </Button>

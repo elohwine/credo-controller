@@ -63,7 +63,7 @@ export default function HRHub() {
   const router = useRouter();
   const env = useContext(EnvContext);
   const backendUrl = env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
-  const { api, notify } = usePortalOperations();
+  const { api, notify, saveCsv } = usePortalOperations();
 
   const [leaveRequests, setLeaveRequests] = useState<HrRequest[]>([]);
   const [expenseClaims, setExpenseClaims] = useState<HrRequest[]>([]);
@@ -151,6 +151,7 @@ export default function HRHub() {
             surface="portal"
             role={String(org?.role || '').toLowerCase()}
             notify={notify}
+            saveCsv={saveCsv}
             onOpenJob={(runId) => { window.location.href = `/finance/job-cards?runId=${encodeURIComponent(runId)}`; }}
           />
         </Paper>

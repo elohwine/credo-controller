@@ -66,6 +66,31 @@ Backfill and activate SGK-aligned capabilities for existing tenants without inte
 3. Verify tenant metadata exposure and routing behavior for one pilot org before broad enablement.
 4. Monitor reconciliation exceptions dashboard for first 48h and tune capability/policy metadata.
 
+## 7. Stage 1 books and HR (2026-11-25)
+
+- Deploy the API first. Migrations 166 to 171 add the ledger, bank statements, employment
+  profile, leave balances, absence and documents, and attendance. On start-up the API posts
+  existing money records to the ledger once (`LedgerPostingService.backfill`); re-running it
+  adds nothing. Check the trial balance balances before anyone locks a month.
+- Set the organisation's currency to GBP on the brand screen before importing opening balances.
+  Opening balances: Books → Accounts → import the Xero trial-balance CSV, preview, then post.
+- Set holiday rules (People → Holiday rules) before the first leave request: year start month,
+  days a year, full-time hours, carry-over, and whether bank holidays come out of the allowance.
+- Each worker needs a staff record linked to their app account for leave balances, documents and
+  Work time to appear. A worker without one sees no Work time card.
+- Walk once per role: a leave request shows working days and what is left; a document marked
+  "must sign" reaches the worker's inbox and leaves it when signed; clock in, clock out, send the
+  week, approve it, then download payroll inputs from People on the website.
+- Xero and SenseHR stay on during stage 1. Do not file VAT or payroll from these exports
+  without the accountant comparing them with Xero for at least one month.
+- 2026-11-25: migration 172 adds "Who keeps what", record links and the import log. Order: jobs
+  import, then the Xero trial balance (opening balances), then Xero unpaid invoices and bills,
+  then SenseHR staff, then SenseHR absence. Preview each first; check the preview's total
+  against the opening debtors. Re-running a file adds nothing.
+- 2026-11-25: invited SGK staff are sent only their staff card and sign in with it. Before
+  inviting, make sure each person's staff card reaches their inbox (People → the person →
+  Send again). Owners keep signing in with their identity card.
+
 ## Jobs dashboard and UI checks
 
 - Deploy the API before the portal and app dashboard updates. Migrations 159 and 160 add

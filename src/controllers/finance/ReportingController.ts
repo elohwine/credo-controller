@@ -3,7 +3,15 @@ import { Controller, Get, Post, Route, Tags, Query, Body, Request, Security } fr
 
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
-import { reportingService, IncomeStatement, BalanceSheet, CashFlowStatement } from '../../services/ReportingService'
+import {
+  reportingService,
+  IncomeStatement,
+  BalanceSheet,
+  CashFlowStatement,
+  VatReturn,
+} from '../../services/ReportingService'
+import { sendCsv } from '../../utils/csv'
+import { BOOKS_ROLES } from '../orgAccess'
 
 export interface CreateStatementOfferRequest {
   startDate: string
@@ -42,7 +50,7 @@ export class ReportingController extends Controller {
       permissions = []
     }
     if (
-      !['owner', 'admin'].includes(String(membership?.role || '').toLowerCase()) &&
+      !BOOKS_ROLES.has(String(membership?.role || '').toLowerCase()) &&
       !permissions.includes('report.read')
     ) {
       throw new StatusException('You do not have permission to view reports.', 403)
@@ -84,6 +92,34 @@ export class ReportingController extends Controller {
     @Request() request: ExRequest,
   ): Promise<CashFlowStatement> {
     return reportingService.generateCashFlowStatement(this.tenantForReporter(request), startDate, endDate)
+  }
+
+  /** The nine VAT return boxes for a period, or `format=csv` for the accountant. Nothing is filed. */
+  @Get('vat-return')
+  @Security('jwt', ['tenant'])
+  public getVatReturn(
+    @Query() startDate: string,
+    @Query() endDate: string,
+    @Request() request: ExRequest,
+    @Query() format?: 'json' | 'csv',
+  ): VatReturn | string {
+    const tenantId = this.tenantForReporter(request)
+    if (format === 'csv') {
+      return sendCsv(request, `vat-return-${startDate}-${endDate}.csv`, reportingService.vatReturnCsv(tenantId, startDate, endDate))
+    }
+    return reportingService.vatReturn(tenantId, startDate, endDate)
+  }
+
+  /** Every line with VAT on it in the period, as CSV. */
+  @Get('vat-transactions')
+  @Security('jwt', ['tenant'])
+  public getVatTransactions(@Query() startDate: string, @Query() endDate: string, @Request() request: ExRequest): string {
+    const tenantId = this.tenantForReporter(request)
+    return sendCsv(
+      request,
+      `vat-transactions-${startDate}-${endDate}.csv`,
+      reportingService.vatTransactionsCsv(tenantId, startDate, endDate),
+    )
   }
 
   /**

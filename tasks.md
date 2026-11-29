@@ -107,6 +107,10 @@
 - [x] **Reports**: Generate Income Statement & Balance Sheet from VCs
 - [x] **Auditor View**: Drill-down from statements to signed receipts (verify-reporting.ts validates end-to-end flow)
 - [x] **UI**: `pages/finance/reports.tsx` (Income Statement & Credential Issuance)
+- [x] 2026-11-25 (`sgk-jobs`): `ReportingService` now builds profit and loss, balance sheet, trial balance, VAT summary and the journal from ledger lines (`LedgerService`), not from issued records. Website Reports page and phone Books page share `BooksWorkspace`; CSV exports for the accountant.
+- [x] 2026-11-25 (`sgk-jobs`): Xero and SenseHR imports go through adapters (`src/integrations/connected/`), link every row to the record it became, and log each run; "Who keeps what" per job (`ConnectedCapabilityService`, migration 172).
+- [x] 2026-11-25 (`sgk-jobs`): Live Xero (OAuth) and SenseHR (the organisation's Automate endpoints) return the same adapter shapes and import through the file importers (`ExternalConnectionService`, migration 173). Xero stays unavailable until `XERO_CLIENT_ID`, `XERO_CLIENT_SECRET` and `XERO_REDIRECT_URI` are set. Approved leave shows the days the server booked.
+- [x] 2026-11-25 (`sgk-jobs`): SGK invited staff sign in with their staff card (`editionStaffCardSignsIn`, `SSIAuthService.loginWithVerifiedStaffCard`); no identity card for them. Main edition: accepting an invite sends the identity card when none was sent.
 
 ## Phase 6: Trust & Compliance Integration (Start)
 

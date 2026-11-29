@@ -35,6 +35,7 @@ import { failedVisitReasonLabel, failedVisitsOf, openFailedVisit } from '../conf
 import { fieldJobSourceOf, type FieldJobSource } from '../config/fieldJobSource'
 import { getWorkflowTypeForWorkflow, normalizeWorkflowTypeAlias } from './workflow/initiation'
 import { OrganizationService } from './OrganizationService'
+import { leaveService } from './LeaveService'
 import { nextStaffNumber, payrollService } from './PayrollService'
 
 export type VanStatus = 'active' | 'off_road' | 'retired'
@@ -997,7 +998,19 @@ export class OperationsRegisterService {
       ),
       completed: jobs.filter((job) => job.category === 'completed' || job.category === 'reconciled'),
       holidays: leave.filter((item) => item.leaveType !== 'sick'),
-      offSick: leave.filter((item) => item.leaveType === 'sick'),
+      offSick: [
+        ...leave.filter((item) => item.leaveType === 'sick'),
+        ...leaveService
+          .absencesForUser(orgTenantId, userId)
+          .filter((absence) => absence.absenceType === 'sickness')
+          .map((absence) => ({
+            requestId: `absence:${absence.id}`,
+            leaveType: 'sick',
+            startDate: absence.startDate,
+            endDate: absence.endDate,
+            status: 'recorded',
+          })),
+      ].sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || ''))),
       accidents: this.events(orgTenantId, { userId, kind: 'accident' }),
     }
   }

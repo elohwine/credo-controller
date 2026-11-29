@@ -373,6 +373,8 @@ Use an adapter for existing internal invoice records and the same validated inta
 contract for external documents. Do not create a second general ledger or force an
 external invoice to create internal sales/AR workflows.
 
+> SGK edition (2026-11-25): a small ledger, bank statement matching, reports from that ledger, and HR basics (profile, leave balances, absence, documents, clock-in, timesheets) are in scope for the SGK edition (`sgk-jobs` branch), so SGK can run beside Xero and SenseHR and later replace them. Payroll and VAT leave as exports; HMRC filing (RTI, MTD) stays outside. The multi-organisation platform keeps the rule above.
+
 Validate money, currencies, rounding and tax categories explicitly. Choose and
 document one monetary representation suitable for each document contract; avoid
 floating-point surprises or silently replacing invalid values with zero.

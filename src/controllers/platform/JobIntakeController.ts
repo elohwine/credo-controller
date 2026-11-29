@@ -172,6 +172,13 @@ export class JobIntakeController {
     return microsoftGraphMailIntakeService.syncNow()
   }
 
+  /** The address the jobs mailbox opens to sign in. The secret is not in the address. */
+  @Get('/mail/microsoft/start')
+  public mailSignIn(@Request() request: ExRequest) {
+    const principal = principalOf(request)
+    return microsoftGraphMailIntakeService.startSignIn(principal.tenantId)
+  }
+
   @Post('/{intakeId}/assign')
   public async assign(
     @Request() request: ExRequest,

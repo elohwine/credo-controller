@@ -111,6 +111,59 @@ export function assertOrganizationEntryHolderBinding(verified: OpenId4VpVerified
   throw new StatusException('The staff card is not bound to the presenting wallet', 403)
 }
 
+type PresentedCard = ReturnType<typeof extractPresentedCredentials>[number]
+
+/**
+ * One holder-bound staff card, signed by its organisation's current issuer, issued and not
+ * withdrawn, for an active member whose live role matches the card. Opening an organisation and
+ * signing in with the staff card both rest on this; `expected` pins the organisation and person
+ * when the request already knows them.
+ */
+export function verifyPresentedStaffCard(
+  verified: OpenId4VpVerifiedAuthorizationResponse,
+  organizations: Pick<OrganizationService, 'getUserOrgRole'>,
+  expected: { orgTenantId?: string; userId?: string } = {},
+): { card: PresentedCard; orgTenantId: string; userId: string; role: string } {
+  assertOrganizationEntryHolderBinding(verified)
+  const cards = extractPresentedCredentials(verified).filter((card) => card.types.includes(EMPLOYEE_VC_TYPE))
+  if (cards.length !== 1) throw new StatusException('Share exactly one staff card for this organisation', 403)
+  const card = cards[0]
+  const orgTenantId = String(card.subject.orgTenantId || '')
+  const userId = String(card.subject.userId || '')
+  const issuerDid = orgTenantId ? getTenantById(orgTenantId)?.issuerDid : undefined
+  if (!issuerDid || card.issuer !== issuerDid) {
+    throw new StatusException(
+      "This staff card was not signed by the organisation's current issuer. Ask the organisation to send an updated card.",
+      403,
+    )
+  }
+  const role = userId ? organizations.getUserOrgRole(userId, orgTenantId) : null
+  if (
+    (expected.orgTenantId && orgTenantId !== expected.orgTenantId) ||
+    (expected.userId && userId !== expected.userId) ||
+    card.subject.employmentStatus !== 'active' ||
+    !role ||
+    card.subject.role !== role
+  ) {
+    throw new StatusException(
+      'The staff card does not match your current organisation membership. Accept an updated card and try again.',
+      403,
+    )
+  }
+  const issued = card.id ? new IssuedCredentialRepository().findByCredentialId(card.id) : undefined
+  const status = card.id ? statusListAllocatorService.getStatusByCredentialRef(card.id) : undefined
+  if (
+    !issued ||
+    issued.tenantId !== orgTenantId ||
+    issued.revoked ||
+    credentialLifecycleService.isRevoked(card.id) ||
+    (status && status !== 'valid')
+  ) {
+    throw new StatusException('This staff card is unrecognised or no longer active', 403)
+  }
+  return { card, orgTenantId, userId, role }
+}
+
 export class OrganizationEntryProofService {
   public constructor(
     private readonly agent: Agent,
@@ -190,30 +243,7 @@ export class OrganizationEntryProofService {
 
     // Only SDK-verified responses to this account/org-bound request reach claim evaluation.
     const verified: OpenId4VpVerifiedAuthorizationResponse = await verifier.getVerifiedAuthorizationResponse(requestId)
-    assertOrganizationEntryHolderBinding(verified)
-    const cards = extractPresentedCredentials(verified).filter((card) => card.types.includes(EMPLOYEE_VC_TYPE))
-    if (cards.length !== 1) throw new StatusException('Share exactly one staff card for this organisation', 403)
-    const card = cards[0]
-    const issuerDid = getTenantById(orgTenantId)?.issuerDid
-    const role = this.organizations.getUserOrgRole(userId, orgTenantId)
-    if (!issuerDid || card.issuer !== issuerDid) {
-      throw new StatusException(
-        "This staff card was not signed by the organisation's current issuer. Ask the organisation to send an updated card.",
-        403,
-      )
-    }
-    if (
-      card.subject.orgTenantId !== orgTenantId ||
-      card.subject.userId !== userId ||
-      card.subject.employmentStatus !== 'active' ||
-      !role ||
-      card.subject.role !== role
-    ) {
-      throw new StatusException(
-        'The staff card does not match your current organisation membership. Accept an updated card and try again.',
-        403,
-      )
-    }
+    const { card, role } = verifyPresentedStaffCard(verified, this.organizations, { orgTenantId, userId })
     // A card that says it is for tasks only does not open the organisation, whatever the role says.
     if (
       !roleMayOpenOrgContext(role) ||
@@ -226,17 +256,6 @@ export class OrganizationEntryProofService {
         403,
         ORG_CONTEXT_ADMINS_ONLY,
       )
-    }
-    const issued = card.id ? new IssuedCredentialRepository().findByCredentialId(card.id) : undefined
-    const status = card.id ? statusListAllocatorService.getStatusByCredentialRef(card.id) : undefined
-    if (
-      !issued ||
-      issued.tenantId !== orgTenantId ||
-      issued.revoked ||
-      credentialLifecycleService.isRevoked(card.id) ||
-      (status && status !== 'valid')
-    ) {
-      throw new StatusException('This staff card is unrecognised or no longer active', 403)
     }
     const token = await this.organizations.generateOrgToken(userId, orgTenantId)
     const memberships = await this.organizations.listUserOrganizations(userId)

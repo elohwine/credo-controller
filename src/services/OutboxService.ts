@@ -19,6 +19,8 @@ const RECORDED_TOPICS = [
   'wallet.vc.accepted',
   'workflow.handoff.started',
   'workflow.handoff.finished',
+  'finance.ap.payment.recorded',
+  'finance.ap.invoice.state.changed',
 ]
 
 interface EnqueueOutboxInput {
@@ -135,7 +137,7 @@ export class OutboxService {
           // Legacy side effects have no provider reconciliation key. Never replay a crashed invocation blindly.
           db.prepare(
             `UPDATE integration_outbox SET status = 'uncertain', error_message = 'Lease expired: reconcile external outcome'
-          WHERE status = 'processing' AND lease_until <= ? AND topic NOT IN ('notification.whatsapp', 'wallet.vc.offered', 'wallet.inbox.whatsapp', 'payment_link.settle', 'member.invite.email')`,
+          WHERE status = 'processing' AND lease_until <= ? AND topic NOT IN ('notification.whatsapp', 'wallet.vc.offered', 'wallet.inbox.whatsapp', 'payment_link.settle', 'member.invite.email', 'connected.push', 'connected.pull')`,
           ).run(now)
           const candidates = db
             .prepare(
@@ -201,6 +203,19 @@ export class OutboxService {
               throw new DispatchError(String(error?.message || 'Settlement failed').slice(0, 300))
             }
             if (waitingForReceipt) throw new DispatchError('The payment receipt has not been issued yet')
+          } else if (row.topic === 'ledger.post') {
+            const { ledgerPostingService } = await import('./LedgerPostingService')
+            try {
+              ledgerPostingService.post(JSON.parse(row.payload || '{}'))
+            } catch (error: any) {
+              throw new DispatchError(String(error?.message || 'Journal not posted').slice(0, 300))
+            }
+          } else if (row.topic === 'connected.push') {
+            const { connectedPushService } = await import('./connected/ConnectedPushService')
+            await connectedPushService.send(JSON.parse(row.payload || '{}'))
+          } else if (row.topic === 'connected.pull') {
+            const { connectedPullService } = await import('./connected/ConnectedPullService')
+            await connectedPullService.handle(JSON.parse(row.payload || '{}'))
           } else if (RECORDED_TOPICS.includes(row.topic)) {
             logger.info({ topic: row.topic, outboxId: row.id }, 'Recorded outbox event')
           } else {

@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, Stac
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
 import { JobScheduleFields } from './JobScheduleFields'
+import { openBase64File } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
 import { readableDate, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
 
@@ -118,17 +119,7 @@ export function IncomingJobs({
   const openAttachment = async (item: IntakeItem, attachmentId: string) => {
     if (!api) return
     try {
-      const file = await api.intakeAttachment(item.id, attachmentId)
-      const raw = atob(file.dataBase64 || '')
-      const bytes = new Uint8Array(raw.length)
-      for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index)
-      const url = URL.createObjectURL(new Blob([bytes], { type: file.mediaType }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file.filename
-      link.rel = 'noopener'
-      link.click()
-      URL.revokeObjectURL(url)
+      openBase64File(await api.intakeAttachment(item.id, attachmentId))
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not open the document', 'error')
     }

@@ -2,10 +2,11 @@
 import { randomUUID } from 'crypto'
 
 import { DatabaseManager } from '../persistence/DatabaseManager'
+import { getTenantById } from '../persistence/TenantRepository'
 import { rootLogger } from '../utils/pinoLogger'
 
 import { credentialIssuanceService } from './CredentialIssuanceService'
-import { payrollService } from './PayrollService'
+import { EMPLOYMENT_TYPES, payrollService, type EmploymentType } from './PayrollService'
 
 const logger = rootLogger.child({ module: 'OnboardingService' })
 
@@ -161,7 +162,10 @@ export class OnboardingService {
    * Approve onboarding: Create employee and issue contract VC
    * Returns employeeId and credential offer details
    */
-  async approveRequest(id: string): Promise<{ employeeId: string; credentialOffer?: any }> {
+  async approveRequest(
+    id: string,
+    profile: { jobTitle?: string; department?: string; startDate?: string; employmentType?: string } = {},
+  ): Promise<{ employeeId: string; credentialOffer?: any }> {
     const req = await this.getRequest(id)
     if (!req) throw new Error('Request not found')
 
@@ -180,6 +184,12 @@ export class OnboardingService {
       phone: req.candidatePhone,
       baseSalary: 0, // Placeholder, usually set in contract step
       status: 'active',
+      jobTitle: profile.jobTitle,
+      department: profile.department,
+      startDate: profile.startDate,
+      employmentType: EMPLOYMENT_TYPES.includes(profile.employmentType as EmploymentType)
+        ? (profile.employmentType as EmploymentType)
+        : undefined,
     })
 
     // 2. Issue EmploymentContractVC
@@ -190,11 +200,11 @@ export class OnboardingService {
         claims: {
           employeeId: employee.id,
           name: req.fullName,
-          role: 'Software Engineer', // TODO: Add role to onboarding request
-          department: 'Engineering',
-          startDate: new Date().toISOString(),
-          employer: 'Credo Demo Corp',
-          contractType: 'Full-time',
+          role: profile.jobTitle || '',
+          department: profile.department || '',
+          startDate: profile.startDate || new Date().toISOString().slice(0, 10),
+          employer: getTenantById(req.tenantId)?.label || '',
+          contractType: profile.employmentType || '',
         },
         tenantId: req.tenantId,
       })

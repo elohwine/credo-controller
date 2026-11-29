@@ -1480,6 +1480,17 @@ export const LeaveRequestFlowTemplate = requestFlowTemplate({
   title: 'Decide the leave request',
 })
 
+export const TimesheetRequestFlowTemplate = requestFlowTemplate({
+  id: 'tpl-request-timesheet',
+  name: 'Timesheet',
+  description: 'A member sends a week of clocked hours; the people approver checks them before payroll.',
+  category: 'hr',
+  requestType: 'hr.timesheet',
+  workflowType: 'hr_requests',
+  stageAction: 'approve_request',
+  title: 'Check the timesheet',
+})
+
 export const ExpenseRequestFlowTemplate = requestFlowTemplate({
   id: 'tpl-request-expense',
   name: 'Expense claim',
@@ -1558,6 +1569,7 @@ export const workflowTemplates: WorkflowTemplate[] = [
   FieldExecutionProofTemplate,
   // Requests: the request is the trigger, the steps are its approvals
   LeaveRequestFlowTemplate,
+  TimesheetRequestFlowTemplate,
   ExpenseRequestFlowTemplate,
   SalaryAdvanceRequestFlowTemplate,
   PurchaseRequestFlowTemplate,

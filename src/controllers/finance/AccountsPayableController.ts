@@ -7,7 +7,11 @@ import { SCOPES } from '../../enums'
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { getTenantById } from '../../persistence/TenantRepository'
-import { emitApInvoiceStateEventOutbox, emitApPaymentEventOutbox } from '../../services/AccountsPayableLedgerService'
+import {
+  accountsPayableLedgerService,
+  emitApInvoiceStateEventOutbox,
+  emitApPaymentEventOutbox,
+} from '../../services/AccountsPayableLedgerService'
 import { businessTransactionService } from '../../services/BusinessTransactionService'
 import { documentClaims } from '../../services/documentFacts'
 import { notificationService } from '../../services/NotificationService'
@@ -638,60 +642,16 @@ export class AccountsPayableController extends Controller {
         return { error: 'Supplier not found' }
       }
 
-      const now = new Date().toISOString()
-      const id = `APINV-${randomUUID().substring(0, 8).toUpperCase()}`
-      const transactionId = db.transaction(() => {
-        const createdTransactionId = businessTransactionService.ensureTransaction({
-          tenantId: buyerTenantId,
-          transactionType: 'purchase',
-          sourceType: 'manual_ap_invoice',
-          sourceId: id,
-          title: body.description || `Supplier bill ${body.invoiceRef}`,
-          reference: body.invoiceRef,
-          metadata: { manualInvoice: true },
-        })
-        const obligationId = businessTransactionService.ensureObligation({
-          transactionId: createdTransactionId,
-          tenantId: buyerTenantId,
-          direction: 'payable',
-          sourceType: 'ap_invoice',
-          sourceId: id,
-          description: body.description || `Supplier bill ${body.invoiceRef}`,
-          amount,
-          currency,
-          dueDate: body.dueDate,
-          counterpartyRef: body.supplierId,
-          counterpartyName: supplier.supplier_name,
-          metadata: { invoiceRef: body.invoiceRef, manualInvoice: true },
-        })
-
-        db.prepare(
-          `
-                    INSERT INTO ap_invoices
-                      (id, buyer_tenant_id, supplier_id, invoice_ref, description,
-                       amount, currency, due_date, status, balance_due, created_at, updated_at,
-                       business_transaction_id, obligation_id, match_status, match_note)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'outstanding', ?, ?, ?, ?, ?, 'manual_reviewed',
-                            'Entered directly in Supplier bills; no purchase-order match.')
-                `,
-        ).run(
-          id,
-          buyerTenantId,
-          body.supplierId,
-          body.invoiceRef,
-          body.description ?? null,
-          amount,
-          currency,
-          body.dueDate ?? null,
-          amount,
-          now,
-          now,
-          createdTransactionId,
-          obligationId,
-        )
-        businessTransactionService.link(createdTransactionId, 'ap_invoice', id, 'obligation')
-        return createdTransactionId
-      })()
+      const { billId: id } = accountsPayableLedgerService.recordManualBill({
+        tenantId: buyerTenantId,
+        supplierId: body.supplierId,
+        supplierName: supplier.supplier_name,
+        invoiceRef: body.invoiceRef,
+        description: body.description,
+        amount,
+        currency,
+        dueDate: body.dueDate,
+      })
 
       logger.info({ id, buyerTenantId, supplierId: body.supplierId, amount }, 'AP invoice recorded')
       return db.prepare('SELECT * FROM ap_invoices WHERE id = ?').get(id) as ApInvoice

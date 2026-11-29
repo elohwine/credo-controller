@@ -17,6 +17,7 @@ import { DatabaseManager } from '../persistence/DatabaseManager'
 import { rootLogger } from '../utils/pinoLogger'
 
 import { businessTransactionService } from './BusinessTransactionService'
+import { orgBrandService } from './OrgBrandService'
 import { outboxService } from './OutboxService'
 
 const logger = rootLogger.child({ module: 'AccountsPayableLedgerService' })
@@ -195,6 +196,84 @@ export class AccountsPayableLedgerService {
   }
 
   /**
+   * A supplier bill entered by hand (Supplier bills) or brought in from the old accounts package.
+   * The bill, its purchase family and the amount owed are written together; the amount owed
+   * queues its journal like every other bill. `parentTransactionId` puts the bill under a job.
+   */
+  public recordManualBill(input: {
+    tenantId: string
+    supplierId: string
+    supplierName: string
+    invoiceRef: string
+    description?: string
+    amount: number
+    currency: string
+    dueDate?: string
+    projectRef?: string
+    parentTransactionId?: string
+    /** Extra facts kept on the amount owed (for example `openingBalance`, `taxAmount`). */
+    obligationMetadata?: Record<string, unknown>
+    matchNote?: string
+    sourceType?: string
+  }): { billId: string; transactionId: string; obligationId: string } {
+    const db = DatabaseManager.getDatabase()
+    const id = `APINV-${randomUUID().substring(0, 8).toUpperCase()}`
+    const now = new Date().toISOString()
+    const title = input.description || `Supplier bill ${input.invoiceRef}`
+    return db.transaction(() => {
+      const transactionId = businessTransactionService.ensureTransaction({
+        tenantId: input.tenantId,
+        transactionType: 'purchase',
+        sourceType: input.sourceType || 'manual_ap_invoice',
+        sourceId: id,
+        title,
+        reference: input.projectRef || input.invoiceRef,
+        parentTransactionId: input.parentTransactionId,
+        metadata: { manualInvoice: true },
+      })
+      const obligationId = businessTransactionService.ensureObligation({
+        transactionId,
+        tenantId: input.tenantId,
+        direction: 'payable',
+        sourceType: 'ap_invoice',
+        sourceId: id,
+        description: title,
+        amount: input.amount,
+        currency: input.currency,
+        dueDate: input.dueDate,
+        counterpartyRef: input.supplierId,
+        counterpartyName: input.supplierName,
+        metadata: { invoiceRef: input.invoiceRef, manualInvoice: true, ...(input.obligationMetadata || {}) },
+      })
+      db.prepare(
+        `INSERT INTO ap_invoices
+           (id, buyer_tenant_id, supplier_id, invoice_ref, description, amount, currency, due_date, status, balance_due,
+            created_at, updated_at, business_transaction_id, obligation_id, match_status, match_note, project_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'outstanding', ?, ?, ?, ?, ?, 'manual_reviewed', ?, ?)`,
+      ).run(
+        id,
+        input.tenantId,
+        input.supplierId,
+        input.invoiceRef,
+        input.description ?? null,
+        input.amount,
+        input.currency,
+        input.dueDate ?? null,
+        input.amount,
+        now,
+        now,
+        transactionId,
+        obligationId,
+        input.matchNote || 'Entered directly in Supplier bills; no purchase-order match.',
+        input.projectRef || null,
+      )
+      businessTransactionService.link(transactionId, 'ap_invoice', id, 'obligation')
+      if (input.parentTransactionId) businessTransactionService.link(input.parentTransactionId, 'ap_invoice', id, 'child')
+      return { billId: id, transactionId, obligationId }
+    })()
+  }
+
+  /**
    * A purchase order marked delivered records the supplier's bill. A supplier payment marked
    * paid records the payment against that bill. Anything else is not a ledger event. Safe to
    * call again: a request records its bill or payment once.
@@ -288,7 +367,7 @@ export class AccountsPayableLedgerService {
       sourceId: id,
       description,
       amount,
-      currency: text(params.currency) || 'USD',
+      currency: text(params.currency) || orgBrandService.currency(params.tenantId),
       counterpartyRef: supplier.id,
       counterpartyName: supplier.supplierName,
       metadata: {
@@ -332,7 +411,7 @@ export class AccountsPayableLedgerService {
         invoiceRef,
         description,
         amount,
-        text(params.currency) || 'USD',
+        text(params.currency) || orgBrandService.currency(params.tenantId),
         agrees ? 'outstanding' : 'disputed',
         amount,
         params.requestId,
@@ -389,7 +468,11 @@ export class AccountsPayableLedgerService {
           obligation_id?: string | null
         }
       | undefined
-    if (!invoice || invoice.status === 'paid' || invoice.status === 'disputed') return
+    if (!invoice) {
+      this.recordStaffClaimPayment(params, chain, paid)
+      return
+    }
+    if (invoice.status === 'paid' || invoice.status === 'disputed') return
     const amountPaid = Math.min(paid, Number(invoice.balance_due))
     const newBalance = Math.max(0, Math.round((Number(invoice.balance_due) - amountPaid) * 100) / 100)
     const newStatus: 'paid' | 'partial' = newBalance === 0 ? 'paid' : 'partial'
@@ -415,7 +498,7 @@ export class AccountsPayableLedgerService {
         invoice.supplier_id,
         invoice.id,
         amountPaid,
-        invoice.currency || text(params.currency) || 'USD',
+        invoice.currency || text(params.currency) || orgBrandService.currency(params.tenantId),
         method,
         reference,
         randomUUID().replace(/-/g, ''),
@@ -467,6 +550,62 @@ export class AccountsPayableLedgerService {
   }
 
   /** The bill (and its payments) that belongs to this request's purchase chain, if any. */
+  /**
+   * An expense claim or salary advance paid out: the organisation owed the person, and paid them.
+   * There is no supplier bill, so the amount owed is recorded here (once per claim) and the payment
+   * settles it. A payment request on any other chain is left alone, as before.
+   */
+  private recordStaffClaimPayment(
+    params: { tenantId: string; requestId: string; currency?: string; payload: Record<string, unknown> },
+    chain: string[],
+    paid: number,
+  ): void {
+    const db = DatabaseManager.getDatabase()
+    const claim = db
+      .prepare(
+        `SELECT id, request_type AS requestType, title, amount, currency, requester_person_id AS subjectRef FROM requests
+          WHERE id IN (${chain.map(() => '?').join(', ')}) AND request_type IN ('finance.expense_claim', 'hr.salary_advance')
+          LIMIT 1`,
+      )
+      .get(...chain) as
+      | { id: string; requestType: string; title?: string; amount?: number; currency?: string; subjectRef?: string }
+      | undefined
+    if (!claim) return
+    const sourceType = claim.requestType === 'hr.salary_advance' ? 'salary_advance' : 'expense_claim'
+    const label = sourceType === 'salary_advance' ? 'Salary advance' : 'Expense claim'
+    const currency =
+      text(claim.currency) || text(params.currency) || orgBrandService.currency(params.tenantId)
+    const transactionId = businessTransactionService.ensureTransaction({
+      tenantId: params.tenantId,
+      transactionType: 'staff_claim',
+      sourceType: 'request',
+      sourceId: claim.id,
+      title: text(claim.title) || label,
+      metadata: { requestType: claim.requestType },
+    })
+    const obligationId = businessTransactionService.ensureObligation({
+      transactionId,
+      tenantId: params.tenantId,
+      direction: 'payable',
+      sourceType,
+      sourceId: claim.id,
+      description: `${label}${claim.title ? `: ${text(claim.title)}` : ''}`,
+      amount: money(claim.amount) ?? paid,
+      currency,
+      counterpartyRef: claim.subjectRef || undefined,
+      metadata: { requestId: claim.id },
+    })
+    businessTransactionService.allocateSettlement({
+      obligationId,
+      settlementType: 'request_payment',
+      settlementId: params.requestId,
+      amount: paid,
+      currency,
+      metadata: { reference: text(params.payload.receiptRef) || undefined },
+    })
+    logger.info({ claimId: claim.id, requestId: params.requestId, paid, sourceType }, 'Staff claim payment recorded')
+  }
+
   public ledgerForRequest(requestId: string): LedgerBillSummary | undefined {
     const db = DatabaseManager.getDatabase()
     const chain = this.chainIds(requestId)

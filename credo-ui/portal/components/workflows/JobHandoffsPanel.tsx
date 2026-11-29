@@ -12,6 +12,7 @@ import { getPortalTask } from '@/lib/portalContext';
 import { registerLinkedTaskPath, TASK_CONTEXT_KEY } from '../../../shared/taskContext';
 import type { RelatedWorkLink } from '../../../shared/relatedWork';
 import { jobBillingPath } from '../../../shared/relatedWork';
+import { useXeroBooksLines } from '../../../shared/connected/useXeroBooksLines';
 
 export function useJobBillingNavigation() {
     const router = useRouter();
@@ -57,6 +58,9 @@ export function RelatedWorkLinks({ links = [] }: { links?: RelatedWorkLink[] }) 
     ))}</Group>;
 }
 
+/** Shown on the Receipts step. Other follow-on work stays under More for this job. */
+const MATERIALS_KEY = 'field_buy_materials';
+
 // Mirrors WorkflowHandoffService.RunHandoffsView
 type Field = { name: string; label: string; type: 'text' | 'number' | 'select'; required?: boolean; options?: Array<{ value: string; label: string }> };
 type Available = { key: string; label: string; description: string; holdParent: boolean; startMode: 'auto' | 'manual'; fields: Field[] };
@@ -73,7 +77,8 @@ type Link = {
     result?: { receipts?: PurchaseReceipt[] };
     finance?: FinanceSummary;
 };
-type View = { available: Available[]; active: Link[]; waitingFor: Link[]; billing?: { originalAmount: number; balanceDue: number; settledAmount: number; currency: string; nextDueDate?: string; paymentLinkId?: string } };
+type Billing = { originalAmount: number; balanceDue: number; settledAmount: number; currency: string; nextDueDate?: string; paymentLinkId?: string; obligationIds?: string[] };
+type View = { available: Available[]; active: Link[]; waitingFor: Link[]; billing?: Billing };
 
 const STATUS_LABEL: Record<Link['status'], string> = {
     running: 'In progress',
@@ -179,6 +184,49 @@ function financeLine(summary: FinanceSummary): string {
     return `Purchase · Owed ${amount(summary.balanceDue)} · Paid ${amount(summary.settledAmount)}${match}`;
 }
 
+function HandoffInputs({ item, values, setValues }: {
+    item: Available
+    values: Record<string, string | number>
+    setValues: React.Dispatch<React.SetStateAction<Record<string, string | number>>>
+}) {
+    return (
+        <>
+            {item.fields.map((field) =>
+                field.type === 'number' ? (
+                    <NumberInput
+                        key={field.name}
+                        label={field.label}
+                        required={field.required}
+                        min={0}
+                        value={values[field.name] as number | undefined}
+                        onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
+                    />
+                ) : field.type === 'select' ? (
+                    <Select
+                        key={field.name}
+                        label={field.label}
+                        required={field.required}
+                        data={field.options || []}
+                        value={String(values[field.name] ?? '') || null}
+                        onChange={(value) => setValues((current) => ({ ...current, [field.name]: value || '' }))}
+                    />
+                ) : (
+                    <TextInput
+                        key={field.name}
+                        label={field.label}
+                        required={field.required}
+                        value={String(values[field.name] ?? '')}
+                        onChange={(event) => {
+                            const next = event.currentTarget.value
+                            setValues((current) => ({ ...current, [field.name]: next }))
+                        }}
+                    />
+                ),
+            )}
+        </>
+    )
+}
+
 /**
  * Work this job led to (a quote for extra work, buying materials) and what it can start now.
  * Only what the organization allows for the current step is offered.
@@ -207,6 +255,10 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
 
     const backend = ((typeof window !== 'undefined' && (window as any).__ENV?.NEXT_PUBLIC_VC_REPO) as string) || 'http://localhost:3000';
     const token = () => getOrgScopedToken() || getPreferredTenantToken();
+    const xeroLines = useXeroBooksLines(backend, token(), [
+        ...(view?.billing?.obligationIds || []),
+        ...(view?.active || []).flatMap((link) => (link.finance?.obligationId ? [link.finance.obligationId] : [])),
+    ]);
 
     const load = useCallback(async () => {
         const t = token();
@@ -266,7 +318,8 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
         }
     };
 
-    if (!view || (view.available.length === 0 && view.active.length === 0 && !view.billing)) return null;
+    const more = (view?.available || []).filter((item) => item.key !== MATERIALS_KEY);
+    if (!view || (more.length === 0 && view.active.length === 0 && !view.billing)) return null;
 
     return (
         <Card withBorder radius="md">
@@ -278,6 +331,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                         <Text size="xs" c="dimmed">
                             Owed {view.billing.currency} {view.billing.balanceDue.toLocaleString()} · Received {view.billing.currency} {view.billing.settledAmount.toLocaleString()}
                             {view.billing.nextDueDate ? ` · Next due ${new Date(view.billing.nextDueDate).toLocaleDateString()}` : ''}
+                            {(view.billing.obligationIds || []).map((id) => xeroLines[id]).filter(Boolean).map((line) => ` · ${line}`).join('')}
                         </Text>
                         {view.billing.paymentLinkId && <Button size="compact-xs" variant="subtle" mt={4} onClick={() => openBilling(runId, view.billing?.paymentLinkId)}>Open client billing</Button>}
                     </Paper>
@@ -294,7 +348,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                             <Text size="sm">{link.label}</Text>
                             <Badge color={STATUS_COLOR[link.status]} variant="light">{STATUS_LABEL[link.status]}</Badge>
                         </Group>
-                        {link.finance && <Text size="xs" c={link.finance.matchStatus === 'disputed' ? 'red' : 'dimmed'}>{financeLine(link.finance)}</Text>}
+                        {link.finance && <Text size="xs" c={link.finance.matchStatus === 'disputed' ? 'red' : 'dimmed'}>{financeLine(link.finance)}{xeroLines[link.finance.obligationId] ? ` · ${xeroLines[link.finance.obligationId]}` : ''}</Text>}
                         {(link.steps || []).length > 0 && (
                             <FamilyStrip
                                 chain={stripFor(runId, link)}
@@ -315,7 +369,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                     </Stack>
                 ))}
 
-                {view.available.length > 0 && !openKey && (
+                {more.length > 0 && !openKey && (
                     <UnstyledButton onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>
                         <Group gap={6} justify="space-between">
                             <Text size="sm" c="blue" fw={600}>More for this job</Text>
@@ -324,45 +378,14 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                     </UnstyledButton>
                 )}
                 <Collapse expanded={moreOpen || Boolean(openKey)}>
-                {view.available.map((item) => (
+                {more.map((item) => (
                     <Stack key={item.key} gap={6}>
                         {openKey === item.key ? (
                             <Card withBorder radius="sm" p="sm">
                                 <Stack gap="xs">
                                     <Text size="sm" fw={600}>{item.label}</Text>
                                     <Text size="xs" c="dimmed">{item.description}</Text>
-                                    {item.fields.map((field) =>
-                                        field.type === 'number' ? (
-                                            <NumberInput
-                                                key={field.name}
-                                                label={field.label}
-                                                required={field.required}
-                                                min={0}
-                                                value={values[field.name] as number | undefined}
-                                                onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
-                                            />
-                                        ) : field.type === 'select' ? (
-                                            <Select
-                                                key={field.name}
-                                                label={field.label}
-                                                required={field.required}
-                                                data={field.options || []}
-                                                value={String(values[field.name] ?? '') || null}
-                                                onChange={(value) => setValues((current) => ({ ...current, [field.name]: value || '' }))}
-                                            />
-                                        ) : (
-                                            <TextInput
-                                                key={field.name}
-                                                label={field.label}
-                                                required={field.required}
-                                                value={String(values[field.name] ?? '')}
-                                                onChange={(event) => {
-                                                    const next = event.currentTarget.value;
-                                                    setValues((current) => ({ ...current, [field.name]: next }));
-                                                }}
-                                            />
-                                        ),
-                                    )}
+                                    <HandoffInputs item={item} values={values} setValues={setValues} />
                                     {error && <Text size="xs" c="red">{error}</Text>}
                                     <Group gap="xs">
                                         <Button size="xs" loading={starting} onClick={() => start(item)}>Start</Button>
@@ -386,4 +409,88 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
             </Stack>
         </Card>
     );
+}
+
+/** Request materials, on the Receipts step of the progress list. Same purchase as Related work. */
+export function RequestMaterials({ runId, refreshKey, onChanged }: {
+    runId: string
+    refreshKey?: string
+    onChanged?: () => void
+}) {
+    const [item, setItem] = useState<Available | null>(null)
+    const [open, setOpen] = useState(false)
+    const [values, setValues] = useState<Record<string, string | number>>({})
+    const [starting, setStarting] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+    const backend = ((typeof window !== 'undefined' && (window as any).__ENV?.NEXT_PUBLIC_VC_REPO) as string) || 'http://localhost:3000'
+    const token = () => getOrgScopedToken() || getPreferredTenantToken()
+
+    const load = useCallback(async () => {
+        const t = token()
+        if (!t || !runId) return
+        try {
+            const { data } = await axios.get<View>(`${backend}/workflows/runs/${runId}/handoffs`, { headers: { Authorization: `Bearer ${t}` } })
+            const available = Array.isArray(data?.available) ? data.available : []
+            setItem(available.find((entry) => entry.key === MATERIALS_KEY) || null)
+        } catch {
+            setItem(null)
+        }
+    }, [backend, runId])
+
+    useEffect(() => {
+        void load()
+    }, [load, refreshKey])
+
+    const start = async () => {
+        const t = token()
+        if (!t || !item) return
+        setStarting(true)
+        setError(null)
+        try {
+            const { data } = await axios.post(
+                `${backend}/workflows/runs/${runId}/handoffs`,
+                { key: item.key, input: values },
+                { headers: { Authorization: `Bearer ${t}`, 'x-idempotency-key': `handoff-${runId}-${item.key}-${JSON.stringify(values)}` } },
+            )
+            if (data?.error) throw new Error(data.error)
+            notifications.show({
+                title: 'Request materials started',
+                message: 'This job continues when the purchase is done.',
+                color: 'green',
+            })
+            setOpen(false)
+            setValues({})
+            await load()
+            onChanged?.()
+        } catch (err: any) {
+            setError(err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Could not start this')
+        } finally {
+            setStarting(false)
+        }
+    }
+
+    if (!item) return null
+    return (
+        <Paper withBorder radius="sm" p="sm" mt="xs">
+            <Text size="sm" fw={600}>Request materials</Text>
+            {open ? (
+                <Stack gap="xs" mt="xs">
+                    <Text size="xs" c="dimmed">{item.description}</Text>
+                    <HandoffInputs item={item} values={values} setValues={setValues} />
+                    {error && <Text size="xs" c="red">{error}</Text>}
+                    <Group gap="xs">
+                        <Button size="xs" loading={starting} onClick={() => void start()}>Start</Button>
+                        <Button size="xs" variant="subtle" onClick={() => { setOpen(false); setError(null) }}>Cancel</Button>
+                    </Group>
+                </Stack>
+            ) : (
+                <>
+                    <Text size="xs" c="dimmed" mt={4}>Raise a purchase for parts or materials this job needs.</Text>
+                    <Button size="xs" variant="light" mt="xs" onClick={() => { setOpen(true); setValues({}); setError(null) }}>
+                        Buy materials
+                    </Button>
+                </>
+            )}
+        </Paper>
+    )
 }

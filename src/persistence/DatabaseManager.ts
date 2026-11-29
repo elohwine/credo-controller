@@ -227,6 +227,17 @@ export class DatabaseManager {
       { version: 163, file: '163_member_invite_delivery.sql', name: 'member_invite_delivery' },
       { version: 164, file: '164_employee_intended_role.sql', name: 'employee_intended_role' },
       { version: 165, file: '165_login_second_factor.sql', name: 'login_second_factor' },
+      { version: 166, file: '166_ledger.sql', name: 'ledger' },
+      { version: 167, file: '167_bank_statements.sql', name: 'bank_statements' },
+      { version: 168, file: '168_employment_profile.sql', name: 'employment_profile' },
+      { version: 169, file: '169_leave_balances.sql', name: 'leave_balances' },
+      { version: 170, file: '170_absence_and_documents.sql', name: 'absence_and_documents' },
+      { version: 171, file: '171_attendance.sql', name: 'attendance' },
+      { version: 172, file: '172_connected_capabilities.sql', name: 'connected_capabilities' },
+      { version: 173, file: '173_external_connections.sql', name: 'external_connections' },
+      { version: 174, file: '174_connected_sending.sql', name: 'connected_sending' },
+      { version: 175, file: '175_work_events.sql', name: 'work_events' },
+      { version: 176, file: '176_mail_intake_sign_in.sql', name: 'mail_intake_sign_in' },
     ]
 
     for (const migration of migrationFiles) {

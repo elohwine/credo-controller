@@ -173,7 +173,13 @@ function LeaveRows({ items, surface }: { items: LeaveSummary[]; surface: Surface
           surface={surface}
           title={LEAVE_WORDS[item.leaveType] || 'Leave'}
           detail={`${readableDate(item.startDate)} to ${readableDate(item.endDate)}`}
-          trailing={<Badge variant="light" color={/approved|completed/i.test(item.status) ? 'teal' : 'gray'}>{/approved|completed/i.test(item.status) ? 'Approved' : 'Asked'}</Badge>}
+          trailing={
+            item.status === 'recorded' ? (
+              <Badge variant="light" color="gray">Recorded</Badge>
+            ) : (
+              <Badge variant="light" color={/approved|completed/i.test(item.status) ? 'teal' : 'gray'}>{/approved|completed/i.test(item.status) ? 'Approved' : 'Asked'}</Badge>
+            )
+          }
         />
       ))}
     </Stack>
@@ -647,7 +653,7 @@ function AttendantFileView({
         </Section>
       </Accordion>
       <Text size="xs" c="dimmed">
-        Holidays and sick days come from leave asked for under Staff requests.
+        Holidays and sick days come from leave asked for under Staff requests, and absence recorded on the person file.
       </Text>
     </Stack>
   )

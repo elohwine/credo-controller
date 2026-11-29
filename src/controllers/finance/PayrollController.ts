@@ -5,13 +5,20 @@ import { Controller, Post, Get, Route, Tags, Body, Path, Request, Security } fro
 import { SCOPES } from '../../enums'
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
-import { getTenantById } from '../../persistence/TenantRepository'
 import { OrganizationService } from '../../services/OrganizationService'
-import { orgEntitlementService } from '../../services/OrgEntitlementService'
 import { payoutService } from '../../services/PayoutService'
 import { changedStaffCardDetails, staffCardDetails } from '../../services/OrgMembershipCredentialService'
-import { payrollService, Employee, PayrollRun, Payslip, TaxCompliance } from '../../services/PayrollService'
+import {
+  payrollService,
+  Employee,
+  EmployeeHistoryEntry,
+  EmploymentType,
+  PayrollRun,
+  Payslip,
+  TaxCompliance,
+} from '../../services/PayrollService'
 import { IdempotencyGuard } from '../../utils/IdempotencyGuard'
+import { orgTenantFor, PEOPLE_ROLES } from '../orgAccess'
 
 export interface CreateEmployeeRequest {
   /** Send the id of an existing employee to change that record instead of adding one. */
@@ -32,6 +39,15 @@ export interface CreateEmployeeRequest {
   qualifications?: Employee['qualifications']
   /** Team account, so this employee's jobs, leave and van can be listed. */
   userId?: string
+  /** Employment details. Left out, a field keeps its value; sent empty, it is cleared. */
+  startDate?: string
+  jobTitle?: string
+  department?: string
+  employmentType?: EmploymentType | ''
+  lineManagerId?: string
+  emergencyContactName?: string
+  emergencyContactPhone?: string
+  contractedHours?: number | null
 }
 
 export interface CreateRunRequest {
@@ -48,36 +64,29 @@ export interface UpdateTaxComplianceStatusRequest {
   proofOfPaymentRef?: string
 }
 
-/** The same people who may issue payslips (`OrgWorkflowActorService` issue_payslip), plus owners and admins. */
-const PAYROLL_ROLES = new Set(['owner', 'admin', 'payroll', 'hr_manager', 'finance_manager', 'accountant'])
-
 @Route('api/payroll')
 @Tags('Payroll Module')
 export class PayrollController extends Controller {
   /** Payroll belongs to one organisation, needs People & payroll switched on, and a role that runs pay. */
   private payrollTenant(request: ExRequest): string {
-    const user = (request as any).user
-    const tenantId = String(user?.tenantId || '')
-    if (!tenantId) throw new StatusException('Unauthorized', 401)
-    if (getTenantById(tenantId)?.tenantType !== 'ORG') {
-      throw new StatusException('Switch into your organisation to open payroll.', 403)
-    }
-    if (!PAYROLL_ROLES.has(String(user?.orgRole || ''))) {
-      throw new StatusException('Only an owner, admin, HR or finance manager can run payroll.', 403)
-    }
-    if (!orgEntitlementService.hasModule(tenantId, 'people_payroll')) {
-      throw new StatusException(
-        'Your organisation has not switched on People & payroll. Ask the owner to turn it on under Organization setup.',
-        403,
-      )
-    }
-    return tenantId
+    return orgTenantFor(request, {
+      roles: PEOPLE_ROLES,
+      roleMessage: 'Only an owner, admin, HR or finance manager can run payroll.',
+      module: 'people_payroll',
+    })
   }
 
   private async ownRun(tenantId: string, runId: string): Promise<{ run: PayrollRun; payslips: Payslip[] }> {
     const details = await payrollService.getRunDetails(runId).catch(() => null)
     if (!details || details.run.tenantId !== tenantId) throw new StatusException('Payroll run not found', 404)
     return details
+  }
+
+  /** Every change to this person's employment details, newest first. */
+  @Get('employees/{employeeId}/history')
+  @Security('jwt', [SCOPES.TENANT_AGENT])
+  public employeeHistory(@Request() request: ExRequest, @Path() employeeId: string): { history: EmployeeHistoryEntry[] } {
+    return { history: payrollService.employeeHistory(this.payrollTenant(request), employeeId) }
   }
 
   /**
@@ -102,7 +111,10 @@ export class PayrollController extends Controller {
     try {
       const existing = body.id ? (await payrollService.listEmployees(tenantId)).find((item) => item.id === body.id) : undefined
       const before = existing?.userId ? staffCardDetails(tenantId, existing.userId) : undefined
-      const employee = await payrollService.saveEmployee({ ...body, tenantId })
+      const employee = await payrollService.saveEmployee(
+        { ...body, tenantId, employmentType: body.employmentType as EmploymentType | undefined, contractedHours: body.contractedHours as number | undefined },
+        (request as any).user?.id,
+      )
       const linkedUserId = existing?.userId
       if (before && linkedUserId && employee.userId === linkedUserId) {
         const after = staffCardDetails(tenantId, linkedUserId)
@@ -216,7 +228,7 @@ export class PayrollController extends Controller {
       throw new StatusException('Issue the payslips for this run before paying it.', 409)
     }
     const result = await payoutService.processRunPayout(runId)
-    IdempotencyGuard.record(db, naturalKey, tenantId, action, result)
+    if (result.failures === 0) IdempotencyGuard.record(db, naturalKey, tenantId, action, result)
     return result
   }
 

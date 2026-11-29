@@ -120,6 +120,16 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     agent?.config?.logger?.warn?.(`Finance transaction link backfill failed: ${msg}`)
   }
 
+  // Every amount owed and payment gets its journal, including the ones from before the ledger.
+  try {
+    const { ledgerPostingService } = await import('./services/LedgerPostingService')
+    const posted = ledgerPostingService.backfill()
+    agent?.config?.logger?.info?.(`Ledger journals ready: ${JSON.stringify(posted)}`)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    agent?.config?.logger?.warn?.(`Ledger backfill failed: ${msg}`)
+  }
+
   // Initialize shortlink service for verification QRs
   try {
     ShortlinkService.initialize()
@@ -150,6 +160,24 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     agent?.config?.logger?.warn?.(`Receivable reminders failed to initialize: ${msg}`)
+  }
+
+  try {
+    // Records sent to Xero: read back payments and voids every 15 minutes, reconcile once a day.
+    const { connectedPullService } = await import('./services/connected/ConnectedPullService')
+    const sweep = () => {
+      try {
+        connectedPullService.sweep()
+      } catch (e) {
+        agent?.config?.logger?.warn?.(`Xero read-back failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    sweep()
+    const timer = setInterval(sweep, 15 * 60 * 1000)
+    timer.unref()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    agent?.config?.logger?.warn?.(`Xero read-back failed to start: ${msg}`)
   }
 
   try {
@@ -335,7 +363,8 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     bodyParser.json({
       limit: '50mb',
       verify: (req, _res, buffer) => {
-        if (req.url?.split('?')[0] === '/wa/webhook') (req as any).rawBody = Buffer.from(buffer)
+        const path = req.url?.split('?')[0]
+        if (path === '/wa/webhook' || path === '/api/connections/xero/webhook') (req as any).rawBody = Buffer.from(buffer)
       },
     }),
   )

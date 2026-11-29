@@ -1333,5 +1333,8 @@ export function moneyInKindWord(link: { sector?: string } | undefined): string {
   return String(link?.sector || '').toLowerCase() === 'education' ? 'School fee' : 'Sale'
 }
 
+/** "In Xero as INV-0042 · Paid", or nothing when the record was not sent. Same words as the phone. */
+export { xeroBooksLine } from '../../../shared/connected/xeroBooksLine'
+
 /** Words for requests a person raises from Home live with the shared Request catalogue. */
 export { requestKindLabel, requestKindLine, requestStatusWords, resendStatusWords } from '../../lib/requestCatalog'

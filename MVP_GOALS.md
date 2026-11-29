@@ -9,6 +9,15 @@
 > organisations plug in their existing software as described in
 > [docs/CONNECTED_SYSTEMS.md](docs/CONNECTED_SYSTEMS.md).
 
+> **SGK edition (2026-11-25).** The `sgk-jobs` branch adds a small GBP ledger, bank matching,
+> reports, and HR basics (leave balances, absence, documents, clock-in, timesheets) so SGK can run
+> beside Xero and SenseHR. Payroll and VAT go out as exports; HMRC filing stays outside Credentis.
+
+> **Scope update (2026-11-26).** The "not building" list below is the commerce pilot's scope only.
+> HR, payroll and books now exist on the SGK edition (2026-11-25). Analytics and AI assistants are still
+> out of this pilot; their order for the platform (one event record, a process report, a versioned
+> workflow builder, then an owner-only setup assistant) is in [docs/CREDO_FLYWHEEL.md](docs/CREDO_FLYWHEEL.md).
+
 > **Mission:** Build trust infrastructure disguised as checkout.  
 > **Flow:** Catalog → Cart → Checkout → ReceiptVC → Embedded Wallet → Driver Verification
 

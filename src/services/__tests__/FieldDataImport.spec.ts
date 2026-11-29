@@ -59,6 +59,7 @@ describe('Importing stores, jobs, vans and rates from a file the old system expo
     db.exec(migration('158_job_history_runs.sql'))
     db.exec(migration('160_employee_qualifications.sql'))
     db.exec(migration('164_employee_intended_role.sql'))
+    db.exec(migration('168_employment_profile.sql'))
     restores.push(jest.spyOn(DatabaseManager, 'getDatabase').mockReturnValue(db))
     restores.push(jest.spyOn(OrganizationService.prototype, 'listOrgMembers').mockReturnValue([] as any))
   })

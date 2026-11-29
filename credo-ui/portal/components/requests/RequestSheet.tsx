@@ -13,8 +13,9 @@ import {
 import { useRouter } from 'next/router'
 import { getPersonalToken } from '@/utils/organizationContext'
 import { PhoneField } from '../../../shared/PhoneField'
+import { LeaveDaysSummary } from '../../../shared/leaveDays'
 import {
-  EXPENSE_CATEGORIES, LEAVE_TYPES, REQUEST_GROUP_WORDS, requestGroupsIn, requestKindsFor, resendStatusWords,
+  EXPENSE_CATEGORIES, LEAVE_TYPES, REQUEST_GROUP_WORDS, dayWord, leaveTypeLabel, requestGroupsIn, requestKindsFor, resendStatusWords,
   type RequestContext, type RequestKind, type RequestKindIcon, type RequestOptions, type RequestRouteKey,
 } from '@/lib/requestCatalog'
 
@@ -82,13 +83,6 @@ interface RequestSheetProps {
   context: RequestContext
   /** Open straight on one row (from the Home catalogue grid). */
   initialKindId?: string
-}
-
-function daysBetween(start: string, end: string): number {
-  const a = new Date(start).getTime()
-  const b = new Date(end).getTime()
-  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return 0
-  return Math.round((b - a) / 86_400_000) + 1
 }
 
 function errorMessage(error: any, fallback: string): string {
@@ -329,13 +323,21 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
       }
       if (active.id === 'hr.leave') {
         if (!form.leaveType || !form.startDate || !form.endDate) throw new Error('Pick the kind of leave and the dates.')
-        const days = daysBetween(form.startDate, form.endDate)
-        if (days <= 0) throw new Error('The last day must be on or after the first day.')
-        const typeLabel = LEAVE_TYPES.find((entry) => entry.value === form.leaveType)?.label || 'Leave'
+        if (form.endDate < form.startDate) throw new Error('The last day must be on or after the first day.')
+        const days = Number(form.days || 0)
+        if (days <= 0) throw new Error('These dates have no working days in them.')
         await raise(active, {
-          title: `${typeLabel} · ${days} day${days === 1 ? '' : 's'}`,
+          title: `${leaveTypeLabel(form.leaveType)} · ${dayWord(days)}`,
           description: form.reason?.trim() || undefined,
-          context: { leaveType: form.leaveType, startDate: form.startDate, endDate: form.endDate, days, coverRef: form.cover?.trim() || undefined },
+          context: {
+            leaveType: form.leaveType,
+            startDate: form.startDate,
+            endDate: form.endDate,
+            days,
+            halfDayStart: form.halfDayStart === '1' || undefined,
+            halfDayEnd: form.halfDayEnd === '1' || undefined,
+            coverRef: form.cover?.trim() || undefined,
+          },
         })
         finish('Your manager has your leave request.', ROUTES.my_requests)
         return
@@ -492,7 +494,6 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
     if (active.routeKey === 'discover') return renderBusinessStep()
     const to = active.orgName ? `To ${active.orgName}` : ''
     if (active.id === 'hr.leave') {
-      const days = form.startDate && form.endDate ? daysBetween(form.startDate, form.endDate) : 0
       return (
         <Stack gap="sm">
           {to && <Text size="sm" c="dimmed">{to}. Your manager decides.</Text>}
@@ -501,7 +502,18 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
             <TextInput type="date" label="First day" value={form.startDate || ''} onChange={(e) => setForm({ ...form, startDate: e.currentTarget.value })} required />
             <TextInput type="date" label="Last day" value={form.endDate || ''} onChange={(e) => setForm({ ...form, endDate: e.currentTarget.value })} required />
           </Group>
-          {days > 0 && <Text size="sm">{days} day{days === 1 ? '' : 's'}</Text>}
+          <LeaveDaysSummary
+            backend={backendUrl}
+            token={walletToken()}
+            orgTenantId={active.orgTenantId}
+            leaveType={form.leaveType}
+            startDate={form.startDate}
+            endDate={form.endDate}
+            halfDayStart={form.halfDayStart === '1'}
+            halfDayEnd={form.halfDayEnd === '1'}
+            onHalfDays={(half) => setForm((prev) => ({ ...prev, halfDayStart: half.halfDayStart ? '1' : '', halfDayEnd: half.halfDayEnd ? '1' : '' }))}
+            onDays={(days) => setForm((prev) => (prev.days === String(days) ? prev : { ...prev, days: String(days) }))}
+          />
           <TextInput label="Who covers for you (optional)" value={form.cover || ''} onChange={(e) => setForm({ ...form, cover: e.currentTarget.value })} />
           <Textarea label="Reason (optional)" minRows={2} value={form.reason || ''} onChange={(e) => setForm({ ...form, reason: e.currentTarget.value })} />
         </Stack>

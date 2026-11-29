@@ -2,18 +2,20 @@
  * What the office sets up for field jobs, and what the worker fills in on site:
  *  - rate cards: priced lines the office picks to build a client price;
  *  - job sheets: per problem type, the checks, measurements and notes a worker records;
- *  - on a job: the filled-in sheet with the items used, and the store person's signature.
+ *  - on a job: the filled-in sheet with the items used, and the store person's signature;
+ *  - files the office adds to a step for someone who could not (a photo, a PO, a receipt).
  *
- * The sheet and the signature live in the job run's state (`jobSheet`, `storeSignature`), next to
- * the photos and the failed visits, so the job card, the audit trail and the client's job page
- * read one record. Neither one moves a step: the flow is unchanged for jobs that skip them.
+ * The sheet, the signature and those files live in the job run's state (`jobSheet`,
+ * `storeSignature`, `stageAttachments`), next to the photos and the failed visits, so the job card,
+ * the audit trail and the client's job page read one record. None of them moves a step, except
+ * that files added to the very photo or receipt step a job is waiting at can finish it, through
+ * the same resume the worker's phone uses.
  */
 
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 
 import {
   DEFAULT_JOB_SHEET,
-  MAX_SIGNATURE_DATA_URL,
   jobSheetItemsError,
   type JobSheetAnswer,
   type JobSheetItem,
@@ -22,10 +24,23 @@ import {
   type RateCard,
   type StoreSignature,
 } from '../config/jobSheet'
+import { checkedSignature } from '../config/signature'
+import {
+  EVIDENCE_PHASE_FOR_STAGE,
+  STAGE_ATTACHMENT_MAX_BYTES,
+  STAGE_ATTACHMENT_MAX_FILES,
+  STAGE_ATTACHMENT_TYPES,
+  stageAttachmentsOf,
+  waitingEvidenceStage,
+  type StageAttachment,
+  type StageAttachmentInput,
+  type StageAttachmentResult,
+} from '../config/stageAttachment'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
 
 import { ReconciliationService } from './ReconciliationService'
+import { workEventService } from './WorkEventService'
 import { jobEventReference } from './WorkflowAuditService'
 
 function clean(value: unknown, max = 200): string {
@@ -199,11 +214,7 @@ export class FieldJobSheetService {
     by: string,
   ): StoreSignature {
     const { state, input } = this.openRun(runId, orgTenantId)
-    const signerName = clean(body.signerName, 160)
-    if (!signerName) throw new Error('Write the name of the person signing')
-    const image = String(body.imageDataUrl || '')
-    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(image)) throw new Error('Ask them to sign in the box first')
-    if (image.length > MAX_SIGNATURE_DATA_URL) throw new Error('The signature is too large. Clear it and sign again.')
+    const { signerName, imageDataUrl: image } = checkedSignature(body)
     const signature: StoreSignature = {
       signerName,
       ...(clean(body.signerRole, 120) ? { signerRole: clean(body.signerRole, 120) } : {}),
@@ -220,6 +231,123 @@ export class FieldJobSheetService {
       by,
     })
     return signature
+  }
+
+  /**
+   * Files the office adds to one step of a job: a photo, a PO, a receipt the person on that step
+   * could not add. They show on that step's timeline with who added them. When the job is waiting
+   * at that very photo or receipt step and `finishStep` is set, the photos become the step's own
+   * evidence and the job moves on, exactly as if the worker had sent them.
+   */
+  public async addStageAttachments(
+    orgTenantId: string,
+    runId: string,
+    body: StageAttachmentInput,
+    by: string,
+  ): Promise<StageAttachmentResult> {
+    const { run, state, input } = this.openRun(runId, orgTenantId)
+    const stage = clean(body?.stage, 60).toUpperCase()
+    if (!/^[A-Z][A-Z0-9_]{1,59}$/.test(stage)) throw new Error('Choose the step these files belong to')
+    const files = Array.isArray(body?.files) ? body.files : []
+    if (files.length === 0) throw new Error('Choose at least one photo or file')
+    if (files.length > STAGE_ATTACHMENT_MAX_FILES) throw new Error(`Add up to ${STAGE_ATTACHMENT_MAX_FILES} files at a time`)
+    const notes = clean(body?.notes, 500) || undefined
+    const existing = stageAttachmentsOf(state)
+    const addedAt = new Date().toISOString()
+    const fresh: StageAttachment[] = []
+    for (const file of files) {
+      const match = /^data:([a-z0-9.+/-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(file?.dataUrl || ''))
+      if (!match) throw new Error('A file could not be read. Choose it again.')
+      const mimeType = match[1].toLowerCase()
+      if (!(STAGE_ATTACHMENT_TYPES as readonly string[]).includes(mimeType)) {
+        throw new Error('Add a photo (JPEG, PNG, WebP or HEIC) or a PDF')
+      }
+      const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
+      if (bytes.length === 0) throw new Error('A file is empty. Choose it again.')
+      if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('Each file must be 8 MB or smaller')
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      if (existing.some((item) => item.stage === stage && item.sha256 === sha256)) continue
+      if (fresh.some((item) => item.sha256 === sha256)) continue
+      fresh.push({
+        id: randomUUID(),
+        stage,
+        kind: mimeType.startsWith('image/') ? 'photo' : 'document',
+        fileUri: `data:${mimeType};base64,${bytes.toString('base64')}`,
+        ...(clean(file?.fileName, 160) ? { fileName: clean(file.fileName, 160) } : {}),
+        mimeType,
+        sha256,
+        ...(notes ? { notes } : {}),
+        addedBy: by,
+        addedAt,
+      })
+    }
+
+    let finished = false
+    let stepError: string | undefined
+    let kept = fresh
+    if (body?.finishStep && fresh.length > 0) {
+      const waiting = run.status === 'paused' ? waitingEvidenceStage(state.pauseReason) : undefined
+      const photos = fresh.filter((item) => item.kind === 'photo')
+      if (waiting !== stage) {
+        stepError = 'The job is not waiting at this step, so the files were added to it without finishing it.'
+      } else if (photos.length === 0) {
+        stepError = 'This step needs a photo to finish. The files were added to it.'
+      } else {
+        const [first, ...rest] = photos
+        try {
+          const { workflowService } = await import('./WorkflowService')
+          const result = await workflowService.resumeWorkflow(
+            runId,
+            {
+              phase: EVIDENCE_PHASE_FOR_STAGE[stage],
+              evidenceHash: first.sha256,
+              photoUri: first.fileUri,
+              notes: notes || 'Added by the office',
+              attachments: rest.map((item) => ({ photoUri: item.fileUri, evidenceHash: item.sha256, notes: item.fileName })),
+            },
+            by,
+          )
+          if (result?.status === 'failed') stepError = result.error || 'The step could not be finished.'
+          else {
+            finished = true
+            kept = fresh.filter((item) => item.kind !== 'photo')
+          }
+        } catch (error: any) {
+          stepError = String(error?.message || 'The step could not be finished.')
+        }
+      }
+    }
+
+    if (kept.length > 0) {
+      // A finished step rewrote the run, so read it again before adding the rest.
+      const current = finished ? this.openRun(runId, orgTenantId).state : state
+      current.stageAttachments = [...stageAttachmentsOf(current), ...kept]
+      this.saveState(runId, current)
+    }
+    for (const item of fresh) {
+      workEventService.record({
+        orgTenantId,
+        caseId: runId,
+        caseKind: 'field_job',
+        activity: 'evidence.added',
+        actorId: by,
+        source: 'credo',
+        outsideId: `${stage}:${item.sha256}`,
+        detail: stage,
+      })
+    }
+    if (fresh.length > 0) {
+      new ReconciliationService().recordEvent(jobEventReference(input, runId), 'STAGE_FILES_ADDED', 'workflow', {
+        tenantId: orgTenantId,
+        runId,
+        stage,
+        files: fresh.length,
+        finishedStep: finished,
+        by,
+      })
+    }
+    const after = finished ? this.openRun(runId, orgTenantId).state : state
+    return { attachments: stageAttachmentsOf(after), added: fresh.length, finished, ...(stepError ? { stepError } : {}) }
   }
 }
 

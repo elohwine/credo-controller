@@ -158,7 +158,21 @@ import { OperationsRegisterController } from './../controllers/platform/Operatio
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 import { PublicJobStatusController } from './../controllers/public/PublicJobStatusController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { LedgerController } from './../controllers/finance/LedgerController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { BankController } from './../controllers/finance/BankController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { LeaveController } from './../controllers/hr/LeaveController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { StaffRecordsController } from './../controllers/hr/StaffRecordsController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { TimeController } from './../controllers/hr/TimeController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { ExternalConnectionController } from './../controllers/connected/ExternalConnectionController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 import { PortalController } from './../controllers/PortalController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { JobMailboxConnectController } from './../controllers/platform/JobMailboxConnectController';
 import { expressAuthentication } from './../authentication';
 // @ts-ignore - no great way to install types from subpackage
 import { iocContainer } from './../utils/tsyringeTsoaIocContainer';
@@ -450,7 +464,6 @@ const models: TsoaRoute.Models = {
             "email": {"dataType":"string","required":true},
             "fullName": {"dataType":"string","required":true},
             "phone": {"dataType":"string"},
-            "tenantId": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
@@ -465,6 +478,17 @@ const models: TsoaRoute.Models = {
         "properties": {
             "step": {"dataType":"string","required":true},
             "data": {"ref":"Partial_OnboardingData_","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ApproveOnboardingPayload": {
+        "dataType": "refObject",
+        "properties": {
+            "jobTitle": {"dataType":"string"},
+            "department": {"dataType":"string"},
+            "startDate": {"dataType":"string"},
+            "employmentType": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
@@ -632,6 +656,17 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StatementLine": {
+        "dataType": "refObject",
+        "properties": {
+            "section": {"dataType":"string","required":true},
+            "code": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "amount": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "IncomeStatement": {
         "dataType": "refObject",
         "properties": {
@@ -649,6 +684,7 @@ const models: TsoaRoute.Models = {
             "expenses": {"dataType":"double","required":true},
             "netIncome": {"dataType":"double","required":true},
             "breakdown": {"dataType":"nestedObjectLiteral","nestedProperties":{"operations":{"dataType":"double","required":true},"payroll":{"dataType":"double","required":true},"sales":{"dataType":"double","required":true}},"required":true},
+            "lines": {"dataType":"array","array":{"dataType":"refObject","ref":"StatementLine"},"required":true},
             "currency": {"dataType":"string","required":true},
             "generatedAt": {"dataType":"string","required":true},
         },
@@ -677,6 +713,7 @@ const models: TsoaRoute.Models = {
             "shareCapital": {"dataType":"double","required":true},
             "retainedEarnings": {"dataType":"double","required":true},
             "totalEquity": {"dataType":"double","required":true},
+            "lines": {"dataType":"array","array":{"dataType":"refObject","ref":"StatementLine"},"required":true},
             "currency": {"dataType":"string","required":true},
             "generatedAt": {"dataType":"string","required":true},
         },
@@ -710,6 +747,27 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "VatReturn": {
+        "dataType": "refObject",
+        "properties": {
+            "organizationName": {"dataType":"string","required":true},
+            "periodStart": {"dataType":"string","required":true},
+            "periodEnd": {"dataType":"string","required":true},
+            "box1": {"dataType":"double","required":true},
+            "box2": {"dataType":"double","required":true},
+            "box3": {"dataType":"double","required":true},
+            "box4": {"dataType":"double","required":true},
+            "box5": {"dataType":"double","required":true},
+            "box6": {"dataType":"double","required":true},
+            "box7": {"dataType":"double","required":true},
+            "box8": {"dataType":"double","required":true},
+            "box9": {"dataType":"double","required":true},
+            "currency": {"dataType":"string","required":true},
+            "generatedAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "StatementOfferResponse": {
         "dataType": "refObject",
         "properties": {
@@ -736,6 +794,18 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "EmployeeHistoryEntry": {
+        "dataType": "refObject",
+        "properties": {
+            "field": {"dataType":"string","required":true},
+            "oldValue": {"dataType":"string"},
+            "newValue": {"dataType":"string"},
+            "changedBy": {"dataType":"string"},
+            "changedAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "EmployeeQualification": {
         "dataType": "refObject",
         "properties": {
@@ -744,6 +814,11 @@ const models: TsoaRoute.Models = {
             "issuer": {"dataType":"string"},
         },
         "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "EmploymentType": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["full_time"]},{"dataType":"enum","enums":["part_time"]},{"dataType":"enum","enums":["zero_hours"]},{"dataType":"enum","enums":["fixed_term"]},{"dataType":"enum","enums":["contractor"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Employee": {
@@ -767,6 +842,14 @@ const models: TsoaRoute.Models = {
             "branch": {"dataType":"string"},
             "legacyUsername": {"dataType":"string"},
             "intendedRole": {"dataType":"string"},
+            "startDate": {"dataType":"string"},
+            "jobTitle": {"dataType":"string"},
+            "department": {"dataType":"string"},
+            "employmentType": {"ref":"EmploymentType"},
+            "lineManagerId": {"dataType":"string"},
+            "emergencyContactName": {"dataType":"string"},
+            "emergencyContactPhone": {"dataType":"string"},
+            "contractedHours": {"dataType":"double"},
             "status": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["active"]},{"dataType":"enum","enums":["terminated"]},{"dataType":"enum","enums":["on_leave"]}],"required":true},
             "createdAt": {"dataType":"string","required":true},
         },
@@ -791,6 +874,14 @@ const models: TsoaRoute.Models = {
             "skills": {"dataType":"array","array":{"dataType":"string"}},
             "qualifications": {"dataType":"array","array":{"dataType":"refObject","ref":"EmployeeQualification"}},
             "userId": {"dataType":"string"},
+            "startDate": {"dataType":"string"},
+            "jobTitle": {"dataType":"string"},
+            "department": {"dataType":"string"},
+            "employmentType": {"dataType":"union","subSchemas":[{"ref":"EmploymentType"},{"dataType":"enum","enums":[""]}]},
+            "lineManagerId": {"dataType":"string"},
+            "emergencyContactName": {"dataType":"string"},
+            "emergencyContactPhone": {"dataType":"string"},
+            "contractedHours": {"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}]},
         },
         "additionalProperties": false,
     },
@@ -1350,6 +1441,7 @@ const models: TsoaRoute.Models = {
             "pricesIncludeVat": {"dataType":"boolean"},
             "bankDetails": {"dataType":"string"},
             "mobileMoney": {"dataType":"string"},
+            "currency": {"dataType":"string"},
             "quoteTerms": {"dataType":"string"},
             "quoteValidityDays": {"dataType":"double"},
             "invoiceTerms": {"dataType":"string"},
@@ -1365,7 +1457,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Partial_Omit_OrgBrandProfile.logoHash-or-logoUrl__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"bankDetails":{"dataType":"string"},"displayName":{"dataType":"string"},"primaryColor":{"dataType":"string"},"tagline":{"dataType":"string"},"phone":{"dataType":"string"},"email":{"dataType":"string"},"website":{"dataType":"string"},"address":{"dataType":"string"},"registrationNumber":{"dataType":"string"},"taxNumber":{"dataType":"string"},"vatNumber":{"dataType":"string"},"vatRate":{"dataType":"double"},"pricesIncludeVat":{"dataType":"boolean"},"mobileMoney":{"dataType":"string"},"quoteTerms":{"dataType":"string"},"quoteValidityDays":{"dataType":"double"},"invoiceTerms":{"dataType":"string"},"invoiceDueDays":{"dataType":"double"},"receiptFooter":{"dataType":"string"}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"bankDetails":{"dataType":"string"},"displayName":{"dataType":"string"},"primaryColor":{"dataType":"string"},"tagline":{"dataType":"string"},"phone":{"dataType":"string"},"email":{"dataType":"string"},"website":{"dataType":"string"},"address":{"dataType":"string"},"registrationNumber":{"dataType":"string"},"taxNumber":{"dataType":"string"},"vatNumber":{"dataType":"string"},"vatRate":{"dataType":"double"},"pricesIncludeVat":{"dataType":"boolean"},"mobileMoney":{"dataType":"string"},"currency":{"dataType":"string"},"quoteTerms":{"dataType":"string"},"quoteValidityDays":{"dataType":"double"},"invoiceTerms":{"dataType":"string"},"invoiceDueDays":{"dataType":"double"},"receiptFooter":{"dataType":"string"}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "OrgBrandInput": {
@@ -3860,6 +3952,54 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StageAttachment": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "stage": {"dataType":"string","required":true},
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["photo"]},{"dataType":"enum","enums":["document"]}],"required":true},
+            "fileUri": {"dataType":"string","required":true},
+            "fileName": {"dataType":"string"},
+            "mimeType": {"dataType":"string","required":true},
+            "sha256": {"dataType":"string","required":true},
+            "notes": {"dataType":"string"},
+            "addedBy": {"dataType":"string","required":true},
+            "addedAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StageAttachmentResult": {
+        "dataType": "refObject",
+        "properties": {
+            "attachments": {"dataType":"array","array":{"dataType":"refObject","ref":"StageAttachment"},"required":true},
+            "added": {"dataType":"double","required":true},
+            "finished": {"dataType":"boolean","required":true},
+            "stepError": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StageAttachmentFile": {
+        "dataType": "refObject",
+        "properties": {
+            "dataUrl": {"dataType":"string","required":true},
+            "fileName": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StageAttachmentInput": {
+        "dataType": "refObject",
+        "properties": {
+            "stage": {"dataType":"string","required":true},
+            "files": {"dataType":"array","array":{"dataType":"refObject","ref":"StageAttachmentFile"},"required":true},
+            "notes": {"dataType":"string"},
+            "finishStep": {"dataType":"boolean"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "HandoffInputField": {
         "dataType": "refObject",
         "properties": {
@@ -3947,7 +4087,7 @@ const models: TsoaRoute.Models = {
             "active": {"dataType":"array","array":{"dataType":"refObject","ref":"HandoffLink"},"required":true},
             "waitingFor": {"dataType":"array","array":{"dataType":"refObject","ref":"HandoffLink"},"required":true},
             "completedStages": {"dataType":"array","array":{"dataType":"string"},"required":true},
-            "billing": {"dataType":"nestedObjectLiteral","nestedProperties":{"paymentLinkId":{"dataType":"string"},"nextDueDate":{"dataType":"string"},"currency":{"dataType":"string","required":true},"settledAmount":{"dataType":"double","required":true},"balanceDue":{"dataType":"double","required":true},"originalAmount":{"dataType":"double","required":true},"transactionId":{"dataType":"string","required":true}}},
+            "billing": {"dataType":"nestedObjectLiteral","nestedProperties":{"obligationIds":{"dataType":"array","array":{"dataType":"string"}},"paymentLinkId":{"dataType":"string"},"nextDueDate":{"dataType":"string"},"currency":{"dataType":"string","required":true},"settledAmount":{"dataType":"double","required":true},"balanceDue":{"dataType":"double","required":true},"originalAmount":{"dataType":"double","required":true},"transactionId":{"dataType":"string","required":true}}},
         },
         "additionalProperties": false,
     },
@@ -4079,7 +4219,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_CreatePlatformRequestInput.Exclude_keyofCreatePlatformRequestInput.tenantId-or-subjectRef__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string"},"title":{"dataType":"string","required":true},"requestType":{"dataType":"string","required":true},"amount":{"dataType":"double"},"currency":{"dataType":"string"},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["low"]},{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["high"]},{"dataType":"enum","enums":["urgent"]}]},"targetModule":{"dataType":"string"},"context":{"ref":"Record_string.unknown_"},"items":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"metadata":{"ref":"Record_string.unknown_"},"itemType":{"dataType":"string"},"unitPrice":{"dataType":"double"},"quantity":{"dataType":"double"},"description":{"dataType":"string","required":true}}}}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string"},"currency":{"dataType":"string"},"title":{"dataType":"string","required":true},"requestType":{"dataType":"string","required":true},"amount":{"dataType":"double"},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["low"]},{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["high"]},{"dataType":"enum","enums":["urgent"]}]},"targetModule":{"dataType":"string"},"context":{"ref":"Record_string.unknown_"},"items":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"metadata":{"ref":"Record_string.unknown_"},"itemType":{"dataType":"string"},"unitPrice":{"dataType":"double"},"quantity":{"dataType":"double"},"description":{"dataType":"string","required":true}}}}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Omit_CreatePlatformRequestInput.tenantId-or-subjectRef_": {
@@ -4230,7 +4370,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_RaiseRequestInput.Exclude_keyofRaiseRequestInput.subjectRef__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string"},"title":{"dataType":"string","required":true},"orgTenantId":{"dataType":"string","required":true},"requestType":{"dataType":"string","required":true},"amount":{"dataType":"double"},"currency":{"dataType":"string"},"context":{"ref":"Record_string.unknown_"},"receiptImage":{"dataType":"string"},"receiptRecord":{"dataType":"nestedObjectLiteral","nestedProperties":{"issuer_name":{"dataType":"string"},"label":{"dataType":"string"},"type":{"dataType":"string"},"id":{"dataType":"string","required":true}}}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string"},"currency":{"dataType":"string"},"title":{"dataType":"string","required":true},"orgTenantId":{"dataType":"string","required":true},"requestType":{"dataType":"string","required":true},"amount":{"dataType":"double"},"context":{"ref":"Record_string.unknown_"},"receiptImage":{"dataType":"string"},"receiptRecord":{"dataType":"nestedObjectLiteral","nestedProperties":{"issuer_name":{"dataType":"string"},"label":{"dataType":"string"},"type":{"dataType":"string"},"id":{"dataType":"string","required":true}}}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Omit_RaiseRequestInput.subjectRef_": {
@@ -5473,7 +5613,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ReconciliationEventType": {
         "dataType": "refAlias",
-        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["QUOTE_ISSUED"]},{"dataType":"enum","enums":["INVOICE_ISSUED"]},{"dataType":"enum","enums":["PAYMENT_SUCCESS"]},{"dataType":"enum","enums":["RECEIPT_ISSUED"]},{"dataType":"enum","enums":["DELIVERY_VERIFIED"]},{"dataType":"enum","enums":["ESCROW_RELEASED"]},{"dataType":"enum","enums":["PAYOUT_FAILED"]},{"dataType":"enum","enums":["SETTLEMENT_CONFIRMED"]},{"dataType":"enum","enums":["REFUNDED"]},{"dataType":"enum","enums":["DISPUTED"]},{"dataType":"enum","enums":["REQUISITION_CREATED"]},{"dataType":"enum","enums":["REQUISITION_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_MANAGER_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_FINANCE_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_RELEASED"]},{"dataType":"enum","enums":["EXECUTION_ACKNOWLEDGED"]},{"dataType":"enum","enums":["WORK_EVIDENCE_BEFORE"]},{"dataType":"enum","enums":["WORK_EVIDENCE_CONCEALED"]},{"dataType":"enum","enums":["WORK_EVIDENCE_AFTER"]},{"dataType":"enum","enums":["WORK_EVIDENCE_RECEIPT"]},{"dataType":"enum","enums":["AGENT_ASSIGNED"]},{"dataType":"enum","enums":["SITE_INSPECTION_COMPLETED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_COMPLETED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_HOLD_RAISED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_HOLD_RESOLVED"]},{"dataType":"enum","enums":["FAILED_VISIT_REPORTED"]},{"dataType":"enum","enums":["FAILED_VISIT_REBOOKED"]},{"dataType":"enum","enums":["JOB_SHEET_SAVED"]},{"dataType":"enum","enums":["STORE_SIGNED"]},{"dataType":"enum","enums":["ARRIVAL_CONFIRMED"]},{"dataType":"enum","enums":["COMPLETION_REVIEWED"]},{"dataType":"enum","enums":["JOB_STARTED"]},{"dataType":"enum","enums":["JOB_CLOSED"]}],"validators":{}},
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["QUOTE_ISSUED"]},{"dataType":"enum","enums":["INVOICE_ISSUED"]},{"dataType":"enum","enums":["PAYMENT_SUCCESS"]},{"dataType":"enum","enums":["RECEIPT_ISSUED"]},{"dataType":"enum","enums":["DELIVERY_VERIFIED"]},{"dataType":"enum","enums":["ESCROW_RELEASED"]},{"dataType":"enum","enums":["PAYOUT_FAILED"]},{"dataType":"enum","enums":["SETTLEMENT_CONFIRMED"]},{"dataType":"enum","enums":["REFUNDED"]},{"dataType":"enum","enums":["DISPUTED"]},{"dataType":"enum","enums":["REQUISITION_CREATED"]},{"dataType":"enum","enums":["REQUISITION_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_MANAGER_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_FINANCE_APPROVED"]},{"dataType":"enum","enums":["REQUISITION_RELEASED"]},{"dataType":"enum","enums":["EXECUTION_ACKNOWLEDGED"]},{"dataType":"enum","enums":["WORK_EVIDENCE_BEFORE"]},{"dataType":"enum","enums":["WORK_EVIDENCE_CONCEALED"]},{"dataType":"enum","enums":["WORK_EVIDENCE_AFTER"]},{"dataType":"enum","enums":["WORK_EVIDENCE_RECEIPT"]},{"dataType":"enum","enums":["AGENT_ASSIGNED"]},{"dataType":"enum","enums":["SITE_INSPECTION_COMPLETED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_COMPLETED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_HOLD_RAISED"]},{"dataType":"enum","enums":["RISK_ASSESSMENT_HOLD_RESOLVED"]},{"dataType":"enum","enums":["FAILED_VISIT_REPORTED"]},{"dataType":"enum","enums":["FAILED_VISIT_REBOOKED"]},{"dataType":"enum","enums":["JOB_SHEET_SAVED"]},{"dataType":"enum","enums":["STORE_SIGNED"]},{"dataType":"enum","enums":["STAGE_FILES_ADDED"]},{"dataType":"enum","enums":["ARRIVAL_CONFIRMED"]},{"dataType":"enum","enums":["COMPLETION_REVIEWED"]},{"dataType":"enum","enums":["JOB_STARTED"]},{"dataType":"enum","enums":["JOB_CLOSED"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ReconciliationEvent": {
@@ -5941,13 +6081,15 @@ const models: TsoaRoute.Models = {
             "vehicle": {"dataType":"string"},
             "helpers": {"dataType":"string"},
             "checks": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"result":{"dataType":"string","required":true},"name":{"dataType":"string","required":true}}}},
+            "accountsInvoices": {"dataType":"string"},
+            "accountsBills": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_JobIntakeInput.Exclude_keyofJobIntakeInput.attachments__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double","required":true},"currency":{"dataType":"string","required":true},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double","required":true},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Omit_JobIntakeInput.attachments_": {
@@ -6582,6 +6724,16 @@ const models: TsoaRoute.Models = {
         "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"completed":{"dataType":"double","required":true},"pending":{"dataType":"double","required":true},"failed":{"dataType":"double","required":true},"cancelled":{"dataType":"double","required":true},"assigned":{"dataType":"double","required":true},"active":{"dataType":"double","required":true},"arrived":{"dataType":"double","required":true},"on_hold":{"dataType":"double","required":true},"reconciled":{"dataType":"double","required":true},"not_booked":{"dataType":"double","required":true}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "WorkFigures": {
+        "dataType": "refObject",
+        "properties": {
+            "typicalWaitDays": {"dataType":"double"},
+            "stalled": {"dataType":"double","required":true},
+            "billsWithoutJob": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "JobReport": {
         "dataType": "refObject",
         "properties": {
@@ -6595,6 +6747,7 @@ const models: TsoaRoute.Models = {
             "byBranch": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"urgent":{"dataType":"double","required":true},"failed":{"dataType":"double","required":true},"onHold":{"dataType":"double","required":true},"inProgress":{"dataType":"double","required":true},"assigned":{"dataType":"double","required":true},"unassigned":{"dataType":"double","required":true},"total":{"dataType":"double","required":true},"completed":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"branch":{"dataType":"string","required":true}}},"required":true},
             "byProblemType": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"total":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"problemType":{"dataType":"string","required":true}}},"required":true},
             "averageDaysToComplete": {"dataType":"double"},
+            "process": {"ref":"WorkFigures"},
             "firstTimeFix": {"dataType":"nestedObjectLiteral","nestedProperties":{"percent":{"dataType":"double"},"returnVisits":{"dataType":"double","required":true},"fixed":{"dataType":"double","required":true}},"required":true},
             "today": {"dataType":"nestedObjectLiteral","nestedProperties":{"oldestOpenDays":{"dataType":"double"},"completedLast30Days":{"dataType":"double","required":true},"completedLast7Days":{"dataType":"double","required":true},"receivedLast7Days":{"dataType":"double","required":true},"outOfHours":{"dataType":"double","required":true},"urgent":{"dataType":"double","required":true},"unassigned":{"dataType":"double","required":true},"overdue":{"dataType":"double","required":true},"scheduled":{"dataType":"double","required":true},"date":{"dataType":"string","required":true}},"required":true},
             "weekly": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"completed":{"dataType":"double","required":true},"received":{"dataType":"double","required":true},"weekStart":{"dataType":"string","required":true}}},"required":true},
@@ -6641,6 +6794,608 @@ const models: TsoaRoute.Models = {
             "photos": {"dataType":"nestedObjectLiteral","nestedProperties":{"after":{"dataType":"array","array":{"dataType":"string"},"required":true},"before":{"dataType":"array","array":{"dataType":"string"},"required":true}},"required":true},
             "signature": {"dataType":"nestedObjectLiteral","nestedProperties":{"imageDataUrl":{"dataType":"string","required":true},"signedAt":{"dataType":"string","required":true},"signerRole":{"dataType":"string"},"signerName":{"dataType":"string","required":true}}},
             "bills": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"payUrl":{"dataType":"string"},"status":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"amount":{"dataType":"double","required":true},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["quote"]},{"dataType":"enum","enums":["invoice"]}],"required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LedgerAccountType": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["asset"]},{"dataType":"enum","enums":["liability"]},{"dataType":"enum","enums":["equity"]},{"dataType":"enum","enums":["income"]},{"dataType":"enum","enums":["expense"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ReportGroup": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["cost_of_sales"]},{"dataType":"enum","enums":["overheads"]},{"dataType":"enum","enums":["current_asset"]},{"dataType":"enum","enums":["fixed_asset"]},{"dataType":"enum","enums":["current_liability"]},{"dataType":"enum","enums":["long_term_liability"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LedgerAccount": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "code": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "type": {"ref":"LedgerAccountType","required":true},
+            "systemKey": {"dataType":"string"},
+            "reportGroup": {"ref":"ReportGroup"},
+            "active": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "TrialBalanceRow": {
+        "dataType": "refObject",
+        "properties": {
+            "accountId": {"dataType":"string","required":true},
+            "code": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "type": {"ref":"LedgerAccountType","required":true},
+            "reportGroup": {"ref":"ReportGroup"},
+            "debit": {"dataType":"double","required":true},
+            "credit": {"dataType":"double","required":true},
+            "balance": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "TrialBalance": {
+        "dataType": "refObject",
+        "properties": {
+            "from": {"dataType":"string"},
+            "to": {"dataType":"string"},
+            "currency": {"dataType":"string","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"TrialBalanceRow"},"required":true},
+            "totalDebit": {"dataType":"double","required":true},
+            "totalCredit": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PeriodView": {
+        "dataType": "refObject",
+        "properties": {
+            "period": {"dataType":"string","required":true},
+            "status": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["open"]},{"dataType":"enum","enums":["locked"]}],"required":true},
+            "lockedBy": {"dataType":"string"},
+            "lockedAt": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OpeningBalancePreview": {
+        "dataType": "refObject",
+        "properties": {
+            "asOf": {"dataType":"string","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"problem":{"dataType":"string"},"credit":{"dataType":"double","required":true},"debit":{"dataType":"double","required":true},"accountId":{"dataType":"string"},"code":{"dataType":"string"},"account":{"dataType":"string","required":true},"line":{"dataType":"double","required":true}}},"required":true},
+            "totalDebit": {"dataType":"double","required":true},
+            "totalCredit": {"dataType":"double","required":true},
+            "difference": {"dataType":"double","required":true},
+            "ready": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AccountsImportKind": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["xero_invoices"]},{"dataType":"enum","enums":["xero_bills"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemRowStatus": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["new"]},{"dataType":"enum","enums":["exists"]},{"dataType":"enum","enums":["problem"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportRow": {
+        "dataType": "refObject",
+        "properties": {
+            "row": {"dataType":"double","required":true},
+            "status": {"ref":"OldSystemRowStatus","required":true},
+            "summary": {"dataType":"string","required":true},
+            "problem": {"dataType":"string"},
+            "note": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportPreview_AccountsImportKind_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"ref":"AccountsImportKind","required":true},
+            "label": {"dataType":"string","required":true},
+            "understood": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"meaning":{"dataType":"string","required":true},"column":{"dataType":"string","required":true}}},"required":true},
+            "ignored": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "missing": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "counts": {"dataType":"nestedObjectLiteral","nestedProperties":{"problem":{"dataType":"double","required":true},"exists":{"dataType":"double","required":true},"new":{"dataType":"double","required":true},"total":{"dataType":"double","required":true}},"required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportResult_AccountsImportKind_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"ref":"AccountsImportKind","required":true},
+            "label": {"dataType":"string","required":true},
+            "added": {"dataType":"double","required":true},
+            "alreadyThere": {"dataType":"double","required":true},
+            "problems": {"dataType":"double","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ConnectedCapability": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["customer_invoicing"]},{"dataType":"enum","enums":["supplier_bills"]},{"dataType":"enum","enums":["bank_reconciliation"]},{"dataType":"enum","enums":["financial_reporting"]},{"dataType":"enum","enums":["employee_records"]},{"dataType":"enum","enums":["leave"]},{"dataType":"enum","enums":["attendance"]},{"dataType":"enum","enums":["payroll"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ConnectedProvider": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["native"]},{"dataType":"enum","enums":["xero"]},{"dataType":"enum","enums":["sensehr"]},{"dataType":"enum","enums":["zoho_books"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ConnectionKind": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["here"]},{"dataType":"enum","enums":["file"]},{"dataType":"enum","enums":["api"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "CapabilityRoute": {
+        "dataType": "refObject",
+        "properties": {
+            "capability": {"ref":"ConnectedCapability","required":true},
+            "label": {"dataType":"string","required":true},
+            "area": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["money"]},{"dataType":"enum","enums":["people"]}],"required":true},
+            "provider": {"ref":"ConnectedProvider","required":true},
+            "providerLabel": {"dataType":"string","required":true},
+            "how": {"ref":"ConnectionKind","required":true},
+            "howLabel": {"dataType":"string","required":true},
+            "linked": {"dataType":"double","required":true},
+            "failed": {"dataType":"double","required":true},
+            "lastBroughtIn": {"dataType":"string"},
+            "choices": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"label":{"dataType":"string","required":true},"provider":{"ref":"ConnectedProvider","required":true}}},"required":true},
+            "note": {"dataType":"string"},
+            "sent": {"dataType":"double"},
+            "waiting": {"dataType":"double"},
+            "sendFailed": {"dataType":"double"},
+            "startedHere": {"dataType":"double"},
+            "broughtIn": {"dataType":"double"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BankAccountView": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "sortCode": {"dataType":"string"},
+            "accountLast4": {"dataType":"string"},
+            "currency": {"dataType":"string","required":true},
+            "ledgerAccountId": {"dataType":"string","required":true},
+            "ledgerCode": {"dataType":"string","required":true},
+            "lines": {"dataType":"double","required":true},
+            "matched": {"dataType":"double","required":true},
+            "unmatched": {"dataType":"double","required":true},
+            "reconciledTo": {"dataType":"string"},
+            "statementBalance": {"dataType":"double"},
+            "booksBalance": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StatementPreviewRow": {
+        "dataType": "refObject",
+        "properties": {
+            "line": {"dataType":"double","required":true},
+            "date": {"dataType":"string"},
+            "description": {"dataType":"string","required":true},
+            "reference": {"dataType":"string"},
+            "amount": {"dataType":"double"},
+            "balance": {"dataType":"double"},
+            "duplicate": {"dataType":"boolean"},
+            "problem": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StatementPreview": {
+        "dataType": "refObject",
+        "properties": {
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"StatementPreviewRow"},"required":true},
+            "newLines": {"dataType":"double","required":true},
+            "duplicates": {"dataType":"double","required":true},
+            "problems": {"dataType":"double","required":true},
+            "columns": {"ref":"Record_string.string-Array_","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StatementLineView": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "bankAccountId": {"dataType":"string","required":true},
+            "date": {"dataType":"string","required":true},
+            "description": {"dataType":"string","required":true},
+            "reference": {"dataType":"string"},
+            "amount": {"dataType":"double","required":true},
+            "balance": {"dataType":"double"},
+            "status": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["unmatched"]},{"dataType":"enum","enums":["matched"]}],"required":true},
+            "match": {"dataType":"nestedObjectLiteral","nestedProperties":{"matchedAt":{"dataType":"string","required":true},"label":{"dataType":"string","required":true},"journalId":{"dataType":"string"},"targetId":{"dataType":"string","required":true},"type":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["allocation"]},{"dataType":"enum","enums":["journal"]}],"required":true}}},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MatchSuggestion": {
+        "dataType": "refObject",
+        "properties": {
+            "type": {"dataType":"enum","enums":["allocation"],"required":true},
+            "targetId": {"dataType":"string","required":true},
+            "label": {"dataType":"string","required":true},
+            "date": {"dataType":"string","required":true},
+            "amount": {"dataType":"double","required":true},
+            "score": {"dataType":"double","required":true},
+            "why": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LineJournalKind": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["bank_charges"]},{"dataType":"enum","enums":["interest"]},{"dataType":"enum","enums":["transfer"]},{"dataType":"enum","enums":["other"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LeavePolicy": {
+        "dataType": "refObject",
+        "properties": {
+            "yearStartMonth": {"dataType":"double","required":true},
+            "annualDays": {"dataType":"double","required":true},
+            "includesBankHolidays": {"dataType":"boolean","required":true},
+            "fullTimeHours": {"dataType":"double","required":true},
+            "carryOverDays": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "Partial_LeavePolicy_": {
+        "dataType": "refAlias",
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"yearStartMonth":{"dataType":"double"},"annualDays":{"dataType":"double"},"includesBankHolidays":{"dataType":"boolean"},"fullTimeHours":{"dataType":"double"},"carryOverDays":{"dataType":"double"}},"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LeaveBookingView": {
+        "dataType": "refObject",
+        "properties": {
+            "requestId": {"dataType":"string","required":true},
+            "leaveType": {"dataType":"string","required":true},
+            "startDate": {"dataType":"string","required":true},
+            "endDate": {"dataType":"string","required":true},
+            "days": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BankHoliday": {
+        "dataType": "refObject",
+        "properties": {
+            "date": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LeaveBalance": {
+        "dataType": "refObject",
+        "properties": {
+            "employeeId": {"dataType":"string","required":true},
+            "yearStart": {"dataType":"string","required":true},
+            "yearEnd": {"dataType":"string","required":true},
+            "entitled": {"dataType":"double","required":true},
+            "bankHolidayDays": {"dataType":"double","required":true},
+            "carried": {"dataType":"double","required":true},
+            "booked": {"dataType":"double","required":true},
+            "remaining": {"dataType":"double","required":true},
+            "overridden": {"dataType":"boolean","required":true},
+            "bookings": {"dataType":"array","array":{"dataType":"refObject","ref":"LeaveBookingView"},"required":true},
+            "holidays": {"dataType":"array","array":{"dataType":"refObject","ref":"BankHoliday"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AbsenceType": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["sickness"]},{"dataType":"enum","enums":["other"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AbsenceEvidence": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["self_certified"]},{"dataType":"enum","enums":["fit_note"]},{"dataType":"enum","enums":["none"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AbsenceRecord": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "employeeId": {"dataType":"string","required":true},
+            "absenceType": {"ref":"AbsenceType","required":true},
+            "startDate": {"dataType":"string","required":true},
+            "endDate": {"dataType":"string","required":true},
+            "days": {"dataType":"double","required":true},
+            "evidence": {"ref":"AbsenceEvidence","required":true},
+            "reason": {"dataType":"string"},
+            "returnToWorkNote": {"dataType":"string"},
+            "createdAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AbsenceInput": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string"},
+            "absenceType": {"ref":"AbsenceType"},
+            "startDate": {"dataType":"string","required":true},
+            "endDate": {"dataType":"string"},
+            "evidence": {"ref":"AbsenceEvidence"},
+            "reason": {"dataType":"string"},
+            "returnToWorkNote": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "HrImportKind": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["sensehr_staff"]},{"dataType":"enum","enums":["sensehr_absence"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportPreview_HrImportKind_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"ref":"HrImportKind","required":true},
+            "label": {"dataType":"string","required":true},
+            "understood": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"meaning":{"dataType":"string","required":true},"column":{"dataType":"string","required":true}}},"required":true},
+            "ignored": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "missing": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "counts": {"dataType":"nestedObjectLiteral","nestedProperties":{"problem":{"dataType":"double","required":true},"exists":{"dataType":"double","required":true},"new":{"dataType":"double","required":true},"total":{"dataType":"double","required":true}},"required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportResult_HrImportKind_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"ref":"HrImportKind","required":true},
+            "label": {"dataType":"string","required":true},
+            "added": {"dataType":"double","required":true},
+            "alreadyThere": {"dataType":"double","required":true},
+            "problems": {"dataType":"double","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StaffDocumentType": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["contract"]},{"dataType":"enum","enums":["policy"]},{"dataType":"enum","enums":["certificate"]},{"dataType":"enum","enums":["other"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StaffDocument": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "title": {"dataType":"string","required":true},
+            "docType": {"ref":"StaffDocumentType","required":true},
+            "employeeId": {"dataType":"string"},
+            "forWho": {"dataType":"string","required":true},
+            "requiresSignature": {"dataType":"boolean","required":true},
+            "filename": {"dataType":"string","required":true},
+            "mediaType": {"dataType":"string","required":true},
+            "sizeBytes": {"dataType":"double","required":true},
+            "createdAt": {"dataType":"string","required":true},
+            "withdrawnAt": {"dataType":"string"},
+            "signedAt": {"dataType":"string"},
+            "signedName": {"dataType":"string"},
+            "signedCount": {"dataType":"double"},
+            "neededCount": {"dataType":"double"},
+            "orgTenantId": {"dataType":"string"},
+            "orgName": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "StaffDocumentInput": {
+        "dataType": "refObject",
+        "properties": {
+            "title": {"dataType":"string","required":true},
+            "docType": {"ref":"StaffDocumentType"},
+            "employeeId": {"dataType":"string"},
+            "requiresSignature": {"dataType":"boolean"},
+            "filename": {"dataType":"string","required":true},
+            "mediaType": {"dataType":"string","required":true},
+            "contentBase64": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AttendanceSource": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["phone"]},{"dataType":"enum","enums":["job_arrival"]},{"dataType":"enum","enums":["manager"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AttendanceEntry": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "employeeId": {"dataType":"string","required":true},
+            "clockInAt": {"dataType":"string","required":true},
+            "clockOutAt": {"dataType":"string"},
+            "breakMinutes": {"dataType":"double","required":true},
+            "minutes": {"dataType":"double","required":true},
+            "source": {"ref":"AttendanceSource","required":true},
+            "jobRunId": {"dataType":"string"},
+            "note": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "TimesheetWeek": {
+        "dataType": "refObject",
+        "properties": {
+            "employeeId": {"dataType":"string","required":true},
+            "weekStart": {"dataType":"string","required":true},
+            "weekEnd": {"dataType":"string","required":true},
+            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"AttendanceEntry"},"required":true},
+            "days": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"minutes":{"dataType":"double","required":true},"date":{"dataType":"string","required":true}}},"required":true},
+            "minutes": {"dataType":"double","required":true},
+            "overtimeMinutes": {"dataType":"double","required":true},
+            "contractedMinutes": {"dataType":"double","required":true},
+            "timesheet": {"dataType":"nestedObjectLiteral","nestedProperties":{"requestId":{"dataType":"string"},"status":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["submitted"]},{"dataType":"enum","enums":["approved"]},{"dataType":"enum","enums":["rejected"]}],"required":true}}},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ClockStatus": {
+        "dataType": "refObject",
+        "properties": {
+            "employeeId": {"dataType":"string","required":true},
+            "open": {"ref":"AttendanceEntry"},
+            "todayMinutes": {"dataType":"double","required":true},
+            "week": {"ref":"TimesheetWeek","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "Record_string.string-or-number_": {
+        "dataType": "refAlias",
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{},"additionalProperties":{"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"double"}]},"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "XeroConnectionStatus": {
+        "dataType": "refObject",
+        "properties": {
+            "provider": {"dataType":"enum","enums":["xero"],"required":true},
+            "configured": {"dataType":"boolean","required":true},
+            "status": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}],"required":true},
+            "organisationName": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}],"required":true},
+            "canSend": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportPreview_xero_invoices-or-xero_bills_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["xero_invoices"]},{"dataType":"enum","enums":["xero_bills"]}],"required":true},
+            "label": {"dataType":"string","required":true},
+            "understood": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"meaning":{"dataType":"string","required":true},"column":{"dataType":"string","required":true}}},"required":true},
+            "ignored": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "missing": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "counts": {"dataType":"nestedObjectLiteral","nestedProperties":{"problem":{"dataType":"double","required":true},"exists":{"dataType":"double","required":true},"new":{"dataType":"double","required":true},"total":{"dataType":"double","required":true}},"required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportResult_xero_invoices-or-xero_bills_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["xero_invoices"]},{"dataType":"enum","enums":["xero_bills"]}],"required":true},
+            "label": {"dataType":"string","required":true},
+            "added": {"dataType":"double","required":true},
+            "alreadyThere": {"dataType":"double","required":true},
+            "problems": {"dataType":"double","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "LiveImport": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"dataType":"string","required":true},
+            "preview": {"dataType":"boolean"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SendingSettings": {
+        "dataType": "refObject",
+        "properties": {
+            "salesAccount": {"dataType":"string"},
+            "purchaseAccount": {"dataType":"string"},
+            "salesTaxType": {"dataType":"string"},
+            "purchaseTaxType": {"dataType":"string"},
+            "paymentAccount": {"dataType":"string"},
+            "sendFrom": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "XeroSendingInput": {
+        "dataType": "refObject",
+        "properties": {
+            "on": {"dataType":"boolean"},
+            "sendFrom": {"dataType":"string"},
+            "salesAccount": {"dataType":"string"},
+            "purchaseAccount": {"dataType":"string"},
+            "salesTaxType": {"dataType":"string"},
+            "purchaseTaxType": {"dataType":"string"},
+            "paymentAccount": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SenseHrConnectionStatus": {
+        "dataType": "refObject",
+        "properties": {
+            "provider": {"dataType":"enum","enums":["sensehr"],"required":true},
+            "status": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}],"required":true},
+            "employees": {"dataType":"boolean","required":true},
+            "absences": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SenseHrConnect": {
+        "dataType": "refObject",
+        "properties": {
+            "apiKey": {"dataType":"string","required":true},
+            "employeesUrl": {"dataType":"string","required":true},
+            "absencesUrl": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportPreview_sensehr_staff-or-sensehr_absence_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["sensehr_staff"]},{"dataType":"enum","enums":["sensehr_absence"]}],"required":true},
+            "label": {"dataType":"string","required":true},
+            "understood": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"meaning":{"dataType":"string","required":true},"column":{"dataType":"string","required":true}}},"required":true},
+            "ignored": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "missing": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "counts": {"dataType":"nestedObjectLiteral","nestedProperties":{"problem":{"dataType":"double","required":true},"exists":{"dataType":"double","required":true},"new":{"dataType":"double","required":true},"total":{"dataType":"double","required":true}},"required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OldSystemImportResult_sensehr_staff-or-sensehr_absence_": {
+        "dataType": "refObject",
+        "properties": {
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["sensehr_staff"]},{"dataType":"enum","enums":["sensehr_absence"]}],"required":true},
+            "label": {"dataType":"string","required":true},
+            "added": {"dataType":"double","required":true},
+            "alreadyThere": {"dataType":"double","required":true},
+            "problems": {"dataType":"double","required":true},
+            "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
+            "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
         },
         "additionalProperties": false,
     },
@@ -7755,9 +8510,10 @@ export function RegisterRoutes(app: Router) {
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_listCases: Record<string, TsoaRoute.ParameterSchema> = {
-                request: {"in":"request","name":"request","dataType":"object"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
         };
         app.get('/api/onboarding/cases',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController.prototype.listCases)),
 
@@ -7790,10 +8546,11 @@ export function RegisterRoutes(app: Router) {
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_createCase: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 payload: {"in":"body","name":"payload","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"role":{"dataType":"string"},"department":{"dataType":"string"},"startDate":{"dataType":"string"},"email":{"dataType":"string","required":true},"employeeName":{"dataType":"string","required":true}}},
-                request: {"in":"request","name":"request","dataType":"object"},
         };
         app.post('/api/onboarding/cases',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController.prototype.createCase)),
 
@@ -7826,10 +8583,11 @@ export function RegisterRoutes(app: Router) {
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_initOnboarding: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 payload: {"in":"body","name":"payload","required":true,"ref":"InitOnboardingPayload"},
-                request: {"in":"request","name":"request","dataType":"object"},
         };
         app.post('/api/onboarding/init',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController.prototype.initOnboarding)),
 
@@ -7863,6 +8621,7 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_getRequest: Record<string, TsoaRoute.ParameterSchema> = {
                 id: {"in":"path","name":"id","required":true,"dataType":"string"},
+                token: {"in":"query","name":"token","dataType":"string"},
         };
         app.get('/api/onboarding/:id',
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
@@ -7899,6 +8658,7 @@ export function RegisterRoutes(app: Router) {
         const argsOnboardingController_updateStep: Record<string, TsoaRoute.ParameterSchema> = {
                 id: {"in":"path","name":"id","required":true,"dataType":"string"},
                 payload: {"in":"body","name":"payload","required":true,"ref":"UpdateOnboardingPayload"},
+                token: {"in":"query","name":"token","dataType":"string"},
         };
         app.put('/api/onboarding/:id/step',
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
@@ -7933,9 +8693,12 @@ export function RegisterRoutes(app: Router) {
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_approveRequest: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 id: {"in":"path","name":"id","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","ref":"ApproveOnboardingPayload"},
         };
         app.post('/api/onboarding/:id/approve',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController.prototype.approveRequest)),
 
@@ -7968,9 +8731,11 @@ export function RegisterRoutes(app: Router) {
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOnboardingController_reofferContract: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 id: {"in":"path","name":"id","required":true,"dataType":"string"},
         };
         app.post('/api/onboarding/:id/reoffer',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController)),
             ...(fetchMiddlewares<RequestHandler>(OnboardingController.prototype.reofferContract)),
 
@@ -8633,6 +9398,83 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsReportingController_getVatReturn: Record<string, TsoaRoute.ParameterSchema> = {
+                startDate: {"in":"query","name":"startDate","required":true,"dataType":"string"},
+                endDate: {"in":"query","name":"endDate","required":true,"dataType":"string"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                format: {"in":"query","name":"format","dataType":"union","subSchemas":[{"dataType":"enum","enums":["json"]},{"dataType":"enum","enums":["csv"]}]},
+        };
+        app.get('/api/finance/vat-return',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ReportingController)),
+            ...(fetchMiddlewares<RequestHandler>(ReportingController.prototype.getVatReturn)),
+
+            async function ReportingController_getVatReturn(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsReportingController_getVatReturn, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ReportingController>(ReportingController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'getVatReturn',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsReportingController_getVatTransactions: Record<string, TsoaRoute.ParameterSchema> = {
+                startDate: {"in":"query","name":"startDate","required":true,"dataType":"string"},
+                endDate: {"in":"query","name":"endDate","required":true,"dataType":"string"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/finance/vat-transactions',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ReportingController)),
+            ...(fetchMiddlewares<RequestHandler>(ReportingController.prototype.getVatTransactions)),
+
+            async function ReportingController_getVatTransactions(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsReportingController_getVatTransactions, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ReportingController>(ReportingController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'getVatTransactions',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsReportingController_createIncomeStatementOffer: Record<string, TsoaRoute.ParameterSchema> = {
                 body: {"in":"body","name":"body","required":true,"ref":"CreateStatementOfferRequest"},
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
@@ -8733,6 +9575,43 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'createCashFlowOffer',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPayrollController_employeeHistory: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+        };
+        app.get('/api/payroll/employees/:employeeId/history',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(PayrollController)),
+            ...(fetchMiddlewares<RequestHandler>(PayrollController.prototype.employeeHistory)),
+
+            async function PayrollController_employeeHistory(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPayrollController_employeeHistory, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<PayrollController>(PayrollController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'employeeHistory',
                 controller,
                 response,
                 next,
@@ -18203,6 +19082,44 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWorkflowController_addStageAttachments: Record<string, TsoaRoute.ParameterSchema> = {
+                runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"ref":"StageAttachmentInput"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/workflows/runs/:runId/attachments',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController)),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController.prototype.addStageAttachments)),
+
+            async function WorkflowController_addStageAttachments(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWorkflowController_addStageAttachments, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WorkflowController>(WorkflowController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'addStageAttachments',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsWorkflowController_createStatusLink: Record<string, TsoaRoute.ParameterSchema> = {
                 runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
@@ -26386,6 +27303,42 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsJobIntakeController_mailSignIn: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/platform/job-intake/mail/microsoft/start',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(JobIntakeController)),
+            ...(fetchMiddlewares<RequestHandler>(JobIntakeController.prototype.mailSignIn)),
+
+            async function JobIntakeController_mailSignIn(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsJobIntakeController_mailSignIn, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<JobIntakeController>(JobIntakeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'mailSignIn',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsJobIntakeController_assign: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 intakeId: {"in":"path","name":"intakeId","required":true,"dataType":"string"},
@@ -28517,6 +29470,2430 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_accounts: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/finance/ledger/accounts',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.accounts)),
+
+            async function LedgerController_accounts(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_accounts, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'accounts',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_addAccount: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"reportGroup":{"ref":"ReportGroup"},"type":{"ref":"LedgerAccountType","required":true},"name":{"dataType":"string","required":true},"code":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/ledger/accounts',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.addAccount)),
+
+            async function LedgerController_addAccount(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_addAccount, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'addAccount',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_journals: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                from: {"in":"query","name":"from","dataType":"string"},
+                to: {"in":"query","name":"to","dataType":"string"},
+                sourceType: {"in":"query","name":"sourceType","dataType":"string"},
+                limit: {"in":"query","name":"limit","dataType":"double"},
+                offset: {"in":"query","name":"offset","dataType":"double"},
+                format: {"in":"query","name":"format","dataType":"union","subSchemas":[{"dataType":"enum","enums":["json"]},{"dataType":"enum","enums":["csv"]}]},
+        };
+        app.get('/api/finance/ledger/journals',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.journals)),
+
+            async function LedgerController_journals(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_journals, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'journals',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_reverse: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                journalId: {"in":"path","name":"journalId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","dataType":"nestedObjectLiteral","nestedProperties":{"memo":{"dataType":"string"},"date":{"dataType":"string"}}},
+        };
+        app.post('/api/finance/ledger/journals/:journalId/reverse',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.reverse)),
+
+            async function LedgerController_reverse(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_reverse, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'reverse',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_trialBalance: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                from: {"in":"query","name":"from","dataType":"string"},
+                to: {"in":"query","name":"to","dataType":"string"},
+                format: {"in":"query","name":"format","dataType":"union","subSchemas":[{"dataType":"enum","enums":["json"]},{"dataType":"enum","enums":["csv"]}]},
+        };
+        app.get('/api/finance/ledger/trial-balance',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.trialBalance)),
+
+            async function LedgerController_trialBalance(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_trialBalance, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'trialBalance',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_periods: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/finance/ledger/periods',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.periods)),
+
+            async function LedgerController_periods(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_periods, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'periods',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_lock: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                period: {"in":"path","name":"period","required":true,"dataType":"string"},
+        };
+        app.post('/api/finance/ledger/periods/:period/lock',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.lock)),
+
+            async function LedgerController_lock(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_lock, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'lock',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_unlock: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                period: {"in":"path","name":"period","required":true,"dataType":"string"},
+        };
+        app.post('/api/finance/ledger/periods/:period/unlock',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.unlock)),
+
+            async function LedgerController_unlock(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_unlock, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'unlock',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_previewOpening: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"asOf":{"dataType":"string","required":true},"content":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/ledger/opening-balances/preview',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.previewOpening)),
+
+            async function LedgerController_previewOpening(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_previewOpening, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'previewOpening',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_importOpening: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"asOf":{"dataType":"string","required":true},"content":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/ledger/opening-balances',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.importOpening)),
+
+            async function LedgerController_importOpening(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_importOpening, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'importOpening',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_previewImport: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"asOf":{"dataType":"string"},"content":{"dataType":"string","required":true},"kind":{"ref":"AccountsImportKind","required":true}}},
+        };
+        app.post('/api/finance/ledger/imports/preview',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.previewImport)),
+
+            async function LedgerController_previewImport(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_previewImport, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'previewImport',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_runImport: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"asOf":{"dataType":"string"},"content":{"dataType":"string","required":true},"kind":{"ref":"AccountsImportKind","required":true}}},
+        };
+        app.post('/api/finance/ledger/imports',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.runImport)),
+
+            async function LedgerController_runImport(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_runImport, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'runImport',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_connected: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/finance/ledger/connected',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.connected)),
+
+            async function LedgerController_connected(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_connected, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'connected',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLedgerController_setConnected: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                capability: {"in":"path","name":"capability","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"provider":{"dataType":"string","required":true}}},
+        };
+        app.put('/api/finance/ledger/connected/:capability',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController)),
+            ...(fetchMiddlewares<RequestHandler>(LedgerController.prototype.setConnected)),
+
+            async function LedgerController_setConnected(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLedgerController_setConnected, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LedgerController>(LedgerController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setConnected',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_accounts: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/finance/bank/accounts',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.accounts)),
+
+            async function BankController_accounts(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_accounts, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'accounts',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_addAccount: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"currency":{"dataType":"string"},"accountNumber":{"dataType":"string"},"sortCode":{"dataType":"string"},"name":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/bank/accounts',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.addAccount)),
+
+            async function BankController_addAccount(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_addAccount, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'addAccount',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_preview: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                accountId: {"in":"path","name":"accountId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"content":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/bank/accounts/:accountId/statements/preview',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.preview)),
+
+            async function BankController_preview(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_preview, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'preview',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_commit: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                accountId: {"in":"path","name":"accountId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"content":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/bank/accounts/:accountId/statements',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.commit)),
+
+            async function BankController_commit(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_commit, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'commit',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_lines: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                accountId: {"in":"path","name":"accountId","required":true,"dataType":"string"},
+                status: {"in":"query","name":"status","dataType":"union","subSchemas":[{"dataType":"enum","enums":["unmatched"]},{"dataType":"enum","enums":["matched"]}]},
+                limit: {"in":"query","name":"limit","dataType":"double"},
+                offset: {"in":"query","name":"offset","dataType":"double"},
+        };
+        app.get('/api/finance/bank/accounts/:accountId/lines',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.lines)),
+
+            async function BankController_lines(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_lines, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'lines',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_suggestions: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                lineId: {"in":"path","name":"lineId","required":true,"dataType":"string"},
+        };
+        app.get('/api/finance/bank/lines/:lineId/suggestions',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.suggestions)),
+
+            async function BankController_suggestions(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_suggestions, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'suggestions',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_match: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                lineId: {"in":"path","name":"lineId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"allocationId":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/finance/bank/lines/:lineId/match',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.match)),
+
+            async function BankController_match(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_match, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'match',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_post: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                lineId: {"in":"path","name":"lineId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"memo":{"dataType":"string"},"toBankAccountId":{"dataType":"string"},"accountId":{"dataType":"string"},"kind":{"ref":"LineJournalKind","required":true}}},
+        };
+        app.post('/api/finance/bank/lines/:lineId/journal',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.post)),
+
+            async function BankController_post(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_post, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'post',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBankController_unmatch: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                lineId: {"in":"path","name":"lineId","required":true,"dataType":"string"},
+        };
+        app.delete('/api/finance/bank/lines/:lineId/match',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(BankController)),
+            ...(fetchMiddlewares<RequestHandler>(BankController.prototype.unmatch)),
+
+            async function BankController_unmatch(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBankController_unmatch, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<BankController>(BankController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'unmatch',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_policy: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/hr/leave/policy',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.policy)),
+
+            async function LeaveController_policy(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_policy, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'policy',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_savePolicy: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"Partial_LeavePolicy_"},
+        };
+        app.put('/api/hr/leave/policy',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.savePolicy)),
+
+            async function LeaveController_savePolicy(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_savePolicy, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'savePolicy',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_balance: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+        };
+        app.get('/api/hr/leave/balances/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.balance)),
+
+            async function LeaveController_balance(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_balance, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'balance',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_setEntitlement: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"note":{"dataType":"string"},"carriedDays":{"dataType":"double"},"entitledDays":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}]}}},
+        };
+        app.put('/api/hr/leave/balances/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.setEntitlement)),
+
+            async function LeaveController_setEntitlement(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_setEntitlement, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setEntitlement',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_mine: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/hr/leave/mine',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.mine)),
+
+            async function LeaveController_mine(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_mine, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'mine',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsLeaveController_holidays: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                from: {"in":"query","name":"from","required":true,"dataType":"string"},
+                to: {"in":"query","name":"to","required":true,"dataType":"string"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/hr/leave/holidays',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController)),
+            ...(fetchMiddlewares<RequestHandler>(LeaveController.prototype.holidays)),
+
+            async function LeaveController_holidays(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsLeaveController_holidays, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<LeaveController>(LeaveController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'holidays',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_absences: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+        };
+        app.get('/api/hr/absences/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.absences)),
+
+            async function StaffRecordsController_absences(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_absences, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'absences',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_saveAbsence: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"ref":"AbsenceInput"},
+        };
+        app.post('/api/hr/absences/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.saveAbsence)),
+
+            async function StaffRecordsController_saveAbsence(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_saveAbsence, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'saveAbsence',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_deleteAbsence: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+                absenceId: {"in":"path","name":"absenceId","required":true,"dataType":"string"},
+        };
+        app.delete('/api/hr/absences/:employeeId/:absenceId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.deleteAbsence)),
+
+            async function StaffRecordsController_deleteAbsence(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_deleteAbsence, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'deleteAbsence',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_previewImport: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"content":{"dataType":"string","required":true},"kind":{"ref":"HrImportKind","required":true}}},
+        };
+        app.post('/api/hr/imports/preview',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.previewImport)),
+
+            async function StaffRecordsController_previewImport(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_previewImport, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'previewImport',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_runImport: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"content":{"dataType":"string","required":true},"kind":{"ref":"HrImportKind","required":true}}},
+        };
+        app.post('/api/hr/imports',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.runImport)),
+
+            async function StaffRecordsController_runImport(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_runImport, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'runImport',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_connected: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/hr/connected',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.connected)),
+
+            async function StaffRecordsController_connected(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_connected, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'connected',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_setConnected: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                capability: {"in":"path","name":"capability","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"provider":{"dataType":"string","required":true}}},
+        };
+        app.put('/api/hr/connected/:capability',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.setConnected)),
+
+            async function StaffRecordsController_setConnected(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_setConnected, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setConnected',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_documents: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"query","name":"employeeId","dataType":"string"},
+        };
+        app.get('/api/hr/documents',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.documents)),
+
+            async function StaffRecordsController_documents(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_documents, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'documents',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_upload: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"StaffDocumentInput"},
+        };
+        app.post('/api/hr/documents',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.upload)),
+
+            async function StaffRecordsController_upload(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_upload, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'upload',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_signatures: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                documentId: {"in":"path","name":"documentId","required":true,"dataType":"string"},
+        };
+        app.get('/api/hr/documents/:documentId/signatures',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.signatures)),
+
+            async function StaffRecordsController_signatures(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_signatures, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'signatures',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_withdraw: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                documentId: {"in":"path","name":"documentId","required":true,"dataType":"string"},
+        };
+        app.put('/api/hr/documents/:documentId/withdraw',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.withdraw)),
+
+            async function StaffRecordsController_withdraw(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_withdraw, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'withdraw',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_file: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                documentId: {"in":"path","name":"documentId","required":true,"dataType":"string"},
+        };
+        app.get('/api/hr/documents/:documentId/file',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.file)),
+
+            async function StaffRecordsController_file(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_file, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'file',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_mine: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/hr/my-documents',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.mine)),
+
+            async function StaffRecordsController_mine(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_mine, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'mine',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_myFile: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                documentId: {"in":"path","name":"documentId","required":true,"dataType":"string"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/hr/my-documents/:documentId/file',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.myFile)),
+
+            async function StaffRecordsController_myFile(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_myFile, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'myFile',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsStaffRecordsController_sign: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                documentId: {"in":"path","name":"documentId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"imageDataUrl":{"dataType":"string"},"signerName":{"dataType":"string"}}},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.post('/api/hr/my-documents/:documentId/sign',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController)),
+            ...(fetchMiddlewares<RequestHandler>(StaffRecordsController.prototype.sign)),
+
+            async function StaffRecordsController_sign(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsStaffRecordsController_sign, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<StaffRecordsController>(StaffRecordsController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'sign',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_me: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/hr/time/me',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.me)),
+
+            async function TimeController_me(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_me, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'me',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_clockIn: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"note":{"dataType":"string"},"lng":{"dataType":"double"},"lat":{"dataType":"double"}}},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.post('/api/hr/time/clock-in',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.clockIn)),
+
+            async function TimeController_clockIn(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_clockIn, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'clockIn',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_clockOut: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"breakMinutes":{"dataType":"double"},"lng":{"dataType":"double"},"lat":{"dataType":"double"}}},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.post('/api/hr/time/clock-out',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.clockOut)),
+
+            async function TimeController_clockOut(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_clockOut, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'clockOut',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_submit: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"weekStart":{"dataType":"string","required":true}}},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.post('/api/hr/time/timesheet',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.submit)),
+
+            async function TimeController_submit(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_submit, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'submit',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_week: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+                weekStart: {"in":"query","name":"weekStart","required":true,"dataType":"string"},
+        };
+        app.get('/api/hr/time/weeks/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.week)),
+
+            async function TimeController_week(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_week, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'week',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_saveEntry: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                employeeId: {"in":"path","name":"employeeId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"note":{"dataType":"string"},"breakMinutes":{"dataType":"double"},"clockOutAt":{"dataType":"string"},"clockInAt":{"dataType":"string","required":true},"id":{"dataType":"string"}}},
+        };
+        app.put('/api/hr/time/entries/:employeeId',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.saveEntry)),
+
+            async function TimeController_saveEntry(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_saveEntry, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'saveEntry',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsTimeController_payrollInputs: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                from: {"in":"query","name":"from","required":true,"dataType":"string"},
+                to: {"in":"query","name":"to","required":true,"dataType":"string"},
+                format: {"in":"query","name":"format","dataType":"enum","enums":["csv"]},
+        };
+        app.get('/api/hr/time/payroll-inputs',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(TimeController)),
+            ...(fetchMiddlewares<RequestHandler>(TimeController.prototype.payrollInputs)),
+
+            async function TimeController_payrollInputs(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsTimeController_payrollInputs, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<TimeController>(TimeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'payrollInputs',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_xeroStatus: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/connections/xero',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.xeroStatus)),
+
+            async function ExternalConnectionController_xeroStatus(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_xeroStatus, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'xeroStatus',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_startXero: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/api/connections/xero/start',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.startXero)),
+
+            async function ExternalConnectionController_startXero(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_startXero, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'startXero',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_xeroCallback: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                code: {"in":"query","name":"code","dataType":"string"},
+                state: {"in":"query","name":"state","dataType":"string"},
+                error: {"in":"query","name":"error","dataType":"string"},
+        };
+        app.get('/api/connections/xero/callback',
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.xeroCallback)),
+
+            async function ExternalConnectionController_xeroCallback(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_xeroCallback, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'xeroCallback',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_disconnectXero: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.delete('/api/connections/xero',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.disconnectXero)),
+
+            async function ExternalConnectionController_disconnectXero(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_disconnectXero, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'disconnectXero',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_importXero: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"LiveImport"},
+        };
+        app.post('/api/connections/xero/import',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.importXero)),
+
+            async function ExternalConnectionController_importXero(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_importXero, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'importXero',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_xeroSending: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/connections/xero/sending',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.xeroSending)),
+
+            async function ExternalConnectionController_xeroSending(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_xeroSending, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'xeroSending',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_setXeroSending: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"XeroSendingInput"},
+        };
+        app.put('/api/connections/xero/sending',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.setXeroSending)),
+
+            async function ExternalConnectionController_setXeroSending(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_setXeroSending, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setXeroSending',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_retryXeroSend: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                itemId: {"in":"path","name":"itemId","required":true,"dataType":"string"},
+        };
+        app.post('/api/connections/xero/sending/:itemId/retry',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.retryXeroSend)),
+
+            async function ExternalConnectionController_retryXeroSend(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_retryXeroSend, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'retryXeroSend',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_xeroRecords: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                obligationIds: {"in":"query","name":"obligationIds","dataType":"string"},
+        };
+        app.get('/api/connections/xero/records',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.xeroRecords)),
+
+            async function ExternalConnectionController_xeroRecords(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_xeroRecords, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'xeroRecords',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_xeroWebhook: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/api/connections/xero/webhook',
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.xeroWebhook)),
+
+            async function ExternalConnectionController_xeroWebhook(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_xeroWebhook, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'xeroWebhook',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_senseStatus: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/api/connections/sensehr',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.senseStatus)),
+
+            async function ExternalConnectionController_senseStatus(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_senseStatus, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'senseStatus',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_connectSenseHr: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"SenseHrConnect"},
+        };
+        app.post('/api/connections/sensehr',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.connectSenseHr)),
+
+            async function ExternalConnectionController_connectSenseHr(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_connectSenseHr, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'connectSenseHr',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_disconnectSenseHr: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.delete('/api/connections/sensehr',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.disconnectSenseHr)),
+
+            async function ExternalConnectionController_disconnectSenseHr(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_disconnectSenseHr, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'disconnectSenseHr',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsExternalConnectionController_importSenseHr: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"LiveImport"},
+        };
+        app.post('/api/connections/sensehr/import',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController)),
+            ...(fetchMiddlewares<RequestHandler>(ExternalConnectionController.prototype.importSenseHr)),
+
+            async function ExternalConnectionController_importSenseHr(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsExternalConnectionController_importSenseHr, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<ExternalConnectionController>(ExternalConnectionController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'importSenseHr',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsPortalController_getCredentialList: Record<string, TsoaRoute.ParameterSchema> = {
         };
         app.get('/api/list',
@@ -28575,6 +31952,44 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'getCredentialOffer',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsJobMailboxConnectController_callback: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                code: {"in":"query","name":"code","dataType":"string"},
+                state: {"in":"query","name":"state","dataType":"string"},
+                error: {"in":"query","name":"error","dataType":"string"},
+        };
+        app.get('/api/platform/job-intake/mail/microsoft/callback',
+            ...(fetchMiddlewares<RequestHandler>(JobMailboxConnectController)),
+            ...(fetchMiddlewares<RequestHandler>(JobMailboxConnectController.prototype.callback)),
+
+            async function JobMailboxConnectController_callback(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsJobMailboxConnectController_callback, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<JobMailboxConnectController>(JobMailboxConnectController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'callback',
                 controller,
                 response,
                 next,

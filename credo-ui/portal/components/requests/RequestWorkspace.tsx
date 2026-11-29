@@ -704,6 +704,36 @@ function mapRecordOfferToRow(card: StageCardApiRow, holder: 'personal' | 'org'):
   }
 }
 
+/** A staff document to read and sign. Opens My documents on it, as the phone inbox does. */
+function mapStaffDocumentCardToRow(card: StageCardApiRow): RequestRow | null {
+  if (String(card.sourceType || '') !== 'staff_document') return null
+  if (['accepted', 'resolved'].includes(String(card.status || '').toLowerCase())) return null
+  const documentId = decodeURIComponent(String(card.offerUri || '').replace(/^staff-document:\/\//, '')) || String(card.sourceId || '')
+  const claims = card.claims && typeof card.claims === 'object' ? card.claims : {}
+  return {
+    id: `doc:${String(card.id || card.offerId || documentId)}`,
+    request_type: 'staff_document',
+    requestType: 'staff_document',
+    title: String(card.title || 'A document to sign'),
+    description: String(card.body || 'Read it, then sign to say you have.'),
+    status: 'submitted',
+    createdAt: cardActivityAt(card),
+    updatedAt: cardActivityAt(card),
+    context_json: JSON.stringify({
+      source: 'staff_document',
+      documentId,
+      ownerOrgTenantId: String(claims.targetOrgTenantId || claims.orgTenantId || card.issuerTenantId || ''),
+    }),
+    workflowRequestContext: 'personal',
+  }
+}
+
+function staffDocumentIdOf(row: RequestRow | null): string | null {
+  if (!row) return null
+  const context = parseRequestContext(row) as Record<string, unknown>
+  return context.source === 'staff_document' ? String(context.documentId || '') : null
+}
+
 /**
  * Ids of the wallet cards the inbox lists, read with the same rules as the inbox itself, so the
  * menu count never includes cards the inbox does not show (job updates live on Jobs).
@@ -717,7 +747,8 @@ export function inboxCardIds(cards: unknown, holder: 'personal' | 'org'): string
       mapStageCardToRow(card) ||
       mapWorkflowStepCardToRow(card) ||
       mapPurchaseStageCardToRow(card) ||
-      mapRecordOfferToRow(card, holder)
+      mapRecordOfferToRow(card, holder) ||
+      (holder === 'personal' ? mapStaffDocumentCardToRow(card) : null)
     if (row) ids.add(String(row.id))
   }
   return Array.from(ids)
@@ -1433,7 +1464,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
             ? offersRes.data.offers
             : Array.isArray(offersRes.data) ? offersRes.data : []
           offers.forEach((card) => {
-            const row = mapStageCardToRow(card) || mapWorkflowStepCardToRow(card) || mapPurchaseStageCardToRow(card) || mapRecordOfferToRow(card, 'personal')
+            const row = mapStageCardToRow(card) || mapWorkflowStepCardToRow(card) || mapPurchaseStageCardToRow(card) || mapRecordOfferToRow(card, 'personal') || mapStaffDocumentCardToRow(card)
             if (row) workflowRows.push({ ...row, inboxItemId: card.id || card.offerId })
           })
           // Reading pending offers may have saved cards automatically.
@@ -2585,6 +2616,38 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
               const inboxSurface = {
                 background: 'light-dark(var(--mantine-color-white), var(--mantine-color-dark-5))',
                 borderColor: 'light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-3))',
+              }
+              const staffDocumentId = staffDocumentIdOf(row)
+              if (staffDocumentId !== null) {
+                const fromLine = inboxFromLine(row)
+                const when = inboxWhenLabel(inboxActivityIso(row)) || formatTxnTime(inboxActivityIso(row))
+                return (
+                  <Paper key={entry.key} withBorder radius="md" p="md" data-inbox-item={row.inboxItemId || undefined} style={{ ...inboxSurface, ...newRowStyle }}>
+                    <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+                      <Avatar radius="xl" size="sm" color="gray" variant="light">{inboxInitials(fromLine)}</Avatar>
+                      <Box style={{ flex: 1, minWidth: 0 }}>
+                        <Text size="xs" c="dimmed" lineClamp={1}>{fromLine}</Text>
+                        <Group justify="space-between" wrap="nowrap" gap="xs">
+                          <Text fw={rowAttention === 'new' ? 700 : 500} size="sm" lineClamp={1}>{row.title}</Text>
+                          {when && <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>{when}</Text>}
+                        </Group>
+                        <Text size="xs" c="dimmed" mt={6} lineClamp={2}>{row.description}</Text>
+                        <Group gap={6} mt={8} wrap="wrap">
+                          <Badge size="xs" color="orange" variant="light">Waiting</Badge>
+                          <Text size="xs" c="dimmed">Your step: Read and sign</Text>
+                        </Group>
+                      </Box>
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="credentis"
+                        onClick={() => void router.push(`/documents/mine${staffDocumentId ? `?doc=${encodeURIComponent(staffDocumentId)}` : ''}`)}
+                      >
+                        Read and sign
+                      </Button>
+                    </Group>
+                  </Paper>
+                )
               }
               if (isRecordOfferRow(row)) {
                 const recordAt = formatTxnTime(inboxActivityIso(row))

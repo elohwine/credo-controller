@@ -31,6 +31,7 @@ import {
   type JobRegisterCategory,
   type JobRegisterRow,
   type JobReport,
+  processReportLines,
   storeLabel,
   type OperationsApi,
 } from './operationsApi'
@@ -756,6 +757,11 @@ export function JobBoard({
               Completed jobs took {report.averageDaysToComplete} days on average from the day they were received.
             </Text>
           )}
+          {processReportLines(report.process).map((line) => (
+            <Text key={line} size="sm">
+              {line}
+            </Text>
+          ))}
           <Text fw={500}>Where jobs came from</Text>
           {report.bySource.map((entry) => (
             <Text key={entry.source} size="sm">

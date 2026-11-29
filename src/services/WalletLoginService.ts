@@ -1,11 +1,13 @@
 import type { SSIAuthService } from './SSIAuthService'
 import type { PlatformIdentityClaims } from '../config/credentials/PlatformIdentityVC'
-import type { Agent } from '@credo-ts/core'
+import type { Agent, DcqlQuery } from '@credo-ts/core'
 
 import { W3cJwtVerifiablePresentation } from '@credo-ts/core'
 import crypto from 'crypto'
 
+import { EMPLOYEE_VC_TYPE } from '../config/credentials/EmployeeVC'
 import { PLATFORM_IDENTITY_VC_TYPE } from '../config/credentials/PlatformIdentityVC'
+import { editionStaffCardSignsIn } from '../config/productEdition'
 import { StatusException } from '../errors'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 
@@ -51,10 +53,49 @@ function sameHash(a: string, b: string): boolean {
 }
 
 /**
+ * Where the staff card signs people in: the identity card (owners who signed up), or an active
+ * staff card from any organisation here. The wallet sends one; `SSIAuthService` checks it.
+ */
+export function walletLoginQuery(): DcqlQuery {
+  const staffClaims = (prefix: string[]) => [
+    { id: 'person', path: [...prefix, 'userId'] },
+    { id: 'org', path: [...prefix, 'orgTenantId'] },
+    { id: 'role', path: [...prefix, 'role'] },
+    { id: 'status', path: [...prefix, 'employmentStatus'], values: ['active'] },
+  ]
+  return {
+    credentials: [
+      {
+        id: 'identity',
+        format: 'jwt_vc_json',
+        meta: { type_values: [['VerifiableCredential', PLATFORM_IDENTITY_VC_TYPE]] },
+        require_cryptographic_holder_binding: true,
+      },
+      {
+        id: 'staff_card',
+        format: 'vc+sd-jwt',
+        meta: { vct_values: [EMPLOYEE_VC_TYPE] },
+        require_cryptographic_holder_binding: true,
+        claims: staffClaims([]),
+      },
+      {
+        id: 'legacy_staff_card',
+        format: 'jwt_vc_json',
+        meta: { type_values: [['VerifiableCredential', EMPLOYEE_VC_TYPE]] },
+        require_cryptographic_holder_binding: true,
+        claims: staffClaims(['credentialSubject']),
+      },
+    ],
+    credential_sets: [{ options: [['identity'], ['staff_card'], ['legacy_staff_card']], required: true }],
+  } as DcqlQuery
+}
+
+/**
  * Cross-device "sign in with your wallet". The platform (root agent) opens an OpenID4VP
- * request for a PlatformIdentityCredential; the wallet answers the request directly to the
- * verifier, and the browser that started the sign-in collects one session token with its
- * secret poll token. No presentation is ever accepted from the browser.
+ * request for a PlatformIdentityCredential (or, where the staff card signs people in, that or a
+ * staff card); the wallet answers the request directly to the verifier, and the browser that
+ * started the sign-in collects one session token with its secret poll token. No presentation is
+ * ever accepted from the browser.
  */
 export class WalletLoginService {
   public constructor(
@@ -74,26 +115,30 @@ export class WalletLoginService {
       requestSigner: shouldUseUnsignedLocalOid4vpRequest()
         ? { method: 'none' }
         : { method: 'did', didUrl: signerDidUrl },
-      presentationExchange: {
-        definition: {
-          id: `platform-login-${crypto.randomUUID()}`,
-          input_descriptors: [
-            {
-              id: 'platform-identity',
-              name: 'Platform identity',
-              purpose: 'Sign in',
-              constraints: {
-                fields: [
+      ...(editionStaffCardSignsIn()
+        ? { dcql: { query: walletLoginQuery() } }
+        : {
+            presentationExchange: {
+              definition: {
+                id: `platform-login-${crypto.randomUUID()}`,
+                input_descriptors: [
                   {
-                    path: ['$.type', '$.vc.type'],
-                    filter: { type: 'array', contains: { const: PLATFORM_IDENTITY_VC_TYPE } },
+                    id: 'platform-identity',
+                    name: 'Platform identity',
+                    purpose: 'Sign in',
+                    constraints: {
+                      fields: [
+                        {
+                          path: ['$.type', '$.vc.type'],
+                          filter: { type: 'array', contains: { const: PLATFORM_IDENTITY_VC_TYPE } },
+                        },
+                      ],
+                    },
                   },
                 ],
               },
             },
-          ],
-        },
-      },
+          }),
     })
 
     const loginId = result.verificationSession?.id as string | undefined
@@ -151,20 +196,31 @@ export class WalletLoginService {
     if (!this.consume(loginId)) throw new StatusException('This sign-in has already been used', 410)
 
     const verified = await verifier.getVerifiedAuthorizationResponse(loginId)
-    const presentations: unknown[] = verified?.presentationExchange?.presentations ?? []
+    const secondFactor =
+      row.second_factor_challenge_id && row.expected_tenant_id
+        ? { challengeId: row.second_factor_challenge_id, tenantId: row.expected_tenant_id }
+        : undefined
+    const dcql = (verified?.dcql?.presentations || {}) as Record<string, unknown>
+    if (editionStaffCardSignsIn() && (dcql.staff_card || dcql.legacy_staff_card)) {
+      try {
+        return { status: 'verified', ...(await this.ssiAuthService.loginWithVerifiedStaffCard(verified, loginId, secondFactor)) }
+      } catch (error: any) {
+        throw new StatusException(error?.message || 'Wallet sign-in failed', 401)
+      }
+    }
+    const presentations: unknown[] = [
+      ...(verified?.presentationExchange?.presentations ?? []),
+      ...Object.values(dcql).flat(),
+    ]
     const presentation = presentations.find(
       (item): item is W3cJwtVerifiablePresentation => item instanceof W3cJwtVerifiablePresentation,
     )
     if (!presentation) throw new StatusException('The wallet did not share a platform identity', 401)
 
     try {
-      const session =
-        row.second_factor_challenge_id && row.expected_tenant_id
-          ? await this.ssiAuthService.loginWithVerifiedPresentation(presentation, loginId, {
-              challengeId: row.second_factor_challenge_id,
-              tenantId: row.expected_tenant_id,
-            })
-          : await this.ssiAuthService.loginWithVerifiedPresentation(presentation, loginId)
+      const session = secondFactor
+        ? await this.ssiAuthService.loginWithVerifiedPresentation(presentation, loginId, secondFactor)
+        : await this.ssiAuthService.loginWithVerifiedPresentation(presentation, loginId)
       return { status: 'verified', ...session }
     } catch (error: any) {
       throw new StatusException(error?.message || 'Wallet sign-in failed', 401)

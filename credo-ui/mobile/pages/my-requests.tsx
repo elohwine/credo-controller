@@ -17,7 +17,7 @@ import { getPersonalWalletToken, getWalletToken, isAuthenticated } from '@/lib/a
 import api from '@/lib/api';
 import { formatTxnTime } from '@/lib/inboxAttention';
 import { trailFromRequest } from '@/lib/jobAuditTrail';
-import { requestKindLabel, requestKindLine, requestListBucket, requestStatusWords } from '@/lib/requestCatalog';
+import { requestKindLabel, requestKindLine, requestListBucket, requestListContext, requestRowTitle, requestStatusWords } from '@/lib/requestCatalog';
 import { acceptedPriceLine } from '../../shared/acceptPrice';
 import { bookedJobStageWords, bookedJobWords, readBookedJob, type BookedJobProgress } from '../../shared/bookedJob';
 
@@ -42,14 +42,12 @@ interface MyRequestRow {
 }
 
 function toOrgRow(request: any): MyRequestRow {
-  const context = request?.context || (() => {
-    try { return JSON.parse(request?.context_json || '{}'); } catch { return {}; }
-  })();
+  const context = requestListContext(request);
   return {
     id: String(request.id),
     source: 'org',
     kind: String(request.request_type || ''),
-    title: String(request.title || requestKindLabel(request.request_type)),
+    title: requestRowTitle(request.request_type, request.title, context),
     line: requestKindLine(request.request_type, context) || requestKindLabel(request.request_type),
     orgName: String(request.org_name || ''),
     orgTenantId: request.org_tenant_id ? String(request.org_tenant_id) : undefined,

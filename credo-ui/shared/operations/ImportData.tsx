@@ -28,7 +28,7 @@ const WHERE_IT_WENT: Record<FieldImportKind, string> = {
   checks: 'Open a job in the Jobs list to see its check results.',
 }
 
-function RowLine({ row, surface }: { row: FieldImportRowPreview; surface: 'portal' | 'phone' }) {
+export function RowLine({ row, surface }: { row: Pick<FieldImportRowPreview, 'row' | 'summary' | 'problem' | 'note'>; surface: 'portal' | 'phone' }) {
   return (
     <Stack gap={0} style={{ minHeight: surface === 'phone' ? 48 : undefined }}>
       <Text size="sm" fw={500} lineClamp={2}>

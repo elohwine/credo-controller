@@ -41,6 +41,12 @@ export const BRAND_FIELD_GROUPS: Array<{ title: string; fields: BrandFieldDef[] 
       { key: 'registrationNumber', label: 'Company registration number' },
       { key: 'taxNumber', label: 'Tax number (BP / TIN)' },
       { key: 'vatNumber', label: 'VAT number' },
+      {
+        key: 'currency',
+        label: 'Currency for your books',
+        placeholder: 'GBP',
+        description: 'Three letters, for example GBP. Bills, pay and reports use it.',
+      },
     ],
   },
   {

@@ -1107,6 +1107,44 @@ export default function HomePage() {
           userName={userName}
           userAccountId={userAccountId}
           expiringCount={expiringCount}
+          belowActions={
+            loading ? null : (
+              <Box>
+                <Group justify="space-between" mb={10} align="center">
+                  <Group gap={6} align="center">
+                    <IconWallet size={15} color={isDark ? theme.colors.gray[4] : theme.colors.gray[6]} />
+                    <Text fw={600} size="sm">
+                      {proofCount > 0 ? `${proofCount} saved` : 'Documents'}
+                    </Text>
+                  </Group>
+                  <Anchor size="xs" c="credentis" onClick={() => router.push('/proofs')} style={{ cursor: 'pointer' }}>
+                    View all →
+                  </Anchor>
+                </Group>
+                {walletCredentials.length > 0 ? (
+                  <ScrollArea type="never" scrollbarSize={0}>
+                    <Group gap={12} wrap="nowrap" pb={4}>
+                      {walletCredentials.map((card) => (
+                        <CredentialPreviewCard key={card.id} card={card} onClick={() => router.push('/proofs')} />
+                      ))}
+                    </Group>
+                  </ScrollArea>
+                ) : (
+                  <Paper
+                    p="md"
+                    radius="md"
+                    withBorder
+                    style={{ cursor: 'pointer', textAlign: 'center' }}
+                    onClick={() => router.push('/inbox')}
+                  >
+                    <Text size="sm" c="dimmed">
+                      No documents yet — check your inbox for new items.
+                    </Text>
+                  </Paper>
+                )}
+              </Box>
+            )
+          }
         />
         {securityReminder}
         {jobsApi && (
@@ -1140,44 +1178,6 @@ export default function HomePage() {
                 </Text>
               }
             />
-          </Box>
-        )}
-        {/* ── Zone 3: Credential card stack ─────────────────────────── */}
-        {!loading && !isOrgContext && (
-          <Box>
-            <Group justify="space-between" mb={10} align="center">
-              <Group gap={6} align="center">
-                <IconWallet size={15} color={isDark ? theme.colors.gray[4] : theme.colors.gray[6]} />
-                <Text fw={600} size="sm">
-                  {proofCount > 0 ? `${proofCount} saved` : 'Documents'}
-                </Text>
-              </Group>
-              <Anchor size="xs" c="credentis" onClick={() => router.push('/proofs')} style={{ cursor: 'pointer' }}>
-                View all →
-              </Anchor>
-            </Group>
-
-            {walletCredentials.length > 0 ? (
-              <ScrollArea type="never" scrollbarSize={0}>
-                <Group gap={12} wrap="nowrap" pb={4}>
-                  {walletCredentials.map((card) => (
-                    <CredentialPreviewCard key={card.id} card={card} onClick={() => router.push('/proofs')} />
-                  ))}
-                </Group>
-              </ScrollArea>
-            ) : (
-              <Paper
-                p="md"
-                radius="md"
-                withBorder
-                style={{ cursor: 'pointer', textAlign: 'center' }}
-                onClick={() => router.push('/inbox')}
-              >
-                <Text size="sm" c="dimmed">
-                  No documents yet — check your inbox for new items.
-                </Text>
-              </Paper>
-            )}
           </Box>
         )}
             {inboxCard}

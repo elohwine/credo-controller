@@ -1,7 +1,12 @@
 import Database from 'better-sqlite3'
 import { readFileSync } from 'fs'
 
-import { EDITION_PRESET_SETUP, setEditionPresetSetup } from '../../config/productEdition'
+import {
+  EDITION_PRESET_SETUP,
+  EDITION_STAFF_CARD_SIGNS_IN,
+  setEditionPresetSetup,
+  setEditionStaffCardSignsIn,
+} from '../../config/productEdition'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { GettingStartedService, GuideProgressService, HolderSettingsService } from '../GuideProgressService'
 
@@ -200,9 +205,25 @@ describe('GettingStartedService', () => {
   })
 
   it('does not treat a dismissed or missing identity card as accepted', () => {
-    db.prepare("INSERT INTO wallet_pending_offers VALUES ('o1', 'wallet-1', 'platform_identity', '2026-01-02', NULL)").run()
-    expect(service.status('wallet-1').identityCard).toBe(false)
-    expect(service.status('wallet-2').identityCard).toBe(false)
+    setEditionStaffCardSignsIn(false)
+    try {
+      db.prepare("INSERT INTO wallet_pending_offers VALUES ('o1', 'wallet-1', 'platform_identity', '2026-01-02', NULL)").run()
+      expect(service.status('wallet-1').identityCard).toBe(false)
+      expect(service.status('wallet-2').identityCard).toBe(false)
+    } finally {
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
+  it('where the staff card signs people in, a member sent no identity card goes straight to the staff card', () => {
+    setEditionStaffCardSignsIn(true)
+    try {
+      expect(service.status('wallet-2').identityCard).toBe(true)
+      db.prepare("INSERT INTO wallet_pending_offers VALUES ('o1', 'wallet-1', 'platform_identity', NULL, NULL)").run()
+      expect(service.status('wallet-1').identityCard).toBe(false)
+    } finally {
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
   })
 
   it('ignores removed phones and suspended memberships', () => {

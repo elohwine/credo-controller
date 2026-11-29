@@ -9,6 +9,8 @@
 /** The platform name people see. SGK is the client organisation on it, not the product. */
 export const PRODUCT_NAME = 'LDK iFacilities'
 export const PRODUCT_EDITION = 'sgk' as const
+/** SGK is a UK company: its books, bills and pay run in pounds unless the organisation picks another currency. */
+export const EDITION_DEFAULT_CURRENCY = 'GBP'
 
 const KINDS = ['field'] as const
 const MODULES = ['field_jobs', 'purchases', 'payables', 'collections', 'people_payroll'] as const
@@ -65,4 +67,23 @@ export function editionHasPresetSetup(): boolean {
 /** Tests of the platform's setup questions switch the preset off, then restore `EDITION_PRESET_SETUP`. */
 export function setEditionPresetSetup(value: EditionPresetSetup | null): void {
   presetSetup = value
+}
+
+/**
+ * Here everyone is on the team: the staff card an invited member accepts is what they sign in
+ * with on the phone, and they are not sent a second, platform identity card. On the
+ * multi-organisation platform (`false`) a person may use the wallet outside any organisation,
+ * so every invited member also gets the identity card and signs in with it.
+ */
+export const EDITION_STAFF_CARD_SIGNS_IN = true
+
+let staffCardSignsIn = EDITION_STAFF_CARD_SIGNS_IN
+
+export function editionStaffCardSignsIn(): boolean {
+  return staffCardSignsIn
+}
+
+/** Tests of either edition switch it, then restore `EDITION_STAFF_CARD_SIGNS_IN`. */
+export function setEditionStaffCardSignsIn(value: boolean): void {
+  staffCardSignsIn = value
 }

@@ -75,6 +75,12 @@ export function managesWork(access?: OrgMembershipAccess): boolean {
   )
 }
 
+/** Owners/admins, or a role that checks or hands out field work (a supervisor). Not auditors or finance. */
+export function addsFilesForOthers(access?: OrgMembershipAccess): boolean {
+  if (!access) return false
+  return MANAGING_ROLES.has(access.role) || access.permissions.some((permission) => permission === 'field.inspect' || permission === 'field.assign')
+}
+
 /** Owners/admins, or a role that pays, receipts or audits. */
 export function handlesFinance(access?: OrgMembershipAccess): boolean {
   if (!access) return false

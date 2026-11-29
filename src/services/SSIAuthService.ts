@@ -47,7 +47,7 @@ import { notificationService } from './NotificationService'
 import { personalSessionVersion, requireDeviceLoginApproval } from './PersonalSessionPolicy'
 import { contactHash, contactHashCandidates, normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
 import { hashPin, needsRehash, pinProblem, verifyPin } from './ssi/pinHash'
-import { PRODUCT_NAME } from '../config/productEdition'
+import { PRODUCT_NAME, editionStaffCardSignsIn } from '../config/productEdition'
 
 const logger = rootLogger.child({ module: 'SSIAuthService' })
 
@@ -174,7 +174,10 @@ export class SSIAuthService {
     if (existing?.id && existing.tenant_id) {
       return { userId: existing.id, tenantId: existing.tenant_id, created: false }
     }
-    await this.register({ username: displayName.trim() || 'Team member', phone, email }, { quiet: true })
+    await this.register(
+      { username: displayName.trim() || 'Team member', phone, email },
+      { quiet: true, identityCard: !editionStaffCardSignsIn() },
+    )
     const created = lookup()
     if (!created?.id || !created.tenant_id) {
       throw new Error(
@@ -194,7 +197,8 @@ export class SSIAuthService {
       /** Opt in to a Central Registry confirmation. The plain identity card is still issued. */
       requestRegistryVerification?: boolean
     },
-    options?: { quiet?: boolean },
+    /** `identityCard: false`: an invited member in an edition where the staff card signs them in. */
+    options?: { quiet?: boolean; identityCard?: boolean },
   ): Promise<{
     tenantId: string
     token: string
@@ -321,15 +325,18 @@ export class SSIAuthService {
     const userDid = await this.provisionTenantDid(tenantId!)
 
     // 4. Issue PlatformIdentityVC (PII goes into wallet, not our DB)
-    const vcOfferUrl = await this.issuePlatformIdentityVC(tenantId!, {
-      displayName: claims.username,
-      phone: claims.phone,
-      email: claims.email,
-      registeredAt: new Date().toISOString(),
-      platformTenantId: tenantId!,
-      platformName: process.env.PLATFORM_NAME || PRODUCT_NAME,
-      verificationLevel: 'unverified',
-    })
+    const vcOfferUrl =
+      options?.identityCard === false
+        ? undefined
+        : await this.issuePlatformIdentityVC(tenantId!, {
+            displayName: claims.username,
+            phone: claims.phone,
+            email: claims.email,
+            registeredAt: new Date().toISOString(),
+            platformTenantId: tenantId!,
+            platformName: process.env.PLATFORM_NAME || PRODUCT_NAME,
+            verificationLevel: 'unverified',
+          })
 
     // 5. Create SSI User Record - NO PII, NO PASSWORD stored
     const userId = crypto.randomUUID()
@@ -495,6 +502,51 @@ export class SSIAuthService {
     )
     if (!secondFactor) return result
     const completion = this.completeLoginSecondFactor(secondFactor.challengeId, identity.tenantId)
+    return { ...result, mustChangePin: completion.mustChangePin }
+  }
+
+  /**
+   * Wallet sign-in with a staff card, where the edition lets the staff card stand in for the
+   * identity card (`editionStaffCardSignsIn`). The card passes the same checks as opening an
+   * organisation; the person on it must be the account whose enrolled phone approved this sign-in.
+   */
+  async loginWithVerifiedStaffCard(
+    verified: unknown,
+    verificationId: string,
+    secondFactor?: { tenantId: string; challengeId: string },
+  ): Promise<{ token: string; tenantId: string; claims: PlatformIdentityClaims; mustChangePin?: boolean }> {
+    if (!editionStaffCardSignsIn()) {
+      throw new PlatformIdentityError('identity_credential_missing', 'Sign in with your identity card')
+    }
+    const { OrganizationService } = await import('./OrganizationService')
+    const { verifyPresentedStaffCard } = await import('./OrganizationEntryProofService')
+    const { presentedHolderDid } = await import('./ActorCredentialProofService')
+    const { card, userId } = verifyPresentedStaffCard(verified as any, new OrganizationService(this.agent))
+    const user = DatabaseManager.getDatabase()
+      .prepare('SELECT id, did, tenant_id FROM ssi_users WHERE id = ?')
+      .get(userId) as { id: string; did: string; tenant_id: string } | undefined
+    if (!user?.tenant_id) throw new PlatformIdentityError('account_not_found', 'User not found')
+    const holderDid = presentedHolderDid(verified)
+    if (holderDid && !(await this.walletOwnsDid(user.tenant_id, user.did, holderDid))) {
+      throw new PlatformIdentityError('presenter_not_account_holder', 'Presenter does not control this account')
+    }
+    const device = requireDeviceLoginApproval(verificationId, user.tenant_id)
+    if (secondFactor && user.tenant_id !== secondFactor.tenantId) {
+      throw new PlatformIdentityError('presenter_not_account_holder', 'The phone approval belongs to a different account')
+    }
+    DatabaseManager.getDatabase()
+      .prepare('UPDATE ssi_users SET last_login_at = ? WHERE id = ?')
+      .run(new Date().toISOString(), user.id)
+    const token = await this.generateSessionToken(user.id, user.tenant_id, user.did, device.deviceKeyId)
+    const claims = {
+      displayName: String(card.subject.employeeName || ''),
+      email: typeof card.subject.email === 'string' ? card.subject.email : undefined,
+      platformTenantId: user.tenant_id,
+      tenantId: user.tenant_id,
+    } as unknown as PlatformIdentityClaims
+    const result = { token, tenantId: user.tenant_id, claims }
+    if (!secondFactor) return result
+    const completion = this.completeLoginSecondFactor(secondFactor.challengeId, user.tenant_id)
     return { ...result, mustChangePin: completion.mustChangePin }
   }
 
@@ -1089,10 +1141,16 @@ export class SSIAuthService {
 
     const organizations = container.resolve(OrganizationService)
     await organizations.applyConfirmedMemberName(user.id, name, phone)
-    if (name !== invite.proposed_name) {
-      await this.reissuePlatformIdentityOffer(user.tenant_id, name, phone).catch((error: any) =>
-        logger.warn({ error: error?.message }, 'Could not reissue identity card after invite'),
-      )
+    // Where the staff card signs people in, an invited member gets no identity card. Elsewhere
+    // they get one in their own name, also when the first one never reached their inbox.
+    if (!editionStaffCardSignsIn()) {
+      const { orgMemberOnboardingService } = await import('./OrgMemberOnboardingService')
+      const card = orgMemberOnboardingService.identityCardState(user.tenant_id)
+      if (name !== invite.proposed_name || card === 'not_sent' || card === 'expired') {
+        await this.reissuePlatformIdentityOffer(user.tenant_id, name, phone).catch((error: any) =>
+          logger.warn({ error: error?.message }, 'Could not send the identity card after invite'),
+        )
+      }
     }
     if (input.whatsappAlerts) {
       // The person's own opt-in, so their staff card, tasks and requests from this org reach WhatsApp too.

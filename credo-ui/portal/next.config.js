@@ -2,6 +2,8 @@ const nextConfig = {
   reactStrictMode: false,
   // Shared org configuration lives in credo-ui/shared and src/config (one mapping for API and both apps).
   experimental: { externalDir: true },
+  // Dev server only: 127.0.0.1 keeps its own storage, so a test sign-in leaves localhost's saved accounts alone.
+  allowedDevOrigins: ['127.0.0.1'],
   output: 'standalone',
   // Common sign-in addresses go to the real page instead of a 404.
   async redirects() {

@@ -15,6 +15,25 @@ proofs. Integration-only organisations need not use internal jobs/store/finance
 screens, but retain their platform SSI context. See the plan for migration and
 acceptance gates; it does not introduce an SSI-off profile or a new runtime behavior.
 
+### Integration and capability layer (2026-11-26)
+
+An organisation keeps the software it already pays for and moves one job at a time. The jobs and
+their holders live in `src/config/connectedCapabilities.ts`; `ConnectedCapabilityService` stores the
+holder, the record links and the sync log. Work done here (a job bill, a sale, a fee, an approved
+purchase) is sent to the holder, and payments made there come back, only when the owner has turned
+sending on. The workflow engine and the ledger are unchanged for an organisation that has not.
+Direction, the Xero endpoints and the roadmap are in
+[Connected systems](./CONNECTED_SYSTEMS.md#connect-operate-take-over-2026-11-26).
+
+### Organisational intelligence (2026-11-26)
+
+Above the integration layer, one event record is in place (`work_events`, migration 175). A step handed
+out, a step finished and money posted here are written whether or not the organisation connects another
+system. A sync or a read-back is an extra row when one happens. Still to build: a read-only model of the
+organisation from that record and the record links, and an AI context that reads the model and proposes
+setup through a versioned workflow builder. AI never writes code into a live organisation and never acts
+without a person's approval. The gap matrix and the order are in [The Credo flywheel](./CREDO_FLYWHEEL.md).
+
 The branch/reference and implementation-completeness statements below are historical.
 For authentication verification qualifications, see the
 [current SSI authentication notes](./SSI_AUTH_IMPLEMENTATION.md#architecture-decision-and-current-code-qualification-2026-10-15).
@@ -375,6 +394,8 @@ and still creates the payable only after those amounts agree.
 
 This layer is not a general ledger and does not implement tax, inventory, payroll accounting or
 one invoice allocated across multiple jobs.
+
+> SGK edition (2026-11-25): a small ledger, bank statement matching, reports from that ledger, and HR basics (profile, leave balances, absence, documents, clock-in, timesheets) are in scope for the SGK edition (`sgk-jobs` branch), so SGK can run beside Xero and SenseHR and later replace them. Payroll and VAT leave as exports; HMRC filing (RTI, MTD) stays outside. The multi-organisation platform keeps the rule above.
 
 #### Product centres and shared capabilities
 

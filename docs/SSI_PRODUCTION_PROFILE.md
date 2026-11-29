@@ -75,7 +75,9 @@ is true. Everything else is a signed-in step decided by the server (`Authorizati
 1. **There is no session yet.** The share *is* the sign-in: wallet login, phone sign-in, partner
    sign-in, the optional "Enter with a staff card" org entry, a contact check. The server turns the
    verified share into a session; it never uses the presentation itself as the permission for later
-   calls (OpenID4VP issue 695).
+   calls (OpenID4VP issue 695). Wallet login and phone sign-in share the identity card; in the SGK
+   edition (`editionStaffCardSignsIn`) they accept the identity card or an active staff card, checked
+   like organisation entry, and invited members there are not sent an identity card (2026-11-25).
 2. **Someone else must check later who acted.** Job sign-off, a supplier's payment proof, the
    remittance advice, resolving a dispute. The share is evidence that crosses an organisation's
    boundary (see the paragraph above).

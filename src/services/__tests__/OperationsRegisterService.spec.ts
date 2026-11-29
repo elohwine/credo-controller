@@ -12,10 +12,13 @@ import { OrganizationService } from '../OrganizationService'
 import { OperationsRegisterService } from '../OperationsRegisterService'
 import { parseJobEmail } from '../integrations/jobEmailParser'
 import {
+  MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
   assertGraphUrl,
+  mailboxRedirectUri,
   missingMailIntakeSettings,
   readMailIntakeConfig,
+  sameMailbox,
   type MailIntakeConfig,
 } from '../integrations/MicrosoftGraphMailIntakeService'
 
@@ -73,6 +76,7 @@ describe('Stores, attendants and vans', () => {
     db.exec(migration('156_job_history_imports.sql'))
     db.exec(migration('157_old_system_import_details.sql'))
     db.exec(migration('158_job_history_runs.sql'))
+    db.exec(migration('170_absence_and_documents.sql'))
     db.prepare(`INSERT INTO workflows (id, tenant_id, name, category) VALUES ('tpl-fept-field-execution-org', ?, 'Field job', 'field_execution_fept')`).run(ORG)
     restores.push(jest.spyOn(DatabaseManager, 'getDatabase').mockReturnValue(db))
     restores.push(
@@ -387,6 +391,7 @@ describe('Stores, attendants and vans', () => {
       expect(intake.payload).toMatchObject({
         storeNumber: '1042',
         poNumber: '5531',
+        reference: '5531',
         clientName: 'Spar Borrowdale',
         clientPhone: '+263771000001',
         description: 'Replace broken door closer',
@@ -394,6 +399,33 @@ describe('Stores, attendants and vans', () => {
         sourceType: 'email',
       })
       expect(service.status(ORG)).toMatchObject({ connected: true, imported: 1, lastError: undefined })
+    })
+
+    it('names the job by its PO number, and never reads a word as a number', async () => {
+      const calls: string[] = []
+      const service = new MicrosoftGraphMailIntakeService(
+        () => config,
+        graphFetch(
+          [
+            {
+              value: [
+                message('n1', 'Chiller down', 'Job: Replace door closer\nStore 1042'),
+                message('n2', 'Leak', 'PO number: 7788-A\nDescription: Burst pipe in the kitchen'),
+              ],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=11`,
+            },
+          ],
+          calls,
+        ),
+      )
+      expect(await service.syncNow()).toMatchObject({ imported: 2, failed: 0 })
+      const intakes = jobIntakeRepository.listForTenant(ORG)
+      const noNumber = intakes.find((item) => item.payload.sourceSubject === 'Chiller down')!
+      const withPo = intakes.find((item) => item.payload.sourceSubject === 'Leak')!
+      expect(noNumber.payload.poNumber).toBeUndefined()
+      expect(noNumber.payload.reference).toMatch(/^EM-/)
+      expect(noNumber.payload.description).toContain('Replace door closer')
+      expect(withPo.payload).toMatchObject({ poNumber: '7788-A', reference: '7788-A', description: 'Burst pipe in the kitchen' })
     })
 
     it('keeps a reply in the same conversation, and the office answer from Sent Items, on the job instead of a new job', async () => {
@@ -501,6 +533,82 @@ describe('Stores, attendants and vans', () => {
       expect(readMailIntakeConfig(example)).toBeUndefined()
       expect(missingMailIntakeSettings(example)).toEqual(['MICROSOFT_GRAPH_CLIENT_SECRET'])
       expect(missingMailIntakeSettings({} as NodeJS.ProcessEnv)).toHaveLength(5)
+    })
+
+    it('reads the mailbox as itself once that mailbox has signed in', async () => {
+      db.exec(migration('176_mail_intake_sign_in.sql'))
+      db.prepare(`INSERT INTO mail_intake_state (org_tenant_id, mailbox, refresh_token) VALUES (?, ?, ?)`).run(ORG, config.mailbox, 'refresh-1')
+      const bodies: string[] = []
+      const calls: string[] = []
+      const fetcher = (async (url: string, init?: { body?: string }) => {
+        calls.push(String(url))
+        if (init?.body) bodies.push(String(init.body))
+        if (String(url).includes('oauth2')) {
+          return new Response(JSON.stringify({ access_token: 'delegated', refresh_token: 'refresh-2', expires_in: 3600 }))
+        }
+        return new Response(JSON.stringify({ value: [], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?token=1' }))
+      }) as unknown as typeof fetch
+      const result = await new MicrosoftGraphMailIntakeService(() => config, fetcher).syncNow()
+      expect(result.failed).toBe(0)
+      expect(result.error).toBeUndefined()
+      expect(bodies[0]).toContain('grant_type=refresh_token')
+      expect(bodies[0]).toContain('refresh_token=refresh-1')
+      expect(bodies[0]).not.toContain('client_credentials')
+      expect(calls.some((url) => url.includes('/me/mailFolders/inbox/'))).toBe(true)
+      expect(calls.some((url) => url.includes('/users/'))).toBe(false)
+      const saved = db.prepare(`SELECT refresh_token AS refreshToken FROM mail_intake_state WHERE mailbox = ?`).get(config.mailbox) as { refreshToken: string }
+      expect(saved.refreshToken).toBe('refresh-2')
+    })
+
+    it('sends the mailbox to sign in for its own mail, calendar and bookings, and keeps the secret off the address', () => {
+      db.exec(migration('176_mail_intake_sign_in.sql'))
+      const { url } = new MicrosoftGraphMailIntakeService(() => config).startSignIn(ORG)
+      const parsed = new URL(url)
+      expect(parsed.origin).toBe('https://login.microsoftonline.com')
+      expect(parsed.searchParams.get('client_id')).toBe('c')
+      expect(parsed.searchParams.get('login_hint')).toBe(config.mailbox)
+      expect(parsed.searchParams.get('redirect_uri')).toBe(mailboxRedirectUri())
+      expect(url).not.toContain('client_secret')
+      for (const scope of MAILBOX_DELEGATED_SCOPES) expect(parsed.searchParams.get('scope')).toContain(scope)
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM mail_intake_oauth_states`).get()).toEqual({ n: 1 })
+    })
+
+    it('keeps the sign-in only when the account is the jobs mailbox', async () => {
+      db.exec(migration('176_mail_intake_sign_in.sql'))
+      const { url } = new MicrosoftGraphMailIntakeService(() => config).startSignIn(ORG)
+      const state = new URL(url).searchParams.get('state')
+      const fetcher = (async (urlString: string) => {
+        if (String(urlString).includes('oauth2')) {
+          return new Response(JSON.stringify({ access_token: 'delegated', refresh_token: 'refresh-9', expires_in: 3600 }))
+        }
+        return new Response(JSON.stringify({ mail: 'other@sgk.test', userPrincipalName: 'other@sgk.test' }))
+      }) as unknown as typeof fetch
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      const rejected = await service.finishSignIn({ state: state || '', code: 'auth-code' })
+      expect(rejected).toContain('mailbox=error')
+      expect(rejected).not.toContain('refresh-9')
+      expect(db.prepare(`SELECT refresh_token AS refreshToken FROM mail_intake_state WHERE refresh_token IS NOT NULL`).get()).toBeUndefined()
+
+      const again = new MicrosoftGraphMailIntakeService(() => config).startSignIn(ORG)
+      const matching = (async (urlString: string) => {
+        if (String(urlString).includes('oauth2')) {
+          return new Response(JSON.stringify({ access_token: 'delegated', refresh_token: 'refresh-ok', expires_in: 3600 }))
+        }
+        return new Response(JSON.stringify({ userPrincipalName: 'jobs@sgk.test' }))
+      }) as unknown as typeof fetch
+      const accepted = await new MicrosoftGraphMailIntakeService(() => config, matching).finishSignIn({
+        state: new URL(again.url).searchParams.get('state') || '',
+        code: 'auth-code',
+      })
+      expect(accepted).toContain('mailbox=connected')
+      expect(accepted).not.toContain('refresh-ok')
+      const saved = db.prepare(`SELECT refresh_token AS refreshToken, signed_in_upn AS upn FROM mail_intake_state`).get() as {
+        refreshToken: string
+        upn: string
+      }
+      expect(saved).toEqual({ refreshToken: 'refresh-ok', upn: 'jobs@sgk.test' })
+      expect(sameMailbox('jobs@sgk.test', { mail: null, userPrincipalName: 'Jobs@SGK.test' })).toBe(true)
+      expect(sameMailbox('jobs@sgk.test', { userPrincipalName: 'other@sgk.test' })).toBe(false)
     })
   })
 })

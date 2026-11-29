@@ -18,6 +18,7 @@ import { getTenantById } from '../persistence/TenantRepository'
 import { rootLogger } from '../utils/pinoLogger'
 
 import { notificationService } from './NotificationService'
+import { workEventService } from './WorkEventService'
 import { orgWorkflowActorCredentialService } from './OrgWorkflowActorCredentialService'
 import { orgWorkflowActorService, roleFallbackFor } from './OrgWorkflowActorService'
 import { outboxService } from './OutboxService'
@@ -546,7 +547,67 @@ export function routeWorkflowStageInbox(params: RouteStageInboxParams): {
     })
   }
 
+  if (routed > 0) {
+    workEventService.record({
+      orgTenantId: params.orgTenantId,
+      caseId: params.sourceId,
+      caseKind: params.requestType,
+      activity: 'step.waiting',
+      actorId: primary.userId,
+      source: 'credo',
+      outsideId: route.stageAction,
+      detail: params.title,
+    })
+  }
+
   return { routed, recipients }
+}
+
+/**
+ * A card for one named member that is not a decision step, for example a staff document to read
+ * and sign. Same card shape, same push and the same "From <organisation>" as every stage card;
+ * nobody stands in for it. Returns false when the person has no app yet or already holds it.
+ */
+export function sendMemberInboxCard(params: {
+  orgTenantId: string
+  userId: string
+  sourceType: string
+  sourceId: string
+  credentialType: string
+  offerUri: string
+  title: string
+  body: string
+  metadata?: Record<string, unknown>
+}): boolean {
+  const member = namedMember(params.orgTenantId, params.userId)
+  if (!member) return false
+  return insertStageCard({
+    recipient: { ...member, via: 'actor' },
+    orgTenantId: params.orgTenantId,
+    sourceType: params.sourceType,
+    sourceId: params.sourceId,
+    credentialType: params.credentialType,
+    offerUri: params.offerUri,
+    title: params.title,
+    body: params.body,
+    metadata: { ...(params.metadata || {}), orgTenantId: params.orgTenantId },
+  })
+}
+
+/** Files away the member cards for one thing once it is done (or withdrawn). */
+export function resolveMemberInboxCards(sourceType: string, sourceId: string, userId?: string): void {
+  const db = DatabaseManager.getDatabase()
+  const now = new Date().toISOString()
+  const walletTenantId = userId
+    ? (db.prepare(`SELECT tenant_id FROM ssi_users WHERE id = ?`).get(userId) as { tenant_id?: string } | undefined)
+        ?.tenant_id
+    : undefined
+  if (userId && !walletTenantId) return
+  db.prepare(
+    `UPDATE wallet_pending_offers
+     SET resolved_at = COALESCE(resolved_at, ?), accepted_at = COALESCE(accepted_at, ?), last_attempt_at = ?
+     WHERE source_type = ? AND source_id = ? AND resolved_at IS NULL${walletTenantId ? ' AND tenant_id = ?' : ''}`,
+  ).run(now, now, now, sourceType, sourceId, ...(walletTenantId ? [walletTenantId] : []))
 }
 
 /**

@@ -68,6 +68,8 @@ import {
   IconExternalLink,
   IconShieldCheck,
   IconWallet,
+  IconReportMoney,
+  IconPlugConnected,
   IconReceipt,
   IconPlayerPlay,
   IconCamera,
@@ -93,7 +95,7 @@ import AppShellMobile from '@/components/layout/AppShellMobile'
 import FormCard from '@/components/shared/FormCard'
 import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
-import JobHandoffsPanel, { FamilyStrip, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
+import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
 import { fieldJobCategory, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
@@ -154,6 +156,7 @@ import {
   stageActorOption,
 } from '@/lib/jobPeople'
 import api, { API_BASE_URL, safeArray } from '@/lib/api'
+import { useXeroBooksLines } from '../../shared/connected/useXeroBooksLines'
 import { appRoute } from '@/lib/appPath'
 import { friendlyRequestError } from '@/lib/requestError'
 import {
@@ -166,6 +169,7 @@ import {
   getActiveOrgId,
   getContextMode,
   getPreferredToken,
+  getOrgToken,
   isEmployeeOrgRole,
   getOrgRoleClaim,
   getUserRole,
@@ -232,12 +236,15 @@ import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
+import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
+import { canAddFilesForOthers } from '../../../src/config/stageAttachment'
 import {
   ATTENTION_WORDS,
   JOB_CATEGORY_WORDS,
   operationsApi,
   storeSite,
   type AttentionItem,
+  type OperationsApi,
 } from '../../shared/operations/operationsApi'
 import JobPriceSheet from '@/components/shared/JobPriceSheet'
 import { detailTabsFor, type DetailTabKey } from '../../shared/detailTabs'
@@ -563,6 +570,9 @@ function JobEvidenceTabs({
   onTab,
   onRefresh,
   details,
+  canAttach,
+  operations,
+  notify,
 }: {
   run: any
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
@@ -572,8 +582,12 @@ function JobEvidenceTabs({
   onTab: (tab: FieldJobTab) => void
   onRefresh: () => Promise<void>
   details: React.ReactNode
+  canAttach?: boolean
+  operations?: OperationsApi | null
+  notify?: (message: string, tone: 'success' | 'error' | 'info') => void
 }) {
   const sheets = jobSheetEvidence(run?.output)
+  const [attachOpen, setAttachOpen] = useState(false)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
   const [replacing, setReplacing] = useState(false)
@@ -651,6 +665,11 @@ function JobEvidenceTabs({
   )
   return (
     <Box id={`job-receipts-${run?.id || ''}`}>
+      {canAttach && operations && notify && run?.id && (
+        <Button radius="xl" variant="light" mih={48} mb="sm" fullWidth onClick={() => setAttachOpen(true)}>
+          Add a photo or file
+        </Button>
+      )}
       <Tabs
         value={tab}
         onChange={(value) => {
@@ -665,7 +684,7 @@ function JobEvidenceTabs({
             movesMoney: true,
             issuesRecords: true,
             photos: sheets.photoCount,
-            receipts: sheets.receiptCount,
+            receipts: sheets.receiptCount + sheets.addedDocuments.length,
             documents: sheets.records.length,
             documentsLabel: 'Records',
           }).map((item) => (
@@ -693,6 +712,15 @@ function JobEvidenceTabs({
                 whoDid={whoDidStages(auditTrail)}
                 media={stageMedia(auditTrail)}
                 links={stageRelatedWork(auditTrail)}
+                stageExtra={{
+                  RECEIPTS: run?.id ? (
+                    <RequestMaterials
+                      runId={String(run.id)}
+                      refreshKey={`${run.status}:${String(run.output?.pauseReason || '')}:${String(run.updatedAt || '')}`}
+                      onChanged={() => void onRefresh()}
+                    />
+                  ) : null,
+                }}
               />
             </Card>
             {details}
@@ -757,11 +785,20 @@ function JobEvidenceTabs({
               <Text fw={600} mb="md">
                 Receipt photos
               </Text>
-              {sheets.receiptPhotos.length === 0 ? (
+              {sheets.addedDocuments.length > 0 && (
+                <Stack gap="xs" mb="sm">
+                  {sheets.addedDocuments.map((file) => (
+                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener" download={file.label}>
+                      {file.label}
+                    </Anchor>
+                  ))}
+                </Stack>
+              )}
+              {sheets.receiptPhotos.length === 0 && sheets.addedDocuments.length === 0 ? (
                 <Text size="sm" c="dimmed" fs="italic">
                   No receipt photos on this job yet.
                 </Text>
-              ) : (
+              ) : sheets.receiptPhotos.length === 0 ? null : (
                 <Stack gap="sm">
                   {sheets.receiptPhotos.map((photo) => (
                     <Box key={photo.key}>{photoCard(photo, 'Receipt')}</Box>
@@ -844,6 +881,18 @@ function JobEvidenceTabs({
           )}
         </Stack>
       </Modal>
+      {canAttach && operations && notify && run?.id && (
+        <StageAttachSheet
+          opened={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          surface="phone"
+          runId={String(run.id)}
+          pauseReason={String(run?.output?.pauseReason || '')}
+          api={operations}
+          notify={notify}
+          onSaved={() => void onRefresh()}
+        />
+      )}
     </Box>
   )
 }
@@ -1774,6 +1823,10 @@ export default function FinancePage() {
   const [listView, setListView] = useFinanceListView()
   /** Supplier bills from the payables ledger (money out), same list as the website. */
   const [apBills, setApBills] = useState<any[]>([])
+  const xeroLines = useXeroBooksLines(API_BASE_URL, getOrgToken() || getPreferredToken(), [
+    ...links.map((link) => (link as { obligationId?: string }).obligationId),
+    ...apBills.map((row) => row.obligation_id as string | undefined),
+  ])
   /** Purchase requests raised from jobs, listed under Requisitions like the website. */
   const [purchaseRequests, setPurchaseRequests] = useState<any[]>([])
   const [selectedRequisition, setSelectedRequisition] = useState<RequisitionDetail | null>(null)
@@ -4972,7 +5025,7 @@ export default function FinancePage() {
       ...paymentLinkRow(link, flowBadge.label, flowBadge.color, paymentExtra(link)),
       onClick: () => void openBillingLink(link.id),
       financeLine: link.obligationId
-        ? `${moneyInKindWord(link)} · Owed ${fmt(Number(link.balanceDue ?? link.amount ?? 0), link.currency)} · Received ${fmt(Number(link.settledAmount || 0), link.currency)}`
+        ? `${moneyInKindWord(link)} · Owed ${fmt(Number(link.balanceDue ?? link.amount ?? 0), link.currency)} · Received ${fmt(Number(link.settledAmount || 0), link.currency)}${xeroLines[link.obligationId] ? ` · ${xeroLines[link.obligationId]}` : ''}`
         : undefined,
     }
   })
@@ -5225,7 +5278,7 @@ export default function FinancePage() {
           row.currency || 'USD',
         ),
         financeLine: row.obligation_id
-          ? `Purchase · ${row.match_status === 'matched' ? 'Order, receipt and bill match' : row.match_status === 'disputed' ? 'Amounts do not match' : 'Direct supplier bill'} · Owed ${fmt(Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')} · Paid ${fmt(Number(row.obligation_original_amount || row.amount || 0) - Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')}`
+          ? `Purchase · ${row.match_status === 'matched' ? 'Order, receipt and bill match' : row.match_status === 'disputed' ? 'Amounts do not match' : 'Direct supplier bill'} · Owed ${fmt(Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')} · Paid ${fmt(Number(row.obligation_original_amount || row.amount || 0) - Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')}${xeroLines[row.obligation_id] ? ` · ${xeroLines[row.obligation_id]}` : ''}`
           : undefined,
         trailing:
           row.match_status === 'disputed' ? (
@@ -5389,6 +5442,12 @@ export default function FinancePage() {
                   : null,
                 area === 'operations' && hasCommerce
                   ? { label: 'Shop & services', icon: IconBuildingStore, href: '/shop' }
+                  : null,
+                ['owner', 'admin', 'finance_manager', 'accountant'].includes(orgRole)
+                  ? { label: 'Books and reports', icon: IconReportMoney, href: '/books' }
+                  : null,
+                ['owner', 'admin'].includes(orgRole)
+                  ? { label: 'Integrations', icon: IconPlugConnected, href: '/integrations' }
                   : null,
                 ['owner', 'admin'].includes(orgRole)
                   ? { label: 'Organisation records', icon: IconWallet, href: '/proofs' }
@@ -8743,6 +8802,13 @@ export default function FinancePage() {
                         assigneeName={genericAssignee ? undefined : assigneeLabel}
                         tab={fieldJobTab}
                         onTab={setFieldJobTab}
+                        canAttach={
+                          canAddFilesForOthers(myRole) &&
+                          !['CANCELLED', 'REVOKED'].includes(stage) &&
+                          String(run.status || '').toLowerCase() !== 'cancelled'
+                        }
+                        operations={phoneOperations}
+                        notify={phoneNotify}
                         onRefresh={async () => {
                           const fresh = await api.get(`/workflows/runs/${encodeURIComponent(run.id)}`)
                           setSelectedFieldRun(fresh.data)

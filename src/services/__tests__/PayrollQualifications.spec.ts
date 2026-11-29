@@ -24,7 +24,42 @@ describe('employee qualifications', () => {
     db.exec('ALTER TABLE employees ADD COLUMN branch TEXT; ALTER TABLE employees ADD COLUMN legacy_username TEXT')
     db.exec(migration('160_employee_qualifications.sql'))
     db.exec(migration('164_employee_intended_role.sql'))
+    db.exec(migration('168_employment_profile.sql'))
     restore = jest.spyOn(DatabaseManager, 'getDatabase').mockReturnValue(db)
+  })
+
+  it('keeps employment details across other saves and records each change', async () => {
+    const manager = await service.saveEmployee({ tenantId: 'org-sgk', firstName: 'Sam', lastName: 'Gold', baseSalary: 0 })
+    const saved = await service.saveEmployee({
+      tenantId: 'org-sgk',
+      firstName: 'Tariro',
+      lastName: 'Moyo',
+      baseSalary: 0,
+      jobTitle: 'Electrician',
+      employmentType: 'part_time',
+      startDate: '2026-04-06',
+      contractedHours: 22.5,
+      lineManagerId: manager.id,
+    })
+    const paid = await service.saveEmployee({ id: saved.id, tenantId: 'org-sgk', firstName: 'Tariro', lastName: 'Moyo', baseSalary: 2000 }, 'user-1')
+    expect(paid).toMatchObject({ jobTitle: 'Electrician', employmentType: 'part_time', contractedHours: 22.5, lineManagerId: manager.id })
+    await service.saveEmployee(
+      { id: saved.id, tenantId: 'org-sgk', firstName: 'Tariro', lastName: 'Moyo', baseSalary: 2000, jobTitle: 'Lead electrician', department: '' },
+      'user-1',
+    )
+    const history = service.employeeHistory('org-sgk', saved.id)
+    expect(history.map((h) => [h.field, h.oldValue, h.newValue])).toEqual(
+      expect.arrayContaining([
+        ['Salary', '0', '2000'],
+        ['Job title', 'Electrician', 'Lead electrician'],
+      ]),
+    )
+    await expect(
+      service.saveEmployee({ id: saved.id, tenantId: 'org-sgk', firstName: 'T', lastName: 'M', baseSalary: 0, lineManagerId: saved.id }),
+    ).rejects.toThrow(/own line manager/)
+    await expect(
+      service.saveEmployee({ tenantId: 'org-sgk', firstName: 'T', lastName: 'M', baseSalary: 0, employmentType: 'gig' as any }),
+    ).rejects.toThrow(/full time/)
   })
 
   afterEach(() => {

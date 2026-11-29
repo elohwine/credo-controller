@@ -6,6 +6,8 @@
  */
 import { z } from 'zod'
 
+import { LEAVE_TYPE_VALUES } from '../config/leave'
+
 // ============================================
 // Common Schemas
 // ============================================
@@ -181,7 +183,7 @@ export const PayrollRunSchema = z.object({
 
 export const LeaveRequestSchema = z.object({
   employeeId: UUIDSchema,
-  leaveType: z.enum(['annual', 'sick', 'maternity', 'paternity', 'unpaid', 'other']),
+  leaveType: z.enum(LEAVE_TYPE_VALUES),
   startDate: z.string(),
   endDate: z.string(),
   reason: z.string().max(500).optional(),

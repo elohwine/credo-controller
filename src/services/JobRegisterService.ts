@@ -18,8 +18,10 @@ import { fieldJobSourceLabel, isFieldJobSource, type FieldJobSource } from '../c
 import { pageLimit, pageOffset, pageRows, sortRows, type ListPage, type SortValue } from '../config/listPage'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { listContacts } from '../persistence/ContactRepository'
+import { csvCell } from '../utils/csv'
 
 import { operationsRegisterService } from './OperationsRegisterService'
+import { workEventService, type WorkFigures } from './WorkEventService'
 
 export type JobRegisterCategory = FieldJobCategory | 'not_booked'
 
@@ -112,6 +114,11 @@ export interface JobReport {
   /** Days from receiving a job to completing it, over completed jobs. */
   averageDaysToComplete?: number
   /**
+   * How long steps wait, which jobs have stopped moving, and bills that are not on a job.
+   * Missing on a database that has no event record yet. It does not need a connection.
+   */
+  process?: WorkFigures
+  /**
    * Jobs done on the first visit, out of every job that is done or had to be visited again
    * (`percent` is missing when there is nothing to count yet).
    */
@@ -183,13 +190,6 @@ function checkDate(value: string | undefined, field: string): string | undefined
   if (!text) return undefined
   if (!DATE.test(text)) throw new Error(`${field} must be a date (YYYY-MM-DD)`)
   return text
-}
-
-/** A cell a spreadsheet would run as a formula starts with a quote instead. */
-function csvCell(value: unknown): string {
-  let text = value === undefined || value === null ? '' : String(value)
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 function parseDetails(json: unknown): ImportedJobDetails | undefined {
@@ -546,8 +546,14 @@ export class JobRegisterService {
         ...(fixed + returnVisits ? { percent: Math.round((fixed / (fixed + returnVisits)) * 100) } : {}),
       },
       ...nowFigures(filtered ? this.rows(orgTenantId, { source: filter.source }) : rows),
+      ...processFigures(orgTenantId, filter),
     }
   }
+}
+
+function processFigures(orgTenantId: string, filter: { from?: string; to?: string }): { process: WorkFigures } | Record<string, never> {
+  const process = workEventService.figures(orgTenantId, filter)
+  return process ? { process } : {}
 }
 
 function isOpen(category: JobRegisterCategory): boolean {

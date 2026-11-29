@@ -1325,3 +1325,6 @@ export function describeAuditEvent(details?: ActivityDetails): AuditEventDescrip
 
   return {}
 }
+
+/** "In Xero as INV-0042 · Paid", or nothing when the record was not sent. Same words as the website. */
+export { xeroBooksLine } from '../../shared/connected/xeroBooksLine'

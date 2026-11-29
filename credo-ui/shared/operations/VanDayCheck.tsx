@@ -1,19 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Button, Group, NumberInput, Stack, Text, Textarea, TextInput } from '@mantine/core'
 
+import { readFileBase64 } from '../fileData'
+
 import type { OperationsApi } from './operationsApi'
 
-function readPhoto(file: File): Promise<{ filename: string; mediaType: string; contentBase64: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Could not read the photo'))
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '')
-      resolve({ filename: file.name, mediaType: file.type, contentBase64: dataUrl.split(',')[1] || '' })
-    }
-    reader.readAsDataURL(file)
-  })
-}
+const readPhoto = (file: File) => readFileBase64(file, 'the photo')
 
 /** The driver's check before the van goes out, and an accident report with photos. */
 export function VanDayCheck({

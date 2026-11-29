@@ -25,6 +25,8 @@ export interface DocumentBrand {
   pricesIncludeVat?: boolean
   bankDetails?: string
   mobileMoney?: string
+  /** Three-letter code the organisation keeps its books in, e.g. GBP. */
+  currency?: string
   quoteTerms?: string
   quoteValidityDays?: number
   invoiceTerms?: string

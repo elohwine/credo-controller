@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Box, Stack, Group, ThemeIcon, UnstyledButton, Button,
     useMantineColorScheme, useMantineTheme, Badge, Grid, Card,
@@ -9,8 +9,13 @@ import {
 } from '@tabler/icons-react';
 import { useRouter } from 'next/router';
 import { Text } from '@mantine/core';
-import { isEmployeeOrgRole, getActiveOrgId, getOrgRoleClaim, getUserRole } from '@/lib/auth';
+import { isEmployeeOrgRole, getActiveOrgId, getOrgRoleClaim, getUserRole, getPersonalWalletToken, getWalletToken } from '@/lib/auth';
+import { API_BASE_URL } from '@/lib/api';
+import { usePhoneOperations } from '@/lib/operations';
+import { operationsApi } from '../../../shared/operations/operationsApi';
+import { TimeClock } from '../../../shared/people/TimePanels';
 import QRCode from 'react-qr-code';
+import { StepHelp } from '@/components/help/StepHelp';
 import RequestSheet from '@/components/shared/RequestSheet';
 import { roleLabel } from '../../../shared/orgPeople';
 
@@ -25,6 +30,8 @@ interface ActionCenterProps {
     userName?: string | null;
     userAccountId?: string | null;      // Internal account / tenant ID for QR
     expiringCount?: number;
+    /** Shown straight under Scan QR code / Make a request (the saved cards on the personal home). */
+    belowActions?: React.ReactNode;
 }
 
 /* ─── Zone 1 helpers ──────────────────────────────────────────────── */
@@ -350,12 +357,18 @@ export default function ActionCenter({
     userName,
     userAccountId,
     expiringCount = 0,
+    belowActions,
 }: ActionCenterProps) {
     const theme = useMantineTheme();
     const { colorScheme } = useMantineColorScheme();
     const isDark = colorScheme === 'dark';
     const router = useRouter();
     const [requestOpened, setRequestOpened] = useState(false);
+    const { notify } = usePhoneOperations();
+    // Work time belongs to the person, so it uses their own account in either mode.
+    const [personalToken, setPersonalToken] = useState<string | null>(null);
+    useEffect(() => setPersonalToken(getPersonalWalletToken() || getWalletToken()), []);
+    const personalApi = useMemo(() => (personalToken ? operationsApi(API_BASE_URL, personalToken) : null), [personalToken]);
 
     const isOrg = contextMode === 'org';
     const isEmployee = isOrg && isEmployeeOrgRole();
@@ -393,24 +406,40 @@ export default function ActionCenter({
                     />
                 )}
 
-                <Group grow>
-                    <Button leftSection={<IconScan size={20} />} onClick={() => router.push('/scan')}>
-                        Scan QR code
-                    </Button>
-                    <Button variant="light" onClick={() => setRequestOpened(true)}>
-                        Make a request
-                    </Button>
+                <Group align="center" wrap="nowrap" gap="xs">
+                    <Group grow wrap="nowrap" style={{ flex: 1 }}>
+                        <Button leftSection={<IconScan size={20} />} onClick={() => router.push('/scan')}>
+                            Scan QR code
+                        </Button>
+                        <Button variant="light" onClick={() => setRequestOpened(true)}>
+                            Make a request
+                        </Button>
+                    </Group>
+                    <StepHelp
+                        title="Scan and requests"
+                        points={isOrg
+                            ? [
+                                'Scan checks a record someone shows you.',
+                                'Make a request starts a job, a purchase or a bill for this organisation.',
+                            ]
+                            : [
+                                'Scan checks a record someone shows you.',
+                                'Make a request asks your organisation for time off or an expense, or asks a business you deal with for a quote, a bill or a service.',
+                            ]}
+                    />
                 </Group>
-                <Text size="xs" c="dimmed">
-                    {isOrg
-                        ? 'Scan checks a record someone shows you. Make a request starts a job, a purchase or a bill for this organisation.'
-                        : 'Scan checks a record someone shows you. Make a request asks your organisation for time off or an expense, or asks a business you deal with for a quote, a bill or a service.'}
-                </Text>
+                {belowActions}
+                <TimeClock api={personalApi} surface="phone" notify={notify} />
                 {/* The org home's "Requests and documents" card already links to requests. */}
                 {!isOrg && (
-                    <Button variant="subtle" justify="flex-start" onClick={() => router.push('/my-requests')}>
-                        My requests
-                    </Button>
+                    <Group gap="xs">
+                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-requests')}>
+                            My requests
+                        </Button>
+                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-documents')}>
+                            My documents
+                        </Button>
+                    </Group>
                 )}
                 {/* Records issued to the organisation and kept in its name; the org tabs have no Records slot. */}
                 {isOrg && ['owner', 'admin'].includes(getOrgRoleClaim() || '') && (

@@ -56,6 +56,10 @@ export interface ImportedJobDetails {
   /** Other workers on the job in the old system. */
   helpers?: string
   checks?: Array<{ name: string; result: string }>
+  /** Invoices for this job brought in from the old accounts package: "INV-0042 · £1,200.00 · paid". */
+  accountsInvoices?: string
+  /** Supplier bills for this job brought in from the old accounts package. */
+  accountsBills?: string
 }
 
 export const IMPORTED_JOB_DETAIL_LABELS: Array<[keyof Omit<ImportedJobDetails, 'checks'>, string]> = [
@@ -80,6 +84,8 @@ export const IMPORTED_JOB_DETAIL_LABELS: Array<[keyof Omit<ImportedJobDetails, '
   ['vehicle', 'Van'],
   ['helpers', 'Also on the job'],
   ['flags', 'Flags'],
+  ['accountsInvoices', 'Invoices from Xero'],
+  ['accountsBills', 'Supplier bills from Xero'],
 ]
 
 export interface FieldImportKindInfo {

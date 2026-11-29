@@ -59,9 +59,13 @@ function field(text: string, ...labels: string[]): string | undefined {
   return undefined
 }
 
+/**
+ * A store, PO or job number. It must contain a digit: "Job: Replace door closer" names the work, not a
+ * number, and must not become job "REPLACE".
+ */
 function token(value: string | undefined): string | undefined {
   const match = value ? /^[#:\s]*([A-Z0-9][A-Z0-9\-\/]{1,39})/i.exec(value) : null
-  return match ? match[1].toUpperCase() : undefined
+  return match && /\d/.test(match[1]) ? match[1].toUpperCase() : undefined
 }
 
 function isoDate(value: string | undefined): string | undefined {

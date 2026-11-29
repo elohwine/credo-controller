@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react'
+import { Button, FileButton, Group, Select, Stack, Switch, Text, Textarea } from '@mantine/core'
+
+import {
+  STAGE_ATTACHMENT_ACCEPT,
+  STAGE_ATTACHMENT_MAX_BYTES,
+  STAGE_ATTACHMENT_MAX_FILES,
+  STAGE_FILE_STEPS,
+  waitingEvidenceStage,
+  type StageAttachmentFile,
+} from '../../../src/config/stageAttachment'
+import { BooksSheet } from '../books/BooksSheet'
+import type { OperationsApi } from './operationsApi'
+
+/**
+ * An owner, admin or supervisor adds a photo, a purchase order or a receipt to one step,
+ * for someone who could not. Same sheet on the website and the phone. The files show on
+ * that step of the timeline, with the photos and receipts.
+ */
+export function StageAttachSheet({
+  opened,
+  onClose,
+  surface,
+  runId,
+  pauseReason,
+  api,
+  notify,
+  onSaved,
+}: {
+  opened: boolean
+  onClose: () => void
+  surface: 'portal' | 'phone'
+  runId: string
+  pauseReason?: string
+  api: OperationsApi
+  notify: (message: string, tone: 'success' | 'error' | 'info') => void
+  onSaved: () => void
+}) {
+  const phone = surface === 'phone'
+  const waiting = waitingEvidenceStage(pauseReason)
+  const [stage, setStage] = useState(waiting || 'RECEIPTS')
+  const [notes, setNotes] = useState('')
+  const [finishStep, setFinishStep] = useState(false)
+  const [files, setFiles] = useState<File[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!opened) return
+    setStage(waiting || 'RECEIPTS')
+    setNotes('')
+    setFinishStep(Boolean(waiting))
+    setFiles([])
+    setError(null)
+  }, [opened, waiting])
+
+  const canFinish = Boolean(waiting) && stage === waiting
+
+  const readFiles = async (chosen: File[]): Promise<StageAttachmentFile[]> => {
+    const out: StageAttachmentFile[] = []
+    for (const file of chosen.slice(0, STAGE_ATTACHMENT_MAX_FILES)) {
+      if (file.size > STAGE_ATTACHMENT_MAX_BYTES) {
+        throw new Error('Each file must be 8 MB or smaller')
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('A file could not be read. Choose it again.'))
+        reader.readAsDataURL(file)
+      })
+      out.push({ dataUrl, fileName: file.name })
+    }
+    return out
+  }
+
+  const save = async () => {
+    if (files.length === 0) {
+      setError('Choose at least one photo or file')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await api.attachToStage(runId, {
+        stage,
+        files: await readFiles(files),
+        notes: notes.trim() || undefined,
+        finishStep: canFinish && finishStep,
+      })
+      if (result.added === 0) notify('Those files are already on this step.', 'info')
+      else if (result.stepError) notify(result.stepError, 'info')
+      else if (result.finished) notify('Added, and this step is finished.', 'success')
+      else notify('Added to this step.', 'success')
+      onSaved()
+      onClose()
+    } catch (err: any) {
+      setError(err?.message || 'The files could not be added. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <BooksSheet opened={opened} onClose={onClose} title="Add a photo or file" surface={surface}>
+      <Stack gap="sm" p="md">
+        <Text size="sm" c="dimmed">
+          For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.
+        </Text>
+        <Select
+          label="Step"
+          data={STAGE_FILE_STEPS}
+          value={stage}
+          onChange={(value) => setStage(value || 'RECEIPTS')}
+          allowDeselect={false}
+          size={phone ? 'md' : 'sm'}
+        />
+        <FileButton onChange={setFiles} accept={STAGE_ATTACHMENT_ACCEPT} multiple>
+          {(props) => (
+            <Button {...props} variant="light" radius="xl" mih={phone ? 48 : undefined}>
+              {files.length === 0 ? 'Choose photos or files' : `${files.length} chosen`}
+            </Button>
+          )}
+        </FileButton>
+        {files.length > 0 && (
+          <Text size="sm">{files.map((file) => file.name).join(', ')}</Text>
+        )}
+        <Textarea
+          label="Notes"
+          placeholder="Why these were added"
+          value={notes}
+          onChange={(event) => setNotes(event.currentTarget.value)}
+          maxLength={500}
+          autosize
+          minRows={2}
+        />
+        {canFinish && (
+          <Switch
+            label="Finish the step the job is waiting at"
+            description="A photo finishes that step, the same way the worker's phone would."
+            checked={finishStep}
+            onChange={(event) => setFinishStep(event.currentTarget.checked)}
+            size={phone ? 'md' : 'sm'}
+          />
+        )}
+        {error && (
+          <Text size="sm" c="red">
+            {error}
+          </Text>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" radius="xl" mih={phone ? 48 : undefined} onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button radius="xl" mih={phone ? 48 : undefined} loading={busy} onClick={() => void save()}>
+            Add to this step
+          </Button>
+        </Group>
+      </Stack>
+    </BooksSheet>
+  )
+}

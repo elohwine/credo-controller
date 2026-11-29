@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 
+import { EDITION_DEFAULT_CURRENCY } from '../config/productEdition'
 import { StatusException } from '../errors'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 
@@ -26,6 +27,8 @@ export interface OrgBrandProfile {
   pricesIncludeVat?: boolean
   bankDetails?: string
   mobileMoney?: string
+  /** ISO 4217 code the organisation keeps its books in. Unset means the edition default. */
+  currency?: string
   quoteTerms?: string
   quoteValidityDays?: number
   invoiceTerms?: string
@@ -196,6 +199,8 @@ export function sanitizeBrandInput(input: OrgBrandInput | Record<string, unknown
   if (vatRate !== undefined) out.vatRate = vatRate
   const included = cleanFlag(source.pricesIncludeVat)
   if (included !== undefined) out.pricesIncludeVat = included
+  const currency = typeof source.currency === 'string' ? source.currency.trim().toUpperCase() : ''
+  if (/^[A-Z]{3}$/.test(currency)) out.currency = currency
   if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) delete out.email
   return out
 }
@@ -298,6 +303,16 @@ class OrgBrandService {
 
   current(orgTenantId: string): OrgBrandView {
     return this.toView(orgTenantId, this.latestRow(orgTenantId))
+  }
+
+  /** The currency the organisation keeps its books in. */
+  currency(orgTenantId?: string | null): string {
+    if (!orgTenantId) return EDITION_DEFAULT_CURRENCY
+    try {
+      return this.current(orgTenantId).currency || EDITION_DEFAULT_CURRENCY
+    } catch {
+      return EDITION_DEFAULT_CURRENCY
+    }
   }
 
   /**

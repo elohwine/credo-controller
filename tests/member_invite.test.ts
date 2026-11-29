@@ -8,6 +8,7 @@ import { Agent } from '@credo-ts/core'
 import { createHash } from 'crypto'
 import { container } from 'tsyringe'
 
+import { EDITION_STAFF_CARD_SIGNS_IN, setEditionStaffCardSignsIn } from '../src/config/productEdition'
 import { getContactById, upsertContact } from '../src/persistence/ContactRepository'
 import { DatabaseManager } from '../src/persistence/DatabaseManager'
 import { memberInviteLink, memberInviteService } from '../src/services/MemberInviteService'
@@ -87,7 +88,38 @@ describe('member invite links', () => {
     await expect(auth.loginWithPin({ phone: '0771234567', pin: '1234' })).rejects.toBeInstanceOf(InviteRequiredError)
   })
 
+  test('on the multi-organisation edition, joining sends an identity card when they have none, even under the same name', async () => {
+    setEditionStaffCardSignsIn(false)
+    try {
+      const { userId, inviteId } = invitedPerson('Rudo Moyo')
+      const code = memberInviteService.issueCode(inviteId)!
+      const auth = new SSIAuthService({} as any)
+      jest.spyOn(auth, 'reissuePlatformIdentityOffer').mockResolvedValue(undefined)
+      DatabaseManager.getDatabase().prepare('UPDATE ssi_users SET phone_hash = NULL WHERE id != ?').run(userId)
+      await auth.acceptInvite({ code, name: 'Rudo Moyo', phone: PHONE, pin: '2468' })
+      expect(auth.reissuePlatformIdentityOffer).toHaveBeenCalledWith(`wallet-${userId}`, 'Rudo Moyo', PHONE)
+    } finally {
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
+  test('where the staff card signs people in, joining sends no identity card', async () => {
+    setEditionStaffCardSignsIn(true)
+    try {
+      const { userId, inviteId } = invitedPerson('Rudo')
+      const code = memberInviteService.issueCode(inviteId)!
+      const auth = new SSIAuthService({} as any)
+      jest.spyOn(auth, 'reissuePlatformIdentityOffer').mockResolvedValue(undefined)
+      DatabaseManager.getDatabase().prepare('UPDATE ssi_users SET phone_hash = NULL WHERE id != ?').run(userId)
+      await auth.acceptInvite({ code, name: 'Rudo Moyo', phone: PHONE, pin: '2468' })
+      expect(auth.reissuePlatformIdentityOffer).not.toHaveBeenCalled()
+    } finally {
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
   test('the person confirms their name and chooses their PIN through the link', async () => {
+    setEditionStaffCardSignsIn(false)
     const { org, userId, inviteId } = invitedPerson('Rudo')
     const code = memberInviteService.issueCode(inviteId)!
     const auth = new SSIAuthService({} as any)
@@ -114,6 +146,7 @@ describe('member invite links', () => {
     await expect(auth.acceptInvite({ code, name: 'Rudo Moyo', phone: PHONE, pin: '1111' })).rejects.toThrow('expired')
     await expect(auth.loginWithPin({ phone: PHONE, pin: '2468' })).resolves.toHaveProperty('token')
     await expect(auth.loginWithPin({ phone: PHONE, pin: '1111' })).rejects.toThrow('Invalid credentials')
+    setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
   })
 
   test('a person who asks for WhatsApp alerts on joining gets every alert from that org', async () => {

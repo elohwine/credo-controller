@@ -40,6 +40,14 @@ export const MEMBER_REQUEST_FLOWS: readonly RequestFlowDefinition[] = [
     templateId: 'tpl-request-leave',
     label: 'Leave',
   },
+  // Sent from the clock-in card, not the request menu: a week of clocked hours for approval.
+  {
+    requestType: 'hr.timesheet',
+    audience: 'members',
+    module: 'people_payroll',
+    templateId: 'tpl-request-timesheet',
+    label: 'Timesheet',
+  },
   {
     requestType: 'finance.expense_claim',
     audience: 'members',

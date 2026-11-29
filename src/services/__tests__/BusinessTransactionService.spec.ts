@@ -250,6 +250,7 @@ describe('BusinessTransactionService', () => {
       sourceId: 'TERM-OVER',
       description: 'One payment',
       amount: 100,
+      currency: 'USD',
     })
     service.allocateSettlement({
       obligationId,

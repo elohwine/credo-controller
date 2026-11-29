@@ -10,11 +10,30 @@ import { randomUUID } from 'crypto'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { rootLogger } from '../utils/pinoLogger'
 
+import { businessTransactionService } from './BusinessTransactionService'
 import { credentialIssuanceService } from './CredentialIssuanceService'
+import { orgBrandService } from './OrgBrandService'
 import { normalizeContactPhone } from './ssi/contactHash'
 import { NSSACalculator, PAYECalculator } from './payroll/plugins/StatutoryPlugins'
 
 const logger = rootLogger.child({ module: 'PayrollService' })
+
+/** The organisation's name for its payslips. */
+function employerName(orgTenantId: string): string {
+  const db = DatabaseManager.getDatabase()
+  for (const sql of [
+    'SELECT name FROM organizations WHERE tenant_id = ? LIMIT 1',
+    'SELECT label AS name FROM tenants WHERE id = ? LIMIT 1',
+  ]) {
+    try {
+      const name = String((db.prepare(sql).get(orgTenantId) as { name?: string } | undefined)?.name || '').trim()
+      if (name) return name
+    } catch {
+      // Older databases may not have this table.
+    }
+  }
+  return ''
+}
 
 /** "SGK Construction" gives SGK, "Acme Facilities Ltd" gives AF. */
 function staffNumberPrefix(orgTenantId: string): string {
@@ -111,6 +130,14 @@ function employeeFromRow(row: any): Employee {
     branch: row.branch || undefined,
     legacyUsername: row.legacy_username || undefined,
     intendedRole: row.intended_role || undefined,
+    startDate: row.start_date || undefined,
+    jobTitle: row.job_title || undefined,
+    department: row.department || undefined,
+    employmentType: row.employment_type || undefined,
+    lineManagerId: row.line_manager_id || undefined,
+    emergencyContactName: row.emergency_contact_name || undefined,
+    emergencyContactPhone: row.emergency_contact_phone || undefined,
+    contractedHours: row.contracted_hours ?? undefined,
     status: row.status,
     createdAt: row.created_at,
   }
@@ -145,9 +172,45 @@ export interface Employee {
   legacyUsername?: string
   /** The app role they start on when invited, e.g. manager for office users. */
   intendedRole?: string
+  /** YYYY-MM-DD */
+  startDate?: string
+  jobTitle?: string
+  department?: string
+  employmentType?: EmploymentType
+  /** Another employee's id. */
+  lineManagerId?: string
+  emergencyContactName?: string
+  emergencyContactPhone?: string
+  /** Hours a week in the contract; holiday is pro-rated from it. */
+  contractedHours?: number
   status: 'active' | 'terminated' | 'on_leave'
   createdAt: string
 }
+
+export type EmploymentType = 'full_time' | 'part_time' | 'zero_hours' | 'fixed_term' | 'contractor'
+export const EMPLOYMENT_TYPES: EmploymentType[] = ['full_time', 'part_time', 'zero_hours', 'fixed_term', 'contractor']
+
+export interface EmployeeHistoryEntry {
+  field: string
+  oldValue?: string
+  newValue?: string
+  changedBy?: string
+  changedAt: string
+}
+
+/** Fields whose every change is kept, with who changed them. */
+const HISTORY_FIELDS: Array<[column: string, label: string]> = [
+  ['job_title', 'Job title'],
+  ['department', 'Department'],
+  ['employment_type', 'Employment type'],
+  ['start_date', 'Start date'],
+  ['line_manager_id', 'Line manager'],
+  ['contracted_hours', 'Contracted hours'],
+  ['base_salary', 'Salary'],
+  ['status', 'Status'],
+  ['emergency_contact_name', 'Emergency contact'],
+  ['emergency_contact_phone', 'Emergency contact phone'],
+]
 
 export interface PayrollRun {
   id: string
@@ -203,25 +266,15 @@ export class PayrollService {
    */
   async saveEmployee(
     employee: Partial<Employee> & { firstName: string; lastName: string; baseSalary: number },
+    changedBy?: string,
   ): Promise<Employee> {
     const db = DatabaseManager.getDatabase()
     const id = employee.id || `EMP-${randomUUID()}`
     const now = new Date().toISOString()
     const tenantId = employee.tenantId || 'default'
     // Editing a record keeps the date it was first added.
-    const existing = db
-      .prepare(
-        'SELECT created_at, qualifications_json, branch, legacy_username, intended_role, staff_number FROM employees WHERE id = ? AND tenant_id = ?',
-      )
-      .get(id, tenantId) as
-      | {
-          created_at?: string
-          staff_number?: string | null
-          qualifications_json?: string
-          branch?: string | null
-          legacy_username?: string | null
-          intended_role?: string | null
-        }
+    const existing = db.prepare('SELECT * FROM employees WHERE id = ? AND tenant_id = ?').get(id, tenantId) as
+      | Record<string, any>
       | undefined
     if (employee.id && !existing) {
       const other = db.prepare('SELECT tenant_id FROM employees WHERE id = ?').get(id) as
@@ -271,6 +324,7 @@ export class PayrollService {
       }
     })()
     const qualifications = this.normalizeQualifications(employee.qualifications ?? previousQualifications)
+    const profile = this.normalizeProfile(tenantId, id, employee, existing)
 
     const record = {
       id,
@@ -281,7 +335,7 @@ export class PayrollService {
       email: employee.email || null,
       phone: employee.phone || null,
       base_salary: employee.baseSalary,
-      currency: employee.currency || 'USD',
+      currency: employee.currency || orgBrandService.currency(tenantId),
       nssa_number: employee.nssaNumber || null,
       tin: employee.tin || null,
       staff_number: staffNumber,
@@ -292,22 +346,108 @@ export class PayrollService {
       branch: (employee.branch ?? existing?.branch) || null,
       legacy_username: (employee.legacyUsername ?? existing?.legacy_username) || null,
       intended_role: (employee.intendedRole ?? existing?.intended_role) || null,
+      ...profile,
       status: employee.status || 'active',
       created_at: existing?.created_at || now,
       updated_at: now,
     }
 
-    db.prepare(
-      `
+    db.transaction(() => {
+      db.prepare(
+        `
             INSERT OR REPLACE INTO employees 
-            (id, tenant_id, did, first_name, last_name, email, phone, base_salary, currency, nssa_number, tin, staff_number, skills_json, qualifications_json, user_id, branch, legacy_username, intended_role, status, created_at, updated_at)
-            VALUES (@id, @tenant_id, @did, @first_name, @last_name, @email, @phone, @base_salary, @currency, @nssa_number, @tin, @staff_number, @skills_json, @qualifications_json, @user_id, @branch, @legacy_username, @intended_role, @status, @created_at, @updated_at)
+            (id, tenant_id, did, first_name, last_name, email, phone, base_salary, currency, nssa_number, tin, staff_number, skills_json, qualifications_json, user_id, branch, legacy_username, intended_role,
+             start_date, job_title, department, employment_type, line_manager_id, emergency_contact_name, emergency_contact_phone, contracted_hours, status, created_at, updated_at)
+            VALUES (@id, @tenant_id, @did, @first_name, @last_name, @email, @phone, @base_salary, @currency, @nssa_number, @tin, @staff_number, @skills_json, @qualifications_json, @user_id, @branch, @legacy_username, @intended_role,
+             @start_date, @job_title, @department, @employment_type, @line_manager_id, @emergency_contact_name, @emergency_contact_phone, @contracted_hours, @status, @created_at, @updated_at)
         `,
-    ).run(record)
+      ).run(record)
+      if (existing) {
+        const insert = db.prepare(
+          `INSERT INTO employee_history (id, tenant_id, employee_id, field, old_value, new_value, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const [column, label] of HISTORY_FIELDS) {
+          const before = existing[column] ?? null
+          const after = (record as Record<string, unknown>)[column] ?? null
+          if (String(before ?? '') !== String(after ?? '')) {
+            insert.run(randomUUID(), tenantId, id, label, before === null ? null : String(before), after === null ? null : String(after), changedBy || null, now)
+          }
+        }
+      }
+    })()
 
     const saved = await this.getEmployee(id)
     if (!saved) throw new Error('Failed to save employee')
     return saved
+  }
+
+  /** Employment details: a field left out keeps what is saved, an empty one clears it. */
+  private normalizeProfile(tenantId: string, id: string, input: Partial<Employee>, existing?: Record<string, any>) {
+    const pick = (value: unknown, column: string, max = 100): string | null => {
+      if (value === undefined) return existing?.[column] ?? null
+      const text = String(value ?? '').trim().slice(0, max)
+      return text || null
+    }
+    const startDate = pick(input.startDate, 'start_date', 10)
+    if (startDate && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || Number.isNaN(new Date(`${startDate}T00:00:00Z`).getTime()))) {
+      throw new Error('The start date must be a valid YYYY-MM-DD date')
+    }
+    const employmentType = pick(input.employmentType, 'employment_type', 20)
+    if (employmentType && !EMPLOYMENT_TYPES.includes(employmentType as EmploymentType)) {
+      throw new Error('Choose full time, part time, zero hours, fixed term or contractor')
+    }
+    const lineManagerId = pick(input.lineManagerId, 'line_manager_id', 80)
+    if (lineManagerId) {
+      if (lineManagerId === id) throw new Error('Someone cannot be their own line manager')
+      const manager = DatabaseManager.getDatabase()
+        .prepare('SELECT id FROM employees WHERE id = ? AND tenant_id = ?')
+        .get(lineManagerId, tenantId)
+      if (!manager) throw new Error('Choose a line manager from this organisation')
+    }
+    let contractedHours: number | null = existing?.contracted_hours ?? null
+    if (input.contractedHours !== undefined) {
+      const raw = input.contractedHours as unknown
+      contractedHours = raw === null || raw === '' ? null : Number(raw)
+      if (contractedHours !== null && (!Number.isFinite(contractedHours) || contractedHours < 0 || contractedHours > 80)) {
+        throw new Error('Contracted hours must be between 0 and 80 a week')
+      }
+    }
+    return {
+      start_date: startDate,
+      job_title: pick(input.jobTitle, 'job_title'),
+      department: pick(input.department, 'department'),
+      employment_type: employmentType,
+      line_manager_id: lineManagerId,
+      emergency_contact_name: pick(input.emergencyContactName, 'emergency_contact_name'),
+      emergency_contact_phone: pick(input.emergencyContactPhone, 'emergency_contact_phone', 40),
+      contracted_hours: contractedHours,
+    }
+  }
+
+  /** Every change to someone's employment details, newest first. */
+  employeeHistory(tenantId: string, employeeId: string): EmployeeHistoryEntry[] {
+    const db = DatabaseManager.getDatabase()
+    const names = new Map(
+      (db.prepare('SELECT id, first_name, last_name FROM employees WHERE tenant_id = ?').all(tenantId) as Array<Record<string, string>>).map(
+        (row) => [row.id, `${row.first_name} ${row.last_name}`.trim()],
+      ),
+    )
+    const rows = db
+      .prepare(
+        `SELECT h.*, TRIM(e.first_name || ' ' || e.last_name) AS changed_by_name FROM employee_history h
+         LEFT JOIN employees e ON e.tenant_id = h.tenant_id AND e.user_id = h.changed_by
+         WHERE h.tenant_id = ? AND h.employee_id = ? ORDER BY h.changed_at DESC LIMIT 200`,
+      )
+      .all(tenantId, employeeId) as Array<Record<string, any>>
+    const show = (field: string, value: unknown) =>
+      value === null || value === undefined ? undefined : field === 'Line manager' ? names.get(String(value)) || 'Someone who has left' : String(value)
+    return rows.map((row) => ({
+      field: row.field,
+      oldValue: show(row.field, row.old_value),
+      newValue: show(row.field, row.new_value),
+      changedBy: row.changed_by_name || undefined,
+      changedAt: row.changed_at,
+    }))
   }
 
   private normalizeQualifications(input: unknown): EmployeeQualification[] {
@@ -403,13 +543,14 @@ export class PayrollService {
         const [first, ...rest] = name.split(' ')
         db.prepare(
           `INSERT INTO employees (id, tenant_id, first_name, last_name, phone, base_salary, currency, status, user_id, staff_number)
-           VALUES (?, ?, ?, ?, ?, 0, 'USD', 'active', ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, 0, ?, 'active', ?, ?)`,
         ).run(
           `EMP-${randomUUID()}`,
           tenantId,
           first || 'Team member',
           rest.join(' '),
           member.phone || null,
+          orgBrandService.currency(tenantId),
           member.userId,
           nextStaffNumber(tenantId),
         )
@@ -537,6 +678,7 @@ export class PayrollService {
     if (!runRow) throw new Error('Run not found')
 
     const tenantId = runRow.tenant_id || 'default'
+    const employer = employerName(tenantId)
     const slips = db
       .prepare(
         `
@@ -573,7 +715,7 @@ export class PayrollService {
           netAmount: slip.net_amount,
           currency: slip.currency,
           deductions: deductions,
-          employer: 'Credentis Demo Employer',
+          employer,
         }
 
         // Issue Credential Offer
@@ -613,7 +755,7 @@ export class PayrollService {
         totalAidsLevy,
         employeeCount: slips.length,
         currency: slips[0]?.currency || 'USD',
-        employer: 'Credentis Demo Employer',
+        employer,
         processedAt: new Date().toISOString(),
         payslipVcIds: issuedVcIds,
       }
@@ -639,8 +781,46 @@ export class PayrollService {
       logger.error({ runId, error: err }, 'Failed to issue PayrollRunVC')
       db.prepare('UPDATE payroll_runs SET status = ? WHERE id = ?').run('completed', runId)
     }
+    this.recordWagesOwed(runId)
 
     return { issuedCount, runVcId }
+  }
+
+  /**
+   * Issued payslips mean the organisation owes its staff their net pay (and HMRC the deductions).
+   * Recorded once per run; paying the run settles it (`PayoutService`).
+   */
+  recordWagesOwed(runId: string): string | undefined {
+    const db = DatabaseManager.getDatabase()
+    const run = db.prepare('SELECT * FROM payroll_runs WHERE id = ?').get(runId) as any
+    if (!run || !(Number(run.total_net) > 0)) return undefined
+    try {
+      const currency =
+        (db.prepare('SELECT currency FROM payslips WHERE run_id = ? LIMIT 1').get(runId) as { currency?: string } | undefined)
+          ?.currency || undefined
+      const transactionId = businessTransactionService.ensureTransaction({
+        tenantId: run.tenant_id,
+        transactionType: 'payroll',
+        sourceType: 'payroll_run',
+        sourceId: runId,
+        title: `Payroll ${run.period}`,
+        reference: run.period,
+      })
+      return businessTransactionService.ensureObligation({
+        transactionId,
+        tenantId: run.tenant_id,
+        direction: 'payable',
+        sourceType: 'payroll_run',
+        sourceId: runId,
+        description: `Wages for ${run.period}`,
+        amount: Number(run.total_net),
+        currency,
+        metadata: { gross: Number(run.total_gross), period: run.period },
+      })
+    } catch (error: any) {
+      logger.warn({ runId, error: error?.message }, 'Wages owed not recorded')
+      return undefined
+    }
   }
 
   /**

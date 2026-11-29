@@ -7,7 +7,7 @@ import { IconCalendar, IconChevronRight, IconPlus, IconReceipt } from '@tabler/i
 import Layout from '@/components/Layout'
 import RequestSheet from '@/components/requests/RequestSheet'
 import { StepHelp } from '@/components/help/StepHelp'
-import { requestKindLine, requestStatusWords, type RequestContext } from '@/lib/requestCatalog'
+import { requestKindLine, requestRowTitle, requestStatusWords, type RequestContext } from '@/lib/requestCatalog'
 import { EnvContext } from '@/pages/_app'
 import { PRODUCT_NAME } from '../../../../src/config/productEdition'
 import { getOrgScopedToken, getPersonalToken, readActiveOrganization } from '@/utils/organizationContext'
@@ -135,7 +135,7 @@ const HrOperations = () => {
                 <Card key={row.id} withBorder padding="sm" component={Link} href={`/requests?request=${encodeURIComponent(row.id)}`}>
                   <Group justify="space-between" wrap="nowrap">
                     <Stack gap={2} style={{ minWidth: 0 }}>
-                      <Text fw={600} truncate>{row.title || words.tab}</Text>
+                      <Text fw={600} truncate>{requestRowTitle(kind, row.title || words.tab, contextOf(row))}</Text>
                       <Text size="sm" c="dimmed" truncate>
                         {[line, money, row.created_at ? new Date(row.created_at).toLocaleDateString() : ''].filter(Boolean).join(' · ')}
                       </Text>

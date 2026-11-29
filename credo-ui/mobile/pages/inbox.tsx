@@ -1689,6 +1689,26 @@ export default function InboxPage() {
       }
 
       const mapOffer = (o: any): InboxItemData => {
+        if (o.sourceType === 'staff_document') {
+          const claim = o.claims || {};
+          return {
+            id: o.id ?? o.offerId,
+            title: o.title || 'A document to sign',
+            description: o.body || 'Read it, then sign to say you have.',
+            module: 'documents',
+            flowType: 'REQUEST' as const,
+            status: 'pending' as const,
+            priority: 'medium' as const,
+            createdAt: o.createdAt ?? new Date().toISOString(),
+            actionLabel: 'Read and sign',
+            sourceType: 'staff_document',
+            offerUri: o.offerUri || undefined,
+            ownerOrgTenantId: claim.targetOrgTenantId || claim.orgTenantId || undefined,
+            ownerDisplayName: claim.orgName || o.issuerName || undefined,
+            authContext: 'personal',
+            authToken: o._token || holderToken,
+          };
+        }
         if (o.sourceType === 'requisition_stage_action' || String(o.credentialType || '').toLowerCase() === 'requisitionstageaction') {
           const claim = o.claims || {};
           const stageAction = String(claim.stageAction || '').toLowerCase();
@@ -2741,6 +2761,12 @@ export default function InboxPage() {
 
   const openInboxItem = useCallback((item: InboxItemData) => {
     if (item.isRead !== true) setReadState(item, true);
+    // A document to sign opens on My documents, where it is read and signed.
+    if (item.sourceType === 'staff_document' && item.status === 'pending') {
+      const documentId = decodeURIComponent(String(item.offerUri || '').replace(/^staff-document:\/\//, ''));
+      void router.push(`/my-documents${documentId ? `?doc=${encodeURIComponent(documentId)}` : ''}`);
+      return;
+    }
     // A job update needs nothing more: reading it files it under Done, on every device.
     if (item.sourceType === 'workflow_update' && item.status === 'pending') {
       const seen = { ...item, status: 'completed' as const, finished: true, isRead: true };
@@ -2753,7 +2779,7 @@ export default function InboxPage() {
       return;
     }
     setSelectedItem({ ...item, isRead: true });
-  }, [setReadState]);
+  }, [setReadState, router]);
 
   const setArchivedState = useCallback((item: InboxItemData, archived: boolean) => {
     const key = getInboxItemKey(item);

@@ -376,10 +376,21 @@ export class JobIntakeRepository {
       throw new Error('Attachment filename must be between 1 and 255 characters')
     }
     if (!ALLOWED_MEDIA_TYPES.has(attachment.mediaType)) throw new Error('Attachment file type is not supported')
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(attachment.contentBase64)) {
-      throw new Error('Attachment data is not valid base64')
+    // A regex over a whole file overflows the stack on a large attachment. Check the alphabet in a loop.
+    const compact = attachment.contentBase64.replace(/\s+/g, '')
+    if (!compact || compact.length % 4 !== 0) throw new Error('Attachment data is not valid base64')
+    for (let i = 0; i < compact.length; i += 1) {
+      const code = compact.charCodeAt(i)
+      const alphabet =
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        (code >= 48 && code <= 57) ||
+        code === 43 ||
+        code === 47
+      const padding = code === 61 && i >= compact.length - 2
+      if (!alphabet && !padding) throw new Error('Attachment data is not valid base64')
     }
-    const bytes = Buffer.from(attachment.contentBase64, 'base64')
+    const bytes = Buffer.from(compact, 'base64')
     if (!bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) {
       throw new Error('Each attachment must be smaller than 5 MB')
     }

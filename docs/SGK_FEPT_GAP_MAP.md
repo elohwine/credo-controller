@@ -113,8 +113,9 @@ request/workflow model instead of a dedicated SGK job-card app:
   including operational proof, customer billing, payout, and reconciliation status.
 - The existing Catalog, Inventory, quote, invoice, and reconciliation capabilities are not yet
   composed into a complete job-specific pricing, stock-reservation, and quote-to-invoice workflow.
-- Jobs mailbox (Microsoft Graph, `MicrosoftGraphMailIntakeService`): reads one Microsoft 365 mailbox
-  with an app registration (client credentials, `Mail.Read` application permission), turns each mail
+- Jobs mailbox (Microsoft Graph, `MicrosoftGraphMailIntakeService`): reads one Microsoft 365 mailbox.
+  The mailbox signs in once (delegated `Mail.Read`); if it has not, the app signs in on its own
+  (client credentials, application `Mail.Read`). Each mail is turned
   into a waiting job (store number, PO, what, where, date, amount, attachments), and never imports
   the same mail twice (internet message id). A mail for a store and PO that is already booked is
   marked "Possible repeat" and cannot be booked without confirming. The read position only moves
@@ -124,7 +125,7 @@ request/workflow model instead of a dedicated SGK job-card app:
   older `MS_GRAPH_*` names still work). Settings: `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`,
   `MICROSOFT_GRAPH_CLIENT_SECRET`, `MICROSOFT_GRAPH_PRIMARY_MAILBOX`, `MICROSOFT_GRAPH_ORG_TENANT_ID`,
   optional `MICROSOFT_GRAPH_MAIL_FOLDER` (default inbox), `MICROSOFT_GRAPH_POLL_SECONDS` (default 120),
-  `MICROSOFT_GRAPH_FIRST_SYNC_DAYS` (default 14). Not yet done, as in LDK: reading sent mail and a
+  `MICROSOFT_GRAPH_FIRST_SYNC_DAYS` (default 14). Sent Items are read onto the job. Not yet done, as in LDK: a
   second observer mailbox. Covered by
   `src/services/__tests__/OperationsRegisterService.spec.ts` against a mocked Graph; not yet run
   against SGK's own tenant.
@@ -173,8 +174,7 @@ The main distance is in four areas:
 
 ### Remaining gaps
 
-1. Connect the jobs mailbox to SGK's Microsoft 365 tenant (app registration with `Mail.Read`,
-   ideally limited to the jobs mailbox with an application access policy) and tune the mail parser
+1. Keep the API running so the jobs mailbox is read on its timer, and tune the mail parser
    against their real job mails.
 2. Add a retention policy and operator controls for stored source documents; currently attachments
    remain with the job intake record.
@@ -268,7 +268,7 @@ What SGK answers at setup: both kinds of work (jobs plus supplier purchases); wh
 
 ## 2026-10-10 — Materials bought for a job come back as the job's receipts
 
-When the worker needs materials, Buy materials (Related work on the job) raises a purchase. With no supplier it is a cash purchase request; with a supplier it is a purchase order, then a supplier payment. By default the job waits until the purchase is bought (or delivered and paid) with its receipt or bill number, not just approved; the owner can change that under What happens next. The receipt and bill numbers show on the job, and the worker's receipt step on the phone can use them instead of a photo. Details in `docs/WORKFLOW_ALIGNMENT.md` under the same date.
+When the worker needs materials, Request materials on the Receipts step of the Progress list (Buy materials) raises a purchase. With no supplier it is a cash purchase request; with a supplier it is a purchase order, then a supplier payment. By default the job waits until the purchase is bought (or delivered and paid) with its receipt or bill number, not just approved; the owner can change that under What happens next. The receipt and bill numbers show on the job, and the worker's receipt step on the phone can use them instead of a photo. Details in `docs/WORKFLOW_ALIGNMENT.md` under the same date.
 
 2026-10-10, later: Mark as bought / delivered / paid also needs a photo of the receipt (website: upload; phone: live photo, or a receipt record already in the wallet). Those photos come back to the job as its receipt evidence and show as thumbnails on the job panel and the website Receipts tab.
 
@@ -444,13 +444,15 @@ Closed on 2026-11-21, on both apps unless noted. The Jobs list (portal job cards
 9. The report on the Jobs list.
 10. Time and location stamped onto the photo file. The camera keeps a sharper image so the stamp stays readable.
 
-The jobs mailbox follows the LDK website's Graph app: the same setting names, client-credentials sign-in, immutable message ids, and a conversation kept on one record. LDK is told about mail by a webhook; this mailbox is read on a timer, which needs no public address. Sent Items are read so the office's replies stay on the job. Nothing is booked until someone books it.
+The jobs mailbox follows the LDK website's Graph app: the same setting names, immutable message ids, and a conversation kept on one record. SGK reads the mailbox as itself (the mailbox signs in once). App-only sign-in remains for an organisation that already has admin consent and has not signed the mailbox in. LDK is told about mail by a webhook; this mailbox is read on a timer, which needs no public address. Sent Items are read so the office's replies stay on the job. Nothing is booked until someone books it.
 
-Still to supply, and nothing else, before the mailbox reads real mail:
+2026-11-27: the app registration, the receiving organisation (SGK Construction) and the mailbox `info@sgkconstruction.co.uk` are set in the server's `.env` (git-ignored; the secret is in no doc or code). Microsoft accepts the app sign-in. The first read of that mailbox was refused (Graph 403) because that token carries no application permissions.
 
-- `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` (the app registration, application permission `Mail.Read`, admin consent)
-- `MICROSOFT_GRAPH_PRIMARY_MAILBOX` (the jobs mailbox)
-- `MICROSOFT_GRAPH_ORG_TENANT_ID` (the organisation that receives the jobs)
+2026-11-29: `info@sgkconstruction.co.uk` signed in. The first full read brought in 47 emails as jobs, kept 33 replies on the existing job, and skipped 427 drafts and automated messages. The read place is saved. The refresh token is stored. The API is running and reads the mailbox on its timer.
+
+2026-11-29: `sgkemailsyncapp` asks for those permissions as delegated scopes, which `info@sgkconstruction.co.uk` can consent to without being a Global Administrator. Consent is recorded for the organisation: `offline_access`, `User.Read`, `Mail.Read`, `Mail.Send`, `Calendars.ReadWrite`, `BookingsAppointment.ReadWrite.All`, `Bookings.ReadWrite.All`. The mailbox still has to sign in once (`GET /api/platform/job-intake/mail/microsoft/start`) so the server can keep a refresh token and read `info@sgkconstruction.co.uk`. No person in the directory holds Global Administrator; that role stays with GoDaddy's partner apps, and it is not required for this sign-in.
+
+An emailed job takes the PO or work order number as its job number, the way an MMW upload takes the job number. An email that names no number gets an `EM-…` reference. A number must contain a digit, so a line such as "Job: Replace door closer" is read as the description, not as job "REPLACE". Everything else matches an MMW upload: the job is made straight away as an ordinary field job on the Jobs list (unassigned), with its store, client, address, usual branch, van, problem type, phone, date and call-out filled in, and the email's pictures and PDFs attached.
 
 Payment and SMS provider keys stay the existing settings for those providers. They are not part of this jobs list.
 
@@ -465,7 +467,36 @@ Bringing the old lists across does not need a login to MyMobileWorkers. On Store
 
 A store is the client on the money screens. Picking one on a new job fills the store number, the name and the phone. The bill for that job is kept on the store, so Money in and the store's open bills find it whether the number was written `0772…` or `+263…`. Money out does not offer a store as a supplier. A store is not offered as someone who goes out on a job.
 
-Not needed for the first prototype, from the wider MyMobileWorkers list: a live map, lone-worker alerts, near-miss reports, a full risk-assessment library, branches, a customer disclaimer on the device, digital timesheets, and scheduled email reports. The mailbox itself is still waiting on the five Graph settings above.
+Not needed for the first prototype, from the wider MyMobileWorkers list: a live map, lone-worker alerts, near-miss reports, a full risk-assessment library, branches, a customer disclaimer on the device, and scheduled email reports. The mailbox address is set. `info@sgkconstruction.co.uk` has signed in, and the first read brought the mail in.
+
+## Stage 1: books and HR basics beside Xero and SenseHR (2026-11-25)
+
+Built on `sgk-jobs` so SGK can run its money and its staff here while Xero and SenseHR stay on. Currency is GBP. Nothing is filed with HMRC; the VAT summary and the payroll inputs go out as CSV.
+
+| What SGK used another system for | Where it is now |
+| --- | --- |
+| Ledger, VAT and the year-end pack (Xero) | Books (website Reports page, phone Books page): every bill, payment, supplier bill, payout, expense and payroll run is posted to a UK chart of accounts. Opening balances come in as a trial-balance CSV from Xero. Months can be locked. |
+| Bank feed and matching (Xero) | Books → Bank: upload a statement file per account, match each line to a payment or book it. |
+| Profit and loss, balance sheet, VAT (Xero) | Books → Reports, from the ledger. CSV for the accountant. |
+| Staff profile, holiday and sickness (SenseHR) | People → the person: profile and role history, holiday allowance and bank holidays, absence with a return-to-work note. Leave requests count working days and show what is left. |
+| Contracts and policies to sign (SenseHR) | People → Documents. A document that must be signed goes to the worker's inbox; they read and sign in My documents with the same signature box the job sheet uses. |
+| Clock-in and timesheets (SenseHR) | Work time card on both home screens. Arriving at a job starts the day if the worker forgot to clock in. The week goes to the manager's inbox as a timesheet; approved hours go into the payroll inputs file (People page on the website). |
+
+Still outside stage 1: filing VAT or payroll with HMRC, payslips calculated here, a live bank feed, and switching Xero or SenseHR off.
+
+2026-11-25: **Bringing in from Xero and SenseHR.** Integrations takes Xero's unpaid invoices and bills, and SenseHR's staff and absence. Each row is linked to the record it became (under its job when the reference names one), a second import adds nothing, and "Who keeps what" shows, per job, whether Xero, SenseHR or Credentis holds it. Owners can change that. See `docs/CONNECTED_SYSTEMS.md`. A file can still be brought in from Books → Accounts or People.
+
+2026-11-25: **Connect on the screen.** Integrations shows Who keeps what, and an owner can connect Xero or paste the SenseHR key. Bringing records in from the live link uses the same import as the file. Until the server has the Xero app credentials, Connect Xero says so and the file still works.
+
+2026-11-27: **Integrations stands alone.** The health of Xero, SenseHR and the Microsoft 365 mailbox is on Integrations (`/integrations`) on the website and the phone, not a tab inside Books. A card does not open another section. Books is reports, bank and accounts. See `docs/CONNECTED_SYSTEMS.md`.
+
+2026-11-27: **A file added for someone else.** An owner, admin or supervisor can add a photo, a purchase order or a receipt to one step of a field job when that person could not. It shows on that step, with the photos and receipts. See `docs/WORKFLOW_ALIGNMENT.md`.
+
+2026-11-26: **Send the work, keep the books in Xero.** When an owner turns sending on, a job bill, a sale, a school fee or an approved supplier bill made here is sent to Xero, and a payment or a void made in Xero comes back. Nothing is sent until sending is turned on, and an organisation that keeps the job here is unchanged. See `docs/CONNECTED_SYSTEMS.md`.
+
+2026-11-26: **The order for AI.** The 2026-10-13 decision stands: no chat product, and an assistant only proposes. The owner-only setup assistant now comes after one event record, a plain process report, a versioned workflow builder and permission per AI use. The gap matrix and the ten steps are in `docs/CREDO_FLYWHEEL.md`.
+
+2026-11-25: **One card for SGK staff.** Invited staff get their SGK staff card only, no separate identity card, and sign in on the phone or the website with it. The team list shows only the staff card. Owners keep their identity card.
 
 ## Reference docs
 

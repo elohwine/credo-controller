@@ -148,6 +148,9 @@ Not checkbox walls or legal jargon.
 
 **You are not selling tech. You are selling: "Proof that works."**
 
+2026-11-26: this is the commerce loop (a purchase and its receipt). The organisation loop (connect,
+understand, configure, operate, observe, improve) is in [The Credo flywheel](./CREDO_FLYWHEEL.md).
+
 ---
 
 ## Implementation Files

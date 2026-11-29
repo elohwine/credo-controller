@@ -25,7 +25,14 @@ import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { orgWorkflowActorService } from '../../services/OrgWorkflowActorService'
 import { proofActionForStage, type ProofVcActionKey } from '../../services/ProofVcPolicyService'
-import { assertRunResume, canAccessRun, resumeFieldsForRun } from '../../services/RunAccessPolicy'
+import {
+  addsFilesForOthers,
+  assertRunResume,
+  canAccessRun,
+  membershipFor,
+  resumeFieldsForRun,
+} from '../../services/RunAccessPolicy'
+import type { StageAttachmentInput, StageAttachmentResult } from '../../config/stageAttachment'
 import {
   workflowAuditService,
   type WorkflowAuditFormat,
@@ -829,6 +836,39 @@ export class WorkflowController extends Controller {
     try {
       const { run, callerUserId } = this.onJobOrBooks(request, runId, 'take the store signature')
       return fieldJobSheetService.saveStoreSignature(run.tenantId, runId, body || ({} as any), callerUserId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
+   * Add a photo, PO or receipt to one step of a job for someone who could not add it. Owners,
+   * admins, supervisors and whoever books jobs. Set `finishStep` to finish the photo or receipt
+   * step the job is waiting at with these files.
+   */
+  @Post('runs/{runId}/attachments')
+  @Security('jwt', ['tenant'])
+  public async addStageAttachments(
+    @Path() runId: string,
+    @Body() body: StageAttachmentInput,
+    @Request() request: ExRequest,
+  ): Promise<StageAttachmentResult | { error: string }> {
+    try {
+      const user = (request as any).user || {}
+      const callerUserId = String(user.id || '')
+      const run = workflowRunRepository.findRunById(runId)
+      if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+        throw new StatusException('Run not found', 404)
+      }
+      const allowed =
+        callerUserId === run.tenantId ||
+        addsFilesForOthers(membershipFor(run.tenantId, callerUserId)) ||
+        this.mayBookJob(run, callerUserId)
+      if (!allowed) {
+        throw new StatusException('Only an owner, an admin, a supervisor or the person who books jobs can add files for someone else.', 403)
+      }
+      return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, body || ({} as StageAttachmentInput), callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

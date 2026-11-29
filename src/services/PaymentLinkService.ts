@@ -20,6 +20,7 @@ import { rootLogger } from '../utils/pinoLogger'
 import { businessTransactionService } from './BusinessTransactionService'
 import { billDocumentClaims } from './documentFacts'
 import { notificationService, type ContactNotificationResult } from './NotificationService'
+import { orgBrandService } from './OrgBrandService'
 import { outboxService } from './OutboxService'
 import { ShortlinkService } from './ShortlinkService'
 import { findWalletTenantByContact } from './ssi/walletLookup'
@@ -326,7 +327,7 @@ export class PaymentLinkService {
   public create(input: NewPaymentLink, db: Database = DatabaseManager.getDatabase()): CreatedPaymentLink {
     const id = randomUUID()
     const ttlHours = input.ttlHours ?? 336
-    const currency = input.currency || 'USD'
+    const currency = input.currency || orgBrandService.currency(input.merchantId)
     const sector = input.sector || 'general'
     const { code, url } = ShortlinkService.createPaymentLink(
       id,

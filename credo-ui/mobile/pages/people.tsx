@@ -13,7 +13,7 @@ import { PeopleDirectory } from '../../shared/people/PeopleDirectory'
  */
 export default function PeoplePage() {
   const router = useRouter()
-  const { api, notify } = usePhoneOperations()
+  const { api, notify, saveCsv } = usePhoneOperations()
   const [role, setRole] = useState('')
   const [orgTenantId, setOrgTenantId] = useState('')
   useEffect(() => {
@@ -37,6 +37,7 @@ export default function PeoplePage() {
             surface="phone"
             role={role}
             notify={notify}
+            saveCsv={saveCsv}
             onOpenJob={(runId) => void router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}`)}
           />
         ) : (

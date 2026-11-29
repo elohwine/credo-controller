@@ -12,6 +12,7 @@ import {
   Burger,
   Button,
   Group,
+  Indicator,
   NavLink,
   ScrollArea,
   Text,
@@ -39,6 +40,8 @@ import {
   IconShoppingBag,
   IconReportMoney,
   IconTruck,
+  IconFileText,
+  IconPlugConnected,
 } from '@tabler/icons-react'
 import OrgSwitcher from '@/components/OrgSwitcher'
 import Footer from '@/components/sections/Footer'
@@ -52,6 +55,9 @@ import { UnreadCount } from '../../shared/UnreadCount'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 
 const LayoutNestingContext = React.createContext(false)
+const NAV_PINNED_KEY = 'portalNavPinned'
+const NAV_WIDTH = 260
+const RAIL_WIDTH = 72
 
 interface LayoutProps {
   children: ReactNode
@@ -86,6 +92,19 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
   }, [colorScheme])
   const dark = schemeReady && colorScheme === 'dark'
   const [navOpened, setNavOpened] = useState(false)
+  // Wide screens: the menu stays open (pinned) or folds to an icon rail that opens while the pointer is over it.
+  const [navPinned, setNavPinned] = useState(true)
+  const [railHover, setRailHover] = useState(false)
+  useEffect(() => {
+    setNavPinned(localStorage.getItem(NAV_PINNED_KEY) !== '0')
+  }, [])
+  const toggleNavPinned = () => {
+    setNavPinned((pinned) => {
+      localStorage.setItem(NAV_PINNED_KEY, pinned ? '0' : '1')
+      return !pinned
+    })
+    setRailHover(false)
+  }
   const [counts, setCounts] = useState({ inbox: 0, requests: 0, jobs: 0 })
   const [workflowTypes, setWorkflowTypes] = useState<string[]>([])
   const canManageOrg = ['owner', 'admin'].includes(String(activeOrg?.role || '').toLowerCase())
@@ -226,6 +245,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
             { label: 'Home', href: '/', icon: <IconHome size={18} /> },
             { label: 'Inbox', href: '/inbox', icon: <IconInbox size={18} /> },
             { label: 'My requests', href: '/requests/mine', icon: <IconReceipt size={18} /> },
+            { label: 'My documents', href: '/documents/mine', icon: <IconFileText size={18} /> },
           ],
     },
     ...(isOrg
@@ -253,7 +273,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
             items: [
               { label: 'Money in', href: '/finance?tab=ar', icon: <IconCoin size={18} /> },
               { label: 'Money out', href: '/finance?tab=ap', icon: <IconCreditCard size={18} /> },
-              { label: 'Reports', href: '/finance/reports', icon: <IconReportMoney size={18} /> },
+              { label: 'Books and reports', href: '/finance/reports', icon: <IconReportMoney size={18} /> },
             ],
           },
           ...(hasPeople
@@ -286,7 +306,10 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
   if (isOrg && canManageOrg) {
     groups.push({
       label: 'Organisation',
-      items: [{ label: 'Workflows', href: '/workflows', icon: <IconChecklist size={18} /> }],
+      items: [
+        { label: 'Workflows', href: '/workflows', icon: <IconChecklist size={18} /> },
+        { label: 'Integrations', href: '/integrations', icon: <IconPlugConnected size={18} /> },
+      ],
     })
   }
 
@@ -316,6 +339,14 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
     return router.pathname === path || router.pathname.startsWith(`${path}/`)
   }
 
+  const rail = !compactHeader && !navPinned
+  const showLabels = !rail || railHover
+  // The open menu takes its own width and the page sits beside it. A full-width
+  // overlay (Mantine's mobile navbar) would cover the page, so the breakpoint
+  // stays at 0 and we hide the menu ourselves when it is closed.
+  const menuHidden = Boolean(task) || (compactHeader && !navOpened)
+  const menuWidth = rail && !railHover ? RAIL_WIDTH : NAV_WIDTH
+
   return (
     <AppShell
       header={{ height: 64 }}
@@ -323,9 +354,9 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
         publicPage
           ? undefined
           : {
-              width: 260,
-              breakpoint: '900px',
-              collapsed: { mobile: !navOpened || Boolean(task), desktop: Boolean(task) },
+              width: menuWidth,
+              breakpoint: '0px',
+              collapsed: { mobile: false, desktop: menuHidden },
             }
       }
       padding="md"
@@ -338,7 +369,11 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
           background: 'var(--mantine-color-body)',
           borderRight: '1px solid var(--mantine-color-default-border)',
         },
-        main: { background: 'var(--mantine-color-body)', color: 'var(--mantine-color-text)' },
+        main: {
+          background: 'var(--mantine-color-body)',
+          color: 'var(--mantine-color-text)',
+          transition: 'padding-inline-start 150ms ease',
+        },
       }}
     >
       <Head>
@@ -350,8 +385,13 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
         <Box style={{ height: 3, backgroundColor: 'var(--mantine-primary-color-filled)' }} />
         <Group justify="space-between" h={61} px="md" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
-            {compactHeader && !publicPage && (
-              <Burger opened={navOpened} onClick={() => setNavOpened((open) => !open)} aria-label="Open menu" />
+            {!publicPage && !task && (
+              <Burger
+                opened={compactHeader ? navOpened : navPinned}
+                onClick={() => (compactHeader ? setNavOpened((open) => !open) : toggleNavPinned())}
+                aria-label={compactHeader ? 'Open menu' : navPinned ? 'Fold the menu' : 'Keep the menu open'}
+                title={compactHeader ? undefined : navPinned ? 'Fold the menu' : 'Keep the menu open'}
+              />
             )}
             <Link href="/" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
               <Group gap={6} wrap="nowrap" c="var(--mantine-primary-color-light-color)">
@@ -381,7 +421,20 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
         </Group>
       </AppShell.Header>
       {!publicPage && (
-        <AppShell.Navbar p="sm">
+        <AppShell.Navbar
+          p="sm"
+          onMouseEnter={rail ? () => setRailHover(true) : undefined}
+          onMouseLeave={rail ? () => setRailHover(false) : undefined}
+          onFocusCapture={rail ? () => setRailHover(true) : undefined}
+          onBlurCapture={
+            rail
+              ? (event: React.FocusEvent<HTMLElement>) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRailHover(false)
+                }
+              : undefined
+          }
+          style={rail ? { transition: 'width 150ms ease', overflowX: 'hidden' } : undefined}
+        >
           {/* The org menu is taller than many screens: it scrolls on its own instead of the page behind it. */}
           <AppShell.Section
             grow
@@ -395,9 +448,13 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
               {!task &&
                 groups.map((group) => (
                   <Box key={group.label} mb="md">
-                    <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="sm" mb={4}>
-                      {group.label}
-                    </Text>
+                    {showLabels ? (
+                      <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="sm" mb={4} style={{ whiteSpace: 'nowrap' }}>
+                        {group.label}
+                      </Text>
+                    ) : (
+                      <Box h={1} mx="sm" mb={8} bg="var(--mantine-color-default-border)" />
+                    )}
                     {group.items.map((item) => {
                       const count = countFor(item.href)
                       return (
@@ -405,11 +462,22 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
                           key={`${group.label}-${item.label}`}
                           component={Link}
                           href={item.href}
-                          label={item.label}
-                          leftSection={item.icon}
+                          label={showLabels ? item.label : undefined}
+                          aria-label={item.label}
+                          title={showLabels ? undefined : item.label}
+                          leftSection={
+                            showLabels || count === 0 ? (
+                              item.icon
+                            ) : (
+                              <Indicator size={8} color="red" offset={2}>
+                                {item.icon}
+                              </Indicator>
+                            )
+                          }
                           active={isActive(item.href)}
+                          style={{ whiteSpace: 'nowrap' }}
                           rightSection={
-                            count > 0 ? (
+                            showLabels && count > 0 ? (
                               item.href === '/inbox' ? (
                                 <UnreadCount count={count} />
                               ) : (

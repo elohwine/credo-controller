@@ -856,6 +856,11 @@ However:
 
 ## THIS SERVICE IS NOT YET FULLY PRODUCTION-SAFE.
 
+> 2026-11-26: historical. `CredoPresentationVerificationService` now computes `holderBindingVerified`,
+> `audienceVerified` and `nonceVerified` from the verification result (around lines 141–165) and refuses the
+> presentation when any is false; none is hard-coded. The checks below are kept as the record of what was
+> required.
+
 The current implementation contains temporary assumptions:
 
 ```ts

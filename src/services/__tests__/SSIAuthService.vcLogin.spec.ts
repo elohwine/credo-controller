@@ -19,6 +19,7 @@ import { askarNodeJS } from '@openwallet-foundation/askar-nodejs'
 import Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
 
+import { EDITION_STAFF_CARD_SIGNS_IN, setEditionStaffCardSignsIn } from '../../config/productEdition'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 
 const issued = new Map<string, { revoked: boolean }>()
@@ -33,6 +34,15 @@ jest.unstable_mockModule('../ssi/CredentialLifecycleService', () => ({
 jest.unstable_mockModule('../ssi/StatusListAllocatorService', () => ({
   statusListAllocatorService: { getStatusByCredentialRef: (id: string) => statuses.get(id) },
 }))
+const staffCardCheck = jest.fn((_verified: unknown, _organizations: unknown): any => ({
+  card: { subject: { employeeName: 'Lindiwe G', email: 'lg@sgk.example' } },
+  orgTenantId: 'org-sgk',
+  userId: 'user-1',
+  role: 'worker',
+}))
+const holderOf = jest.fn((_verified: unknown): string | undefined => undefined)
+jest.unstable_mockModule('../OrganizationEntryProofService', () => ({ verifyPresentedStaffCard: staffCardCheck }))
+jest.unstable_mockModule('../ActorCredentialProofService', () => ({ presentedHolderDid: holderOf }))
 
 const AUDIENCE = 'https://credentis.test'
 const TENANT_ID = 'tenant-holder-1'
@@ -263,6 +273,61 @@ describe('SSIAuthService.loginWithVC', () => {
       issued.set(id, { revoked: true })
       const vp = W3cJwtVerifiablePresentation.fromSerializedJwt(await present(holder, signed, randomUUID()))
       await expect(service.loginWithVerifiedPresentation(vp)).rejects.toThrow(/not active/)
+    })
+  })
+
+  describe('loginWithVerifiedStaffCard (staff card signs in, SGK edition)', () => {
+    const approve = (verificationId: string) => {
+      db.prepare(
+        'INSERT INTO device_keys (id,wallet_tenant_id,verified_at,key_usage,created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run('enrolled-device', TENANT_ID, 'verified', 'login', new Date().toISOString())
+      db.prepare('INSERT INTO device_login_approvals VALUES (?, ?, ?, NULL, ?)').run(
+        verificationId,
+        TENANT_ID,
+        'enrolled-device',
+        new Date().toISOString(),
+      )
+    }
+    beforeEach(() => {
+      setEditionStaffCardSignsIn(true)
+      staffCardCheck.mockClear()
+      holderOf.mockReturnValue(undefined)
+    })
+    afterAll(() => setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN))
+
+    it('signs in the person on an accepted staff card once their phone approves', async () => {
+      approve('staff-session')
+      holderOf.mockReturnValue(holder.did)
+      const result = await service.loginWithVerifiedStaffCard({ dcql: {} }, 'staff-session')
+      expect(result).toMatchObject({ tenantId: TENANT_ID, claims: { displayName: 'Lindiwe G' } })
+      expect(typeof result.token).toBe('string')
+      expect(staffCardCheck).toHaveBeenCalledTimes(1)
+    })
+
+    it('needs the phone approval for that account', async () => {
+      await expect(service.loginWithVerifiedStaffCard({ dcql: {} }, 'not-approved')).rejects.toThrow('enrolled')
+    })
+
+    it('refuses a staff card shared from a wallet that is not theirs', async () => {
+      approve('staff-session')
+      holderOf.mockReturnValue(attacker.did)
+      jest.spyOn(service, 'walletOwnsDid').mockResolvedValueOnce(false as never)
+      await expect(service.loginWithVerifiedStaffCard({ dcql: {} }, 'staff-session')).rejects.toThrow(/control/)
+    })
+
+    it('refuses when the staff-card checks refuse', async () => {
+      approve('staff-session')
+      staffCardCheck.mockImplementationOnce(() => {
+        throw new Error('This staff card is unrecognised or no longer active')
+      })
+      await expect(service.loginWithVerifiedStaffCard({ dcql: {} }, 'staff-session')).rejects.toThrow(/no longer active/)
+    })
+
+    it('is not a way in on the multi-organisation edition', async () => {
+      setEditionStaffCardSignsIn(false)
+      approve('staff-session')
+      await expect(service.loginWithVerifiedStaffCard({ dcql: {} }, 'staff-session')).rejects.toThrow(/identity card/)
+      expect(staffCardCheck).not.toHaveBeenCalled()
     })
   })
 })

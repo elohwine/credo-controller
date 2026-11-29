@@ -12,6 +12,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const response = await axios.post(`${backendUrl}/api/onboarding/cases`, req.body, {
       headers: {
         'Content-Type': 'application/json',
+        ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
       },
     })
     return res.status(response.status).json(response.data)

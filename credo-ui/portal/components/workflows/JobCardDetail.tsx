@@ -55,7 +55,7 @@ import {
   type WorkflowActorReport,
 } from '@/components/finance/financeStages'
 import StageProofModal from './StageProofModal'
-import JobHandoffsPanel, { useJobBillingNavigation, useRelatedWorkNavigation } from './JobHandoffsPanel'
+import JobHandoffsPanel, { RequestMaterials, useJobBillingNavigation, useRelatedWorkNavigation } from './JobHandoffsPanel'
 import { handoffLinks } from '../../../shared/relatedWork'
 import JobAuditTrailPanel from './JobAuditTrailPanel'
 import JobPriceModal from './JobPriceModal'
@@ -63,6 +63,7 @@ import WorkerJobSteps from './WorkerJobSteps'
 import {
   buildJobAuditTrail,
   holdIsLive,
+  jobSheetEvidence,
   peopleOnJob,
   jobHeading,
   stageMedia,
@@ -80,6 +81,8 @@ import { jobPeopleOptions } from '../../../shared/jobPeople'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
+import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
+import { canAddFilesForOthers } from '../../../../src/config/stageAttachment'
 
 const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
   details: <IconFileText size={16} />,
@@ -202,6 +205,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const activeOrgRole = String(readActiveOrganization()?.role || '').toLowerCase()
   // Only organization owners and admins can move a job to another worker.
   const canReassign = ['owner', 'admin'].includes(activeOrgRole)
+  const canAddFiles =
+    canAddFilesForOthers(activeOrgRole) &&
+    !['CANCELLED', 'REVOKED'].includes(String(job?.output?.workflowStage || '').toUpperCase()) &&
+    String(job?.status || '').toLowerCase() !== 'cancelled'
+  const [attachOpen, setAttachOpen] = useState(false)
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
     !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
@@ -491,6 +499,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const isReceiptEvidence = (e: any) => String(e?.type || e?.phase || '').toLowerCase() === 'receipt'
   const manualReceipts = evidence.filter(isReceiptEvidence)
   const photoEvidence = evidence.filter((e: any) => !isReceiptEvidence(e))
+  const officeEvidence = jobSheetEvidence(state)
+  const officePhotos = officeEvidence.otherPhotos.filter((item) => item.key.startsWith('added-'))
+  const officeReceipts = officeEvidence.receiptPhotos.filter((item) => item.key.startsWith('added-'))
+  const officeDocuments = officeEvidence.addedDocuments
   const vcReceipts = receipts // Digital receipts attached from supplier records
   const beforePhoto = photoEvidence.find((e: any) => String(e?.phase || '').toLowerCase() === 'before')
   const afterPhoto = photoEvidence.find((e: any) => String(e?.phase || '').toLowerCase() === 'after')
@@ -755,14 +767,19 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           {actionError}
         </Alert>
       )}
+      {canAddFiles && operations && (
+        <Button variant="light" radius="xl" mb="md" onClick={() => setAttachOpen(true)}>
+          Add a photo or file
+        </Button>
+      )}
       <Tabs value={tab} onChange={(value) => setTab((value as typeof tab) || 'details')}>
         <Tabs.List mb="md">
           {detailTabsFor({
             capturesPhotos: true,
             movesMoney: true,
             issuesRecords: true,
-            photos: photoEvidence.length,
-            receipts: manualReceipts.length + vcReceipts.length,
+            photos: photoEvidence.length + officePhotos.length,
+            receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length + officeDocuments.length,
             documents: sourceAttachments.length + issuedRecords.length,
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={DETAIL_TAB_ICONS[item.key]}>
@@ -953,6 +970,15 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 whoDid={whoDid}
                 media={mediaByStage}
                 links={stageRelatedWork(auditTrail)}
+                stageExtra={{
+                  RECEIPTS: job?.id ? (
+                    <RequestMaterials
+                      runId={String(job.id)}
+                      refreshKey={`${job?.status}:${pauseReason}:${String(job?.updatedAt || '')}`}
+                      onChanged={onRefresh}
+                    />
+                  ) : null,
+                }}
               />
             </Card>
 
@@ -1175,7 +1201,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 Time between the before and after photos: {workDuration}
               </Text>
             )}
-            {photoEvidence.filter((e: any) => e !== beforePhoto && e !== afterPhoto).length > 0 && (
+            {photoEvidence.filter((e: any) => e !== beforePhoto && e !== afterPhoto).length + officePhotos.length > 0 && (
               <Grid>
                 {photoEvidence
                   .filter((e: any) => e !== beforePhoto && e !== afterPhoto)
@@ -1184,6 +1210,14 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                       {renderEvidenceCard(ev, 'Photo')}
                     </Grid.Col>
                   ))}
+                {officePhotos.map((photo) => (
+                  <Grid.Col span={6} key={photo.key}>
+                    {renderEvidenceCard(
+                      { photoUri: photo.photoUri, notes: photo.notes, capturedAt: photo.capturedAt },
+                      photo.label,
+                    )}
+                  </Grid.Col>
+                ))}
               </Grid>
             )}
           </Stack>
@@ -1245,8 +1279,25 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                     {renderEvidenceCard(ev, 'Receipt')}
                   </Grid.Col>
                 ))}
+                {officeReceipts.map((photo) => (
+                  <Grid.Col span={6} key={photo.key}>
+                    {renderEvidenceCard(
+                      { photoUri: photo.photoUri, notes: photo.notes, capturedAt: photo.capturedAt },
+                      photo.label,
+                    )}
+                  </Grid.Col>
+                ))}
               </Grid>
-              {manualReceipts.length === 0 && (
+              {officeDocuments.length > 0 && (
+                <Stack gap="xs" mt="sm">
+                  {officeDocuments.map((file) => (
+                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener" download={file.label}>
+                      {file.label}
+                    </Anchor>
+                  ))}
+                </Stack>
+              )}
+              {manualReceipts.length === 0 && officeReceipts.length === 0 && officeDocuments.length === 0 && (
                 <Text size="sm" c="dimmed" fs="italic">
                   No receipt photos on this job yet.
                 </Text>
@@ -1356,6 +1407,19 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           Close
         </Button>
       </Group>
+
+      {job?.id && operations && (
+        <StageAttachSheet
+          opened={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          surface="portal"
+          runId={String(job.id)}
+          pauseReason={pauseReason}
+          api={operations}
+          notify={notify}
+          onSaved={onRefresh}
+        />
+      )}
 
       {job?.id && (
         <JobPriceModal

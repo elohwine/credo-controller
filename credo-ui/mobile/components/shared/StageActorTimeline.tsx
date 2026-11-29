@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Badge, Group, Image, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { Badge, Button, Group, Image, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
 
 import { StepHelp } from '@/components/help/StepHelp'
 import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
@@ -88,6 +88,7 @@ export function StageActorTimeline({
   actorsLoading = false,
   media,
   links,
+  stageExtra,
   title = 'Progress',
   help,
 }: {
@@ -105,6 +106,8 @@ export function StageActorTimeline({
   whoDid?: Record<string, string>
   media?: Record<string, StageMediaItem[]>
   links?: Record<string, RelatedWorkLink[]>
+  /** Extra content for one step, keyed by the progress stage (for example Request materials on Receipts). */
+  stageExtra?: Record<string, React.ReactNode>
 }) {
   const active = stages.reduce((last, stage, index) => (stage.status === 'pending' ? last : index), -1)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
@@ -162,6 +165,7 @@ export function StageActorTimeline({
               )}
               {stage.at && <Text size="xs" c="dimmed" mt={4}>{formatTxnTime(stage.at)}</Text>}
               <RelatedWorkLinks links={links?.[stage.key]} />
+              {stageExtra?.[stage.key]}
               {items.length > 0 && (
                 <Group gap={6} mt={8} wrap="wrap">
                   {items.map((item, index) => (
@@ -188,6 +192,11 @@ export function StageActorTimeline({
         <Stack gap="sm">
           {preview?.src && <Image src={preview.src} alt={preview.label} fit="contain" mah="70vh" />}
           {preview?.lines?.map((line) => <Text key={line} size="sm">{line}</Text>)}
+          {preview?.href && (
+            <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl" mih={48}>
+              Open file
+            </Button>
+          )}
           {!preview?.src && !preview?.lines?.length && <Text size="sm" c="dimmed">Nothing else was recorded for this.</Text>}
         </Stack>
       </Modal>

@@ -51,10 +51,11 @@ const ORG_ONLY_ROUTE_PREFIXES = [
   '/registers',
   '/credential-operations',
   '/connected-systems',
+  '/integrations',
   '/requests',
 ]
 // /proofs is not here: with an organisation open it shows the organisation's own records.
-const PERSONAL_ONLY_ROUTE_PREFIXES = ['/shop', '/my-requests']
+const PERSONAL_ONLY_ROUTE_PREFIXES = ['/shop', '/my-requests', '/my-documents']
 
 function matchesRoutePrefix(pathname: string, prefixes: string[]): boolean {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))

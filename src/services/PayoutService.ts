@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { rootLogger } from '../utils/pinoLogger'
 
+import { businessTransactionService } from './BusinessTransactionService'
 import { credentialIssuanceService } from './CredentialIssuanceService'
 import { payrollService } from './PayrollService'
 
@@ -72,8 +73,13 @@ export class PayoutService {
       'Statutory remittance processed to authorities',
     )
 
-    // 4. Update Run Status
-    db.prepare('UPDATE payroll_runs SET status = ? WHERE id = ?').run('paid', runId)
+    // 4. A run is paid only when every payslip was paid; otherwise it stays open for a retry.
+    if (failCount === 0) {
+      db.prepare('UPDATE payroll_runs SET status = ? WHERE id = ?').run('paid', runId)
+      this.settleWages(runId, totalPaid)
+    } else {
+      logger.warn({ runId, failCount }, 'Payroll run not marked paid: some payments failed')
+    }
 
     return {
       runId,
@@ -81,6 +87,22 @@ export class PayoutService {
       employeesPaid: successCount,
       failures: failCount,
       remittanceId,
+    }
+  }
+
+  /** The wages owed for the run are paid. */
+  private settleWages(runId: string, totalPaid: number): void {
+    try {
+      const obligationId = payrollService.recordWagesOwed(runId)
+      if (!obligationId || !(totalPaid > 0)) return
+      businessTransactionService.allocateSettlement({
+        obligationId,
+        settlementType: 'payroll_payout',
+        settlementId: runId,
+        amount: totalPaid,
+      })
+    } catch (error: any) {
+      logger.warn({ runId, error: error?.message }, 'Wages payment not recorded')
     }
   }
 }

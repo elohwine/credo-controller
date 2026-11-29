@@ -10,6 +10,8 @@ const nextConfig = {
   reactStrictMode: false,
   // Shared org configuration lives in credo-ui/shared and src/config (one mapping for API and both apps).
   experimental: { externalDir: true },
+  // Dev server only: 127.0.0.1 keeps its own storage, so a test sign-in leaves localhost's saved accounts alone.
+  allowedDevOrigins: ['127.0.0.1'],
   webpack: (config, { isServer }) => {
     const path = require('path')
     // Shared screens live outside this app, so their imports resolve here.

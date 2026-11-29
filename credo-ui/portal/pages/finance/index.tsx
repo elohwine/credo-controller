@@ -76,6 +76,8 @@ import {
 } from '@/components/finance/jobAuditTrail'
 import { EnvContext } from '@/pages/_app'
 import { getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext'
+import { getPreferredTenantToken } from '@/utils/portalTenant'
+import { useXeroBooksLines } from '../../../shared/connected/useXeroBooksLines'
 import { PRODUCT_NAME, readOrgProfile } from '@/utils/orgProfile'
 
 import { endPortalTask, getPortalTask, useRequireOrgContext } from '@/lib/portalContext'
@@ -136,6 +138,10 @@ export default function FinanceModulesPage() {
   const [suppliers, setSuppliers] = useState<any[]>([])
   const [bills, setBills] = useState<any[]>([])
   const [paymentLinks, setPaymentLinks] = useState<any[]>([])
+  const xeroLines = useXeroBooksLines(backendUrl, getOrgScopedToken() || getPreferredTenantToken() || '', [
+    ...paymentLinks.map((row) => row.obligationId as string | undefined),
+    ...bills.map((row) => row.obligation_id as string | undefined),
+  ])
   const [arPlans, setArPlans] = useState<any[]>([])
   const [arForm, setArForm] = useState({
     description: '',
@@ -641,7 +647,7 @@ export default function FinanceModulesPage() {
         note: row.invoiceRef || row.invoice_ref ? `Reference ${row.invoiceRef || row.invoice_ref}` : undefined,
         amountLabel: fmt(Number(row.amount || 0), row.currency || 'USD'),
         financeLine: row.obligationId
-          ? `${moneyInKindWord(row)} · Owed ${fmt(Number(row.balanceDue ?? row.amount ?? 0), row.currency || 'USD')} · Received ${fmt(Number(row.settledAmount || 0), row.currency || 'USD')}`
+          ? `${moneyInKindWord(row)} · Owed ${fmt(Number(row.balanceDue ?? row.amount ?? 0), row.currency || 'USD')} · Received ${fmt(Number(row.settledAmount || 0), row.currency || 'USD')}${xeroLines[row.obligationId] ? ` · ${xeroLines[row.obligationId]}` : ''}`
           : undefined,
         trailing: (
           <ActionIcon
@@ -670,7 +676,7 @@ export default function FinanceModulesPage() {
       })),
       ...requestListRows(arRows, 'ar', 'customer_payment'),
     ],
-    [paymentLinks, fieldRuns, arRows, requestListRows],
+    [paymentLinks, fieldRuns, arRows, requestListRows, xeroLines],
   )
 
   const apListRows = useMemo<FinanceListRow[]>(
@@ -691,7 +697,7 @@ export default function FinanceModulesPage() {
             row.currency || 'USD',
           ),
           financeLine: row.obligation_id
-            ? `Purchase · ${row.match_status === 'matched' ? 'Order, receipt and bill match' : row.match_status === 'disputed' ? 'Amounts do not match' : 'Direct supplier bill'} · Owed ${fmt(Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')} · Paid ${fmt(Number(row.obligation_original_amount || row.amount || 0) - Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')}`
+            ? `Purchase · ${row.match_status === 'matched' ? 'Order, receipt and bill match' : row.match_status === 'disputed' ? 'Amounts do not match' : 'Direct supplier bill'} · Owed ${fmt(Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')} · Paid ${fmt(Number(row.obligation_original_amount || row.amount || 0) - Number(row.obligation_balance_due ?? row.balance_due ?? 0), row.currency || 'USD')}${xeroLines[row.obligation_id] ? ` · ${xeroLines[row.obligation_id]}` : ''}`
             : undefined,
           trailing:
             row.match_status === 'disputed' ? (
@@ -743,7 +749,7 @@ export default function FinanceModulesPage() {
       })),
       ...requestListRows(apRows, 'ap', 'supplier_payment'),
     ],
-    [bills, suppliers, apRows, requestListRows, router, backendUrl],
+    [bills, suppliers, apRows, requestListRows, router, backendUrl, xeroLines],
   )
 
   const listForTab: Record<FinanceTab, { rows: FinanceListRow[]; noteLabel: string; empty: string }> = {
@@ -856,7 +862,7 @@ export default function FinanceModulesPage() {
           <Group>
             <FinanceViewToggle view={listView} onChange={setListView} onExport={exportVisible} canExport={canExportReports} />
             <Button variant="light" leftSection={<IconChartBar size={16} />} component={Link} href="/finance/reports">
-              Reports
+              Books and reports
             </Button>
             <Button
               variant="light"

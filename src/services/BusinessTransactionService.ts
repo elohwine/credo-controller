@@ -1,14 +1,29 @@
 /**
  * Correlation layer for the real-world event, the money it creates, and the payments that
- * settle that money. This is deliberately not a general ledger and it does not replace
- * workflow/request/payment ids. It gives those existing records one stable family.
+ * settle that money. It does not replace workflow/request/payment ids; it gives those existing
+ * records one stable family. It is not the ledger either: each amount owed, payment and
+ * cancellation queues a `ledger.post` outbox event, and `LedgerPostingService` writes the journal.
+ * When the organisation sends to Xero, the same event also queues `connected.push`
+ * (`ConnectedSendingRules`).
  */
 
 import { randomUUID } from 'crypto'
 
 import { DatabaseManager } from '../persistence/DatabaseManager'
 
-export type TransactionType = 'purchase' | 'field_job' | 'sale' | 'fee_assessment' | 'collection_plan'
+import { connectedSendingRules } from './connected/ConnectedSendingRules'
+import { orgBrandService } from './OrgBrandService'
+import { outboxService } from './OutboxService'
+import { workEventService } from './WorkEventService'
+
+export type TransactionType =
+  | 'purchase'
+  | 'field_job'
+  | 'sale'
+  | 'fee_assessment'
+  | 'collection_plan'
+  | 'staff_claim'
+  | 'payroll'
 export type ObligationDirection = 'payable' | 'receivable'
 
 export interface FinancialObligationSummary {
@@ -37,7 +52,42 @@ function json(value: unknown): string {
   return JSON.stringify(value && typeof value === 'object' ? value : {})
 }
 
+export type LedgerEventKind = 'obligation' | 'allocation' | 'cancel'
+
 export class BusinessTransactionService {
+  /**
+   * Queue the journal for a money event. The dedupe key is the event's own id, so a retry or a
+   * replayed request never posts twice. A ledger problem never blocks the money event itself.
+   */
+  public queueLedger(kind: LedgerEventKind, id: string, tenantId: string): void {
+    try {
+      outboxService.enqueue({
+        topic: 'ledger.post',
+        aggregateKey: tenantId,
+        dedupeKey: `ledger:${kind}:${id}`,
+        payload: { kind, id, tenantId },
+      })
+    } catch {
+      // The start-up backfill posts anything that was missed.
+    }
+    try {
+      // Sent to the books only when the organisation turned sending on and that system holds the job.
+      connectedSendingRules.queue(kind, id, tenantId)
+    } catch {
+      // Sending never blocks the money event; a failed send can be tried again from Books.
+    }
+    // Recorded whether or not the organisation connects another system. A retry of this event
+    // keeps the one row; a failure to write it never blocks the money.
+    workEventService.record({
+      orgTenantId: tenantId,
+      caseId: id,
+      caseKind: kind,
+      activity: 'money.posted',
+      source: 'credo',
+      outsideId: kind,
+    })
+  }
+
   /**
    * Adopt rows created before migration 115. Existing domain ids stay intact; this only adds
    * the missing centre/obligation/allocation links. Safe on every start.
@@ -356,7 +406,7 @@ export class BusinessTransactionService {
       input.counterpartyName || null,
       input.description,
       amount,
-      input.currency || 'USD',
+      input.currency || orgBrandService.currency(input.tenantId),
       input.dueDate || null,
       amount,
       input.sourceType,
@@ -366,6 +416,7 @@ export class BusinessTransactionService {
       now,
     )
     this.refreshTransactionStatus(input.transactionId)
+    this.queueLedger('obligation', id, input.tenantId)
     return id
   }
 
@@ -422,10 +473,10 @@ export class BusinessTransactionService {
     if (existing) return existing.id
     const obligation = db
       .prepare(
-        `SELECT balance_due, currency, status, business_transaction_id FROM financial_obligations WHERE id = ?`,
+        `SELECT balance_due, currency, status, business_transaction_id, tenant_id FROM financial_obligations WHERE id = ?`,
       )
       .get(input.obligationId) as
-      | { balance_due: number; currency: string; status: string; business_transaction_id: string }
+      | { balance_due: number; currency: string; status: string; business_transaction_id: string; tenant_id: string }
       | undefined
     if (!obligation) return undefined
     if (obligation.status === 'cancelled') throw new Error('Cannot pay a cancelled amount owed')
@@ -460,6 +511,7 @@ export class BusinessTransactionService {
           WHERE id = ?`,
       ).run(balance, balance === 0 ? 'settled' : 'partially_settled', now, input.obligationId)
       this.refreshTransactionStatus(obligation.business_transaction_id)
+      this.queueLedger('allocation', id, obligation.tenant_id)
     })()
     return id
   }
@@ -467,8 +519,10 @@ export class BusinessTransactionService {
   public setObligationStatus(obligationId: string, status: 'open' | 'disputed' | 'cancelled'): void {
     const db = DatabaseManager.getDatabase()
     const row = db
-      .prepare(`SELECT balance_due, business_transaction_id FROM financial_obligations WHERE id = ?`)
-      .get(obligationId) as { balance_due: number; business_transaction_id: string } | undefined
+      .prepare(`SELECT balance_due, business_transaction_id, tenant_id, status FROM financial_obligations WHERE id = ?`)
+      .get(obligationId) as
+      | { balance_due: number; business_transaction_id: string; tenant_id: string; status: string }
+      | undefined
     if (!row) return
     db.prepare(`UPDATE financial_obligations SET status = ?, updated_at = ? WHERE id = ?`).run(
       status === 'open' && Number(row.balance_due) === 0 ? 'settled' : status,
@@ -476,6 +530,7 @@ export class BusinessTransactionService {
       obligationId,
     )
     this.refreshTransactionStatus(row.business_transaction_id)
+    if (status === 'cancelled' && row.status !== 'cancelled') this.queueLedger('cancel', obligationId, row.tenant_id)
   }
 
   public obligationForSource(

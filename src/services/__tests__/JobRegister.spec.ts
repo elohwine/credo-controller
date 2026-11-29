@@ -5,6 +5,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { jest } from '@jest/globals'
 
+import { buildJobAuditTrail, jobSheetEvidence, stageMedia } from '../../../credo-ui/mobile/lib/jobAuditTrail'
 import { fieldJobSourceOf } from '../../config/fieldJobSource'
 import { jobSheetMissing, quoteTotal } from '../../config/jobSheet'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
@@ -416,6 +417,64 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(state.storeSignature).toMatchObject({ signerName: 'Mrs Moyo', signerRole: 'Store manager', by: FARAI })
     expect(signature.signedAt).toBeTruthy()
     expect(events).toEqual(['JOB_SHEET_SAVED', 'STORE_SIGNED'])
+  })
+
+  it('lets the office add photos and a PO to a step, shows them on that step, and can finish the step it waits at', async () => {
+    addJob('RUN-2', { reference: 'FR-2', assigneeId: FARAI }, 'paused', {
+      workflowStage: 'RECEIPTS',
+      pauseReason: 'await_evidence_receipt',
+    })
+    const photo = { dataUrl: `data:image/png;base64,${TINY_PNG}`, fileName: 'till-slip.png' }
+    const po = { dataUrl: `data:application/pdf;base64,${Buffer.from('%PDF-1.4 po').toString('base64')}`, fileName: 'PO-17.pdf' }
+    await expect(sheets.addStageAttachments(ORG, 'RUN-2', { stage: 'RECEIPTS', files: [] }, 'user-boss')).rejects.toThrow(
+      'at least one',
+    )
+    await expect(
+      sheets.addStageAttachments(ORG, 'RUN-2', { stage: 'RECEIPTS', files: [{ dataUrl: 'data:text/plain;base64,aGk=' }] }, 'user-boss'),
+    ).rejects.toThrow('photo')
+
+    const added = await sheets.addStageAttachments(
+      ORG,
+      'RUN-2',
+      { stage: 'receipts', files: [photo, po, photo], notes: 'Worker phone was broken' },
+      'user-boss',
+    )
+    expect(added).toMatchObject({ added: 2, finished: false })
+    expect(added.attachments.map((file) => [file.stage, file.kind, file.fileName, file.addedBy])).toEqual([
+      ['RECEIPTS', 'photo', 'till-slip.png', 'user-boss'],
+      ['RECEIPTS', 'document', 'PO-17.pdf', 'user-boss'],
+    ])
+    const again = await sheets.addStageAttachments(ORG, 'RUN-2', { stage: 'RECEIPTS', files: [photo] }, 'user-boss')
+    expect(again.added).toBe(0)
+
+    const state = JSON.parse((db.prepare(`SELECT output FROM workflow_runs WHERE id = 'RUN-2'`).get() as any).output)
+    const run = { id: 'RUN-2', status: 'paused', input: { reference: 'FR-2', assigneeId: FARAI }, output: state }
+    const trail = buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }])
+    const receipts = stageMedia(trail).RECEIPTS
+    expect(receipts.map((item) => item.label)).toEqual(['till-slip.png', 'PO-17.pdf'])
+    expect(receipts[0].lines).toContain('Added by Tendai Owner')
+    expect(receipts[1]).toMatchObject({ record: true, href: expect.stringMatching(/^data:application\/pdf/) })
+    expect(jobSheetEvidence(state).receiptPhotos.some((item: any) => item.label === 'Receipt added by the office')).toBe(true)
+    expect(events).toContain('STAGE_FILES_ADDED')
+
+    const { workflowService } = await import('../WorkflowService')
+    const resume = jest.spyOn(workflowService, 'resumeWorkflow').mockResolvedValue({ status: 'paused' } as any)
+    restores.push(resume)
+    const other = { dataUrl: `data:image/png;base64,${Buffer.from('another photo').toString('base64')}` }
+    await expect(
+      sheets.addStageAttachments(ORG, 'RUN-2', { stage: 'EVIDENCE_CAPTURED', files: [other], finishStep: true }, 'user-boss'),
+    ).resolves.toMatchObject({ finished: false, stepError: expect.stringContaining('not waiting') })
+    expect(resume).not.toHaveBeenCalled()
+
+    const third = { dataUrl: `data:image/jpeg;base64,${Buffer.from('third photo').toString('base64')}` }
+    const done = await sheets.addStageAttachments(ORG, 'RUN-2', { stage: 'RECEIPTS', files: [third], finishStep: true }, 'user-boss')
+    expect(done.finished).toBe(true)
+    expect(resume).toHaveBeenCalledWith(
+      'RUN-2',
+      expect.objectContaining({ phase: 'receipt', notes: 'Added by the office', photoUri: third.dataUrl }),
+      'user-boss',
+    )
+    expect(done.attachments.filter((file) => file.stage === 'RECEIPTS')).toHaveLength(2)
   })
 
   it('prices a quote from the rate card', () => {

@@ -54,6 +54,7 @@ import {
   type ProofVcActionKey,
 } from '../ProofVcPolicyService'
 
+import { workEventService } from '../WorkEventService'
 import { credentialLifecycleService } from './CredentialLifecycleService'
 import { claimNamesOf, holderActivityService } from './HolderActivityService'
 import { defaultVerifierOf, SITE_VERIFIER_PREFIX } from './siteVerifier'
@@ -1365,6 +1366,16 @@ export class StageProofService {
     }
 
     outcomeOf('verified')
+    // The person who shared the card finished this step. Works with no outside system connected.
+    workEventService.record({
+      orgTenantId: params.orgTenantId,
+      caseId: params.workflowRunId || params.reference || params.requestId,
+      caseKind: stageAction,
+      activity: 'step.finished',
+      actorId: actorProof.userId,
+      source: 'credo',
+      outsideId: stageAction,
+    })
     return {
       requestId: params.requestId,
       holderDid: this.extractHolderDid(verificationResult),

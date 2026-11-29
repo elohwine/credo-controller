@@ -33,7 +33,22 @@ import {
 } from '@tabler/icons-react'
 
 import { MemberWorkFile, Row } from '../operations/OperationsRegisters'
-import type { EmployeeQualification, EmployeeRecord, OperationsApi, TeamMember } from '../operations/operationsApi'
+import { HolidayRules, PersonHoliday } from './LeavePanels'
+import { PersonAbsence, StaffDocuments } from './StaffRecordsPanels'
+import { PayrollInputs, PersonTime } from './TimePanels'
+import { OldSystemImport } from '../operations/OldSystemImport'
+import { HR_WHERE_IT_WENT } from '../connected/ConnectedPanels'
+import { HR_IMPORT_KIND_INFO } from '../../../src/config/accountsImport'
+
+import {
+  EMPLOYMENT_TYPE_LABELS,
+  type EmployeeHistoryEntry,
+  type EmployeeQualification,
+  type EmployeeRecord,
+  type EmploymentType,
+  type OperationsApi,
+  type TeamMember,
+} from '../operations/operationsApi'
 import {
   CARD_STATE_COLOR,
   CARD_STATE_LABEL,
@@ -189,6 +204,7 @@ export function PeopleDirectory({
   showPay = surface === 'portal',
   onOpenJob,
   onChanged,
+  saveCsv,
 }: {
   api: OperationsApi | null
   orgTenantId: string
@@ -200,6 +216,8 @@ export function PeopleDirectory({
   showPay?: boolean
   onOpenJob?: (runId: string) => void
   onChanged?: () => void
+  /** Saves a file: a download on the website, the share sheet on the phone. */
+  saveCsv?: (name: string, body: string) => Promise<void> | void
 }) {
   const [employees, setEmployees] = useState<EmployeeRecord[]>([])
   const [members, setMembers] = useState<TeamMember[]>([])
@@ -278,6 +296,10 @@ export function PeopleDirectory({
 
   const names = useMemo(
     () => Object.fromEntries(rows.filter((row) => row.userId).map((row) => [row.userId as string, row.name])),
+    [rows],
+  )
+  const colleagues = useMemo(
+    () => rows.filter((row) => row.employee).map((row) => ({ value: row.employee!.id, label: row.name })),
     [rows],
   )
 
@@ -470,8 +492,66 @@ export function PeopleDirectory({
         </SimpleGrid>
       )}
 
-      {canManage && rows.length > 0 && (
+      {(canManage || (showPay && rows.length > 0)) && (
         <Accordion variant="contained" radius="md">
+          {showPay && (
+            <Accordion.Item value="holiday-rules">
+              <Accordion.Control>
+                <Text size="sm" fw={500}>
+                  Holiday rules
+                </Text>
+              </Accordion.Control>
+              <Accordion.Panel>
+                <HolidayRules api={api} surface={surface} notify={notify} />
+              </Accordion.Panel>
+            </Accordion.Item>
+          )}
+          {showPay && (
+            <Accordion.Item value="payroll-inputs">
+              <Accordion.Control>
+                <Text size="sm" fw={500}>
+                  Payroll inputs
+                </Text>
+              </Accordion.Control>
+              <Accordion.Panel>
+                <PayrollInputs api={api} surface={surface} notify={notify} saveCsv={saveCsv} />
+              </Accordion.Panel>
+            </Accordion.Item>
+          )}
+          <Accordion.Item value="team-documents">
+            <Accordion.Control>
+              <Text size="sm" fw={500}>
+                Documents for everyone
+              </Text>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <StaffDocuments api={api} surface={surface} canEdit notify={notify} />
+            </Accordion.Panel>
+          </Accordion.Item>
+          {canManage && api && (
+            <Accordion.Item value="sensehr-import">
+              <Accordion.Control>
+                <Text size="sm" fw={500}>
+                  Bring in from SenseHR
+                </Text>
+              </Accordion.Control>
+              <Accordion.Panel>
+                <Text size="sm" c="dimmed" mb="sm">
+                  Bring in a file exported from SenseHR. To connect SenseHR directly, open Integrations.
+                </Text>
+                <OldSystemImport
+                  kinds={HR_IMPORT_KIND_INFO}
+                  surface={surface}
+                  notify={notify}
+                  preview={(kind, content) => api.previewHrImport(kind, content)}
+                  commit={(kind, content) => api.runHrImport(kind, content)}
+                  whereItWent={HR_WHERE_IT_WENT}
+                  onDone={() => void changed()}
+                />
+              </Accordion.Panel>
+            </Accordion.Item>
+          )}
+          {canManage && (
           <Accordion.Item value="card-rule">
             <Accordion.Control>
               <Text size="sm" fw={500}>
@@ -510,6 +590,7 @@ export function PeopleDirectory({
               </Stack>
             </Accordion.Panel>
           </Accordion.Item>
+          )}
         </Accordion>
       )}
 
@@ -547,6 +628,7 @@ export function PeopleDirectory({
             roleChoices={roleChoices}
             showPay={showPay}
             names={names}
+            colleagues={colleagues}
             notify={notify}
             onOpenJob={onOpenJob}
             onChanged={changed}
@@ -882,6 +964,7 @@ function PersonPanel({
   roleChoices,
   showPay,
   names,
+  colleagues,
   notify,
   onOpenJob,
   onChanged,
@@ -895,6 +978,8 @@ function PersonPanel({
   roleChoices: Array<{ value: string; label: string }>
   showPay: boolean
   names: Record<string, string>
+  /** Everyone with a staff record, for the line manager choice. */
+  colleagues: Array<{ value: string; label: string }>
   notify: Notify
   onOpenJob?: (runId: string) => void
   onChanged: () => Promise<void>
@@ -939,6 +1024,17 @@ function PersonPanel({
     skills: employee?.skills || [],
   })
   const [qualifications, setQualifications] = useState<EmployeeQualification[]>(employee?.qualifications || [])
+  const [job, setJob] = useState({
+    jobTitle: employee?.jobTitle || '',
+    department: employee?.department || '',
+    employmentType: employee?.employmentType || '',
+    startDate: employee?.startDate || '',
+    contractedHours: employee?.contractedHours ?? ('' as number | ''),
+    lineManagerId: employee?.lineManagerId || '',
+    emergencyContactName: employee?.emergencyContactName || '',
+    emergencyContactPhone: employee?.emergencyContactPhone || '',
+  })
+  const [history, setHistory] = useState<EmployeeHistoryEntry[] | null>(null)
   // Tax numbers stay out of the way unless the organisation records them.
   const [showTax, setShowTax] = useState(Boolean(employee?.nssaNumber || employee?.tin))
 
@@ -1003,6 +1099,21 @@ function PersonPanel({
       },
       'Saved',
     )
+  const saveEmployment = () =>
+    saveSection(
+      'employment',
+      {
+        ...job,
+        employmentType: job.employmentType as EmploymentType | '',
+        contractedHours: job.contractedHours === '' ? null : Number(job.contractedHours),
+      },
+      'Saved',
+    ).then(() => setHistory(null))
+  const loadHistory = () =>
+    run('history', async () => {
+      if (!api || !employee) return
+      setHistory(await api.employeeHistory(employee.id))
+    })
   const savePay = () => saveSection('pay', { baseSalary: Number(pay.salary) || 0, currency: pay.currency }, 'Pay saved')
   const saveTax = () =>
     saveSection(
@@ -1404,6 +1515,164 @@ function PersonPanel({
             )}
             {editDetails && saveButton('work', () => void saveWork())}
           </Stack>,
+        )}
+
+      {employee &&
+        (canManage || showPay) &&
+        section(
+          'employment',
+          'Employment',
+          [employee.jobTitle, employee.employmentType ? EMPLOYMENT_TYPE_LABELS[employee.employmentType as EmploymentType] : null]
+            .filter(Boolean)
+            .join(' · ') || 'Job title, start date, hours and line manager',
+          <Stack gap="sm">
+            <Group grow align="flex-start">
+              <TextInput
+                size={size}
+                label="Job title"
+                value={job.jobTitle}
+                readOnly={!editDetails}
+                onChange={(event) => setJob({ ...job, jobTitle: event.currentTarget.value })}
+              />
+              <TextInput
+                size={size}
+                label="Department"
+                value={job.department}
+                readOnly={!editDetails}
+                onChange={(event) => setJob({ ...job, department: event.currentTarget.value })}
+              />
+            </Group>
+            <Group grow align="flex-start">
+              <Select
+                size={size}
+                label="Employment type"
+                data={Object.entries(EMPLOYMENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
+                value={job.employmentType || null}
+                disabled={!editDetails}
+                clearable
+                onChange={(value) => setJob({ ...job, employmentType: (value ? String(value) : '') as EmploymentType | '' })}
+              />
+              <TextInput
+                size={size}
+                type="date"
+                label="Start date"
+                value={job.startDate}
+                readOnly={!editDetails}
+                onChange={(event) => setJob({ ...job, startDate: event.currentTarget.value })}
+              />
+            </Group>
+            <Group grow align="flex-start">
+              <NumberInput
+                size={size}
+                label="Contracted hours a week"
+                description="Holiday is worked out from these"
+                min={0}
+                max={80}
+                decimalScale={1}
+                value={job.contractedHours}
+                readOnly={!editDetails}
+                onChange={(value) => setJob({ ...job, contractedHours: value === '' ? '' : Number(value) })}
+              />
+              <Select
+                size={size}
+                label="Line manager"
+                searchable
+                clearable
+                data={colleagues.filter((option) => option.value !== employee.id)}
+                value={job.lineManagerId || null}
+                disabled={!editDetails}
+                onChange={(value) => setJob({ ...job, lineManagerId: value ? String(value) : '' })}
+              />
+            </Group>
+            <Group grow align="flex-start">
+              <TextInput
+                size={size}
+                label="Emergency contact"
+                value={job.emergencyContactName}
+                readOnly={!editDetails}
+                onChange={(event) => setJob({ ...job, emergencyContactName: event.currentTarget.value })}
+              />
+              <TextInput
+                size={size}
+                type="tel"
+                label="Their phone"
+                value={job.emergencyContactPhone}
+                readOnly={!editDetails}
+                onChange={(event) => setJob({ ...job, emergencyContactPhone: event.currentTarget.value })}
+              />
+            </Group>
+            {editDetails && saveButton('employment', () => void saveEmployment())}
+            {history === null ? (
+              <Button
+                size={size}
+                variant="subtle"
+                radius="xl"
+                style={{ alignSelf: 'flex-start' }}
+                loading={busy === 'history'}
+                onClick={() => void loadHistory()}
+              >
+                Show changes
+              </Button>
+            ) : history.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                No changes recorded yet.
+              </Text>
+            ) : (
+              <Stack gap={4}>
+                <Text size="sm" fw={500}>
+                  Changes
+                </Text>
+                {history.map((item, index) => (
+                  <Text key={`${item.changedAt}-${item.field}-${index}`} size="xs" c="dimmed">
+                    {new Date(item.changedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · {item.field}:{' '}
+                    {item.oldValue ? `${item.field === 'Employment type' ? EMPLOYMENT_TYPE_LABELS[item.oldValue as EmploymentType] || item.oldValue : item.oldValue} → ` : ''}
+                    {item.newValue
+                      ? item.field === 'Employment type'
+                        ? EMPLOYMENT_TYPE_LABELS[item.newValue as EmploymentType] || item.newValue
+                        : item.newValue
+                      : 'cleared'}
+                    {item.changedBy ? ` (by ${item.changedBy})` : ''}
+                  </Text>
+                ))}
+              </Stack>
+            )}
+          </Stack>,
+        )}
+
+      {employee &&
+        (canManage || showPay) &&
+        section(
+          'holiday',
+          'Holiday',
+          'Allowance, booked days and what is left',
+          <PersonHoliday api={api} employeeId={employee.id} surface={surface} canEdit={showPay} notify={notify} />,
+        )}
+
+      {employee &&
+        (canManage || showPay) &&
+        section(
+          'absence',
+          'Absence',
+          'Sickness and other time off you record',
+          <PersonAbsence api={api} employeeId={employee.id} surface={surface} canEdit notify={notify} />,
+        )}
+
+      {employee &&
+        (canManage || showPay) &&
+        section(
+          'documents',
+          'Documents',
+          'Contract, policies and what they have signed',
+          <StaffDocuments api={api} employeeId={employee.id} surface={surface} canEdit notify={notify} />,
+        )}
+
+      {employee &&
+        (canManage || showPay) &&
+        section(
+          'time',
+          'Time',
+          'Hours clocked each week and whether the week is approved',
+          <PersonTime api={api} employeeId={employee.id} surface={surface} canEdit notify={notify} />,
         )}
 
       {employee &&
