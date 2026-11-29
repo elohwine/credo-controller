@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { useRouter } from 'next/router';
 import { Alert, Badge, Button, Card, Collapse, Group, Image, NumberInput, Paper, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
@@ -9,6 +9,7 @@ import { getPreferredTenantToken } from '@/utils/portalTenant';
 import { financePathForChainMember, purchaseReceiptLine, type PurchaseReceipt } from '@/components/finance/jobAuditTrail';
 import { type WorkFamilyMember } from '@/components/finance/financeStages';
 import { getPortalTask } from '@/lib/portalContext';
+import { EnvContext } from '@/pages/_app';
 import { registerLinkedTaskPath, TASK_CONTEXT_KEY } from '../../../shared/taskContext';
 import type { RelatedWorkLink } from '../../../shared/relatedWork';
 import { jobBillingPath } from '../../../shared/relatedWork';
@@ -253,7 +254,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
     onChangedRef.current = onChanged;
     const wasHeldRef = useRef(false);
 
-    const backend = ((typeof window !== 'undefined' && (window as any).__ENV?.NEXT_PUBLIC_VC_REPO) as string) || 'http://localhost:3000';
+    const backend = useContext(EnvContext).NEXT_PUBLIC_VC_REPO || '';
     const token = () => getOrgScopedToken() || getPreferredTenantToken();
     const xeroLines = useXeroBooksLines(backend, token(), [
         ...(view?.billing?.obligationIds || []),
@@ -262,7 +263,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
 
     const load = useCallback(async () => {
         const t = token();
-        if (!t || !runId) return;
+        if (!t || !runId || !backend) return;
         try {
             const { data } = await axios.get<View>(`${backend}/workflows/runs/${runId}/handoffs`, { headers: { Authorization: `Bearer ${t}` } });
             const next: View | null = data && Array.isArray((data as View).available) ? data : null;
@@ -422,12 +423,12 @@ export function RequestMaterials({ runId, refreshKey, onChanged }: {
     const [values, setValues] = useState<Record<string, string | number>>({})
     const [starting, setStarting] = useState(false)
     const [error, setError] = useState<string | null>(null)
-    const backend = ((typeof window !== 'undefined' && (window as any).__ENV?.NEXT_PUBLIC_VC_REPO) as string) || 'http://localhost:3000'
+    const backend = useContext(EnvContext).NEXT_PUBLIC_VC_REPO || ''
     const token = () => getOrgScopedToken() || getPreferredTenantToken()
 
     const load = useCallback(async () => {
         const t = token()
-        if (!t || !runId) return
+        if (!t || !runId || !backend) return
         try {
             const { data } = await axios.get<View>(`${backend}/workflows/runs/${runId}/handoffs`, { headers: { Authorization: `Bearer ${t}` } })
             const available = Array.isArray(data?.available) ? data.available : []

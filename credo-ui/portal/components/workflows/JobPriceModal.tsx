@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import axios from 'axios'
 import { Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
@@ -7,11 +7,8 @@ import { getPreferredTenantToken } from '@/utils/portalTenant'
 import { PhoneField } from '../../../shared/PhoneField'
 import JobPaymentPlanFields, { DEFAULT_JOB_PAYMENT_PLAN, jobPaymentPlanBody, type JobPaymentPlan } from './JobPaymentPlanFields'
 import { usePortalOperations } from '@/lib/operations'
+import { EnvContext } from '@/pages/_app'
 import { RateCardPicker } from '../../../shared/operations/RateCardPicker'
-
-function backendUrl(): string {
-  return ((window as any).__ENV?.NEXT_PUBLIC_VC_REPO as string) || 'http://localhost:3000'
-}
 
 interface JobPriceModalProps {
   job: any
@@ -27,6 +24,7 @@ interface JobPriceModalProps {
  */
 export default function JobPriceModal({ job, opened, onClose, onSaved }: JobPriceModalProps) {
   const { api: operations } = usePortalOperations()
+  const backend = useContext(EnvContext).NEXT_PUBLIC_VC_REPO || ''
   const input = job?.input || {}
   const [noCharge, setNoCharge] = useState(false)
   const [amount, setAmount] = useState<number | string>('')
@@ -78,7 +76,7 @@ export default function JobPriceModal({ job, opened, onClose, onSaved }: JobPric
     setSaving(true)
     setError(null)
     try {
-      const { data } = await axios.put(`${backendUrl()}/workflows/runs/${encodeURIComponent(job.id)}/billing`, body, {
+      const { data } = await axios.put(`${backend}/workflows/runs/${encodeURIComponent(job.id)}/billing`, body, {
         headers: {
           Authorization: `Bearer ${token}`,
           'x-idempotency-key': `job-price:${job.id}:${nonce}:${JSON.stringify(body)}`,
