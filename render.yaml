@@ -61,6 +61,18 @@ services:
       # The phone app is not hosted yet, so invite links open the portal's join page.
       - key: INVITE_JOIN_URL
         value: https://ldk-ifacilities-portal.onrender.com/auth/join
+      # Jobs mailbox (info@sgkconstruction.co.uk). Set in the Render dashboard; never commit the values.
+      # ORG_TENANT_ID is SGK's organisation id in this deployment's database, not the local one.
+      - key: MICROSOFT_GRAPH_TENANT_ID
+        sync: false
+      - key: MICROSOFT_GRAPH_CLIENT_ID
+        sync: false
+      - key: MICROSOFT_GRAPH_CLIENT_SECRET
+        sync: false
+      - key: MICROSOFT_GRAPH_PRIMARY_MAILBOX
+        sync: false
+      - key: MICROSOFT_GRAPH_ORG_TENANT_ID
+        sync: false
 
   - type: web
     name: ldk-ifacilities-portal

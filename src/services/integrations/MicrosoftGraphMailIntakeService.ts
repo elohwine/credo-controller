@@ -59,7 +59,8 @@ export function mailboxRedirectUri(env: NodeJS.ProcessEnv = process.env): string
 }
 
 function portalMailboxReturn(query: string, env: NodeJS.ProcessEnv = process.env): string {
-  const base = String(env.PORTAL_URL || 'http://localhost:5000').replace(/\/$/, '')
+  // Render sets PORTAL_UI_URL; without the fallback Microsoft would send the owner back to localhost.
+  const base = String(env.PORTAL_URL || env.PORTAL_UI_URL || 'http://localhost:5000').replace(/\/$/, '')
   return `${base}/integrations?${query}`
 }
 

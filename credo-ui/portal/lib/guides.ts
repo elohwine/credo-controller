@@ -17,16 +17,24 @@ export function makeGuideClient(backend: string): GuideClient {
 
 /** Guide progress belongs to the person, so it always uses the personal wallet session. */
 export function useGuideClient(): GuideClient {
+  return useGuideBackend().client
+}
+
+/** The client, and whether the runtime settings have loaded. Before then the backend is only a guess. */
+function useGuideBackend(): { client: GuideClient; known: boolean } {
   const env = useContext(EnvContext)
+  const known = Boolean(env?.NEXT_PUBLIC_VC_REPO)
   const backend = env?.NEXT_PUBLIC_VC_REPO || 'http://localhost:3000'
-  return useMemo(() => makeGuideClient(backend), [backend])
+  const client = useMemo(() => makeGuideClient(backend), [backend])
+  return { client, known }
 }
 
 export function useAppGuides() {
-  const client = useGuideClient()
+  const { client, known } = useGuideBackend()
   const [account, setAccount] = useState<string | null>(null)
   useEffect(() => {
     setAccount(getPersonalWalletTenantId() || null)
   }, [])
-  return { ...useGuides(account ? client : null, account), client }
+  // Load only once the real backend is known, so the first render does not call localhost.
+  return { ...useGuides(account && known ? client : null, account), client }
 }
