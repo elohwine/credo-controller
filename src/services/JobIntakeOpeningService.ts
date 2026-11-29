@@ -104,10 +104,48 @@ export class JobIntakeOpeningService {
     return undefined
   }
 
-  /** An old-system job keeps the date it came in, so the Jobs list reads in the order it happened. */
+  /**
+   * Emailed jobs read before the email time was kept carry the time the mailbox was read.
+   * Gives each one the time its first email arrived. Safe to run on every mailbox read.
+   */
+  public keepEmailDates(orgTenantId: string): number {
+    try {
+      return DatabaseManager.getDatabase()
+        .prepare(
+          `UPDATE workflow_runs
+              SET created_at = (
+                SELECT datetime(MIN(m.received_at)) FROM job_intakes i
+                  JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+                 WHERE i.workflow_run_id = workflow_runs.id)
+            WHERE id IN (
+              SELECT i.workflow_run_id FROM job_intakes i
+               WHERE i.tenant_id = ? AND i.workflow_run_id IS NOT NULL AND i.source_message_id IS NOT NULL)
+              AND EXISTS (
+                SELECT 1 FROM job_intakes i
+                  JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+                 WHERE i.workflow_run_id = workflow_runs.id)`,
+        )
+        .run(orgTenantId).changes
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the read time as their date')
+      return 0
+    }
+  }
+
+  /** The time the email that made this job arrived, in the same form as `created_at`. */
+  private emailReceivedAt(intake: JobIntakeRecord): string | undefined {
+    const first = jobIntakeRepository.mailThread(intake.tenantId, intake.id).find((entry) => entry.direction === 'in')
+    return sqliteTime(first?.receivedAt)
+  }
+
+  /** An old-system or emailed job keeps the date it came in, so the Jobs list reads in the order it happened. */
   private keepOriginalDate(runId: string, intake: JobIntakeRecord): void {
-    if (intake.payload.sourceType !== 'import') return
-    const received = sqliteTime((intake.payload.importedDetails as any)?.receivedAt) || sqliteTime(intake.payload.scheduledDate)
+    const received =
+      intake.payload.sourceType === 'import'
+        ? sqliteTime((intake.payload.importedDetails as any)?.receivedAt) || sqliteTime(intake.payload.scheduledDate)
+        : intake.payload.sourceType === 'email'
+          ? this.emailReceivedAt(intake)
+          : undefined
     if (!received) return
     try {
       DatabaseManager.getDatabase().prepare('UPDATE workflow_runs SET created_at = ? WHERE id = ?').run(received, runId)

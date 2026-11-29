@@ -723,9 +723,14 @@ export function actorDisplay(
     return `${options.assigneeName} (assigned field worker)`
   }
   const isWorkerStep = options.stageAction ? FIELD_WORKER_STAGE_ACTIONS.includes(options.stageAction) : false
-  if (!actor || actorNeedsAssignment(actor)) {
-    if (isWorkerStep && options.assigneeName) return `${options.assigneeName} (assigned field worker)`
-    if (!actor) return 'Nobody chosen yet — set under Who does what'
+  const chosenOnTheJob = isWorkerStep || options.stageAction === 'assign_field_worker'
+  const guessedWorker =
+    actor?.mode === 'role_fallback' &&
+    ['field_worker', 'technician', 'driver', 'inspector'].includes(String(actor.role || ''))
+  if (!actor || actor.mode === 'unassigned' || (chosenOnTheJob && (actorNeedsAssignment(actor) || guessedWorker))) {
+    if (chosenOnTheJob && options.assigneeName) return `${options.assigneeName} (assigned field worker)`
+    if (chosenOnTheJob) return 'Nobody chosen yet'
+    if (!actor || actor.mode === 'unassigned') return 'Nobody chosen yet — set under Who does what'
   }
   if (!actor) return 'Nobody chosen yet'
   const name = stagePersonName(actor.userId, options.people)

@@ -39,7 +39,10 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconArchive,
+  IconMail,
+  IconInbox,
 } from '@tabler/icons-react'
+import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { StatTile } from '../../../shared/StatTile'
 import JobCardDetail from './JobCardDetail'
 import NewJobModal from './NewJobModal'
@@ -68,6 +71,27 @@ import { DataTable, useClientList, useListState, type DataColumn } from '../../.
 import type { SortValue } from '../../../../src/config/listPage'
 
 const PAGE = 50
+const JOBS_REFRESH_MS = 60_000
+
+const jobReceivedAt = (job: JobCard) => String(job.created_at || (job as any).createdAt || '')
+const receivedWords = (job: JobCard) => {
+  const at = Date.parse(jobReceivedAt(job))
+  return Number.isFinite(at)
+    ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '—'
+}
+const sourceBadge = (job: JobCard) => {
+  const source = fieldJobSourceOf(fieldJobInput(job))
+  return (
+    <Badge
+      variant="light"
+      color={source === 'email' ? 'blue' : source === 'import' ? 'cyan' : source === 'booking' ? 'teal' : 'gray'}
+      leftSection={source === 'email' ? <IconMail size={12} /> : undefined}
+    >
+      {fieldJobSourceLabel(source)}
+    </Badge>
+  )
+}
 
 const JOB_SORTS: Record<string, SortValue<JobCard>> = {
     job: (job) => String(fieldJobInput(job).reference || job.id),
@@ -75,6 +99,8 @@ const JOB_SORTS: Record<string, SortValue<JobCard>> = {
     address: (job) => fieldJobInput(job).location,
     assigned: (job) => fieldJobAssigneeId(job),
     scheduled: (job) => fieldJobInput(job).scheduledDate || job.created_at,
+    received: (job) => jobReceivedAt(job),
+    source: (job) => fieldJobSourceLabel(fieldJobSourceOf(fieldJobInput(job))),
     status: (job) => fieldJobCategory(job),
 }
 
@@ -187,12 +213,19 @@ export default function JobCardsBoard() {
 
     // The backend address can change while a load is still running; only the newest load may fill the list.
   const fetchSeq = useRef(0)
-    const fetchJobs = useCallback(async () => {
+  const loadingRef = useRef(false)
+    const fetchJobs = useCallback(async (options?: { quiet?: boolean } | React.MouseEvent) => {
   if (!env.NEXT_PUBLIC_VC_REPO) return
+    // A background refresh never interrupts a load the person asked for, and never shows a spinner or error.
+    const quiet = Boolean(options && 'quiet' in options && options.quiet)
+    if (quiet && loadingRef.current) return
     const seq = ++fetchSeq.current
     const stale = () => seq !== fetchSeq.current
-    setLoading(true)
-    setJobsLoadError(null)
+    if (!quiet) {
+      loadingRef.current = true
+      setLoading(true)
+      setJobsLoadError(null)
+    }
         try {
       const credoBackend = env.NEXT_PUBLIC_VC_REPO
 
@@ -276,7 +309,7 @@ export default function JobCardsBoard() {
         return fresh || current
       })
         } catch (err) {
-      if (stale()) return
+      if (stale() || quiet) return
       console.error('Failed to fetch job cards:', err)
       const message = axios.isAxiosError(err)
         ? String(err.response?.data?.error || err.response?.data?.message || err.message)
@@ -288,12 +321,26 @@ export default function JobCardsBoard() {
         color: 'red',
       })
         } finally {
-      if (!stale()) setLoading(false)
+      if (!quiet) loadingRef.current = false
+      if (!stale() && !quiet) setLoading(false)
         }
   }, [env.NEXT_PUBLIC_VC_REPO, limit])
 
     useEffect(() => {
     fetchJobs()
+  }, [fetchJobs])
+
+  // Emailed and booked jobs arrive on the server at any time; keep the open list current.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void fetchJobs({ quiet: true })
+    }
+    const timer = window.setInterval(refresh, JOBS_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [fetchJobs])
 
   const router = useRouter()
@@ -484,6 +531,15 @@ export default function JobCardsBoard() {
                 )
             },
         },
+        {
+          key: 'received',
+          title: 'Received',
+          sortable: true,
+          firstDir: 'desc',
+          nowrap: true,
+          render: (job) => receivedWords(job),
+        },
+        { key: 'source', title: 'Source', sortable: true, nowrap: true, render: (job) => sourceBadge(job) },
         { key: 'customer', title: 'Client', sortable: true, render: (job) => jobInput(job).clientName || 'Unknown client' },
         {
           key: 'description',
@@ -626,6 +682,7 @@ export default function JobCardsBoard() {
                         members={teamMembers}
                         notify={notify}
                         onStarted={() => setTimeout(fetchJobs, 800)}
+                        onMailRead={() => void fetchJobs({ quiet: true })}
                     />
                 </Paper>
             )}
@@ -784,6 +841,13 @@ export default function JobCardsBoard() {
 
                                 <Stack gap="xs" mb="lg">
                                     <Group gap={6} mt="xs">
+                                        <IconInbox size={14} color="var(--mantine-color-dimmed)" />
+                        <Text size="xs" c="dimmed">
+                          Received: {receivedWords(job)}
+                        </Text>
+                        {sourceBadge(job)}
+                                    </Group>
+                                    <Group gap={6}>
                                         <IconMapPin size={14} color="var(--mantine-color-dimmed)" />
                         <Text size="xs" c="dimmed">
                           {location}

@@ -981,13 +981,35 @@ export default function OrganizationActorsPage() {
                 const own = workflow.stages.filter((stage) => !stage.moneyStep)
                 const money = workflow.stages.filter((stage) => stage.moneyStep)
                 const onTheJob = plainRequestName(workflow) === 'Jobs'
-                const assignHere = onTheJob ? [] : own.filter((stage) => !stage.askedOnFirstUse)
+                const chosenOnTheJob = new Set([
+                  'assign_field_worker',
+                  'inspect_site',
+                  'assess_risk',
+                  'confirm_arrival',
+                  'start_job',
+                  'capture_evidence',
+                ])
+                const assignHere = own.filter(
+                  (stage) => !stage.askedOnFirstUse && !(onTheJob && chosenOnTheJob.has(stage.stageAction)),
+                )
                 if (isPurchaseRequests(workflow) && assignHere.length === 0) return null
+                const explicitChoice = new Set([
+                  'configured_user',
+                  'configured_wallet',
+                  'configured_role',
+                  'main_person',
+                  'policy_fallback',
+                  'shared_finance',
+                ])
                 const namedOnTheJob = onTheJob
                   ? own
-                      .filter((stage) => stage.actor.userId || stage.actor.walletTenantId)
+                      .filter(
+                        (stage) =>
+                          explicitChoice.has(stage.actor.mode) && (stage.actor.userId || stage.actor.walletTenantId),
+                      )
                       .map((stage) => `${shortStepTitle(stage.stageAction, stage.title)}: ${personName(members, stage.actor.userId || stage.actor.walletTenantId || '', meUserId)}`)
                   : []
+                const jobSteps = onTheJob ? own.filter((stage) => chosenOnTheJob.has(stage.stageAction)) : []
                 const overridden = money.filter((stage) => stage.default?.enabled)
                 const open = Boolean(moneyOverrideOpen[workflow.workflowType]) || overridden.length > 0
                 const showMoney = !isPurchaseRequests(workflow) && money.length > 0
@@ -998,10 +1020,17 @@ export default function OrganizationActorsPage() {
                     </Text>
                     <Stack gap="md">
                       {onTheJob && (
-                        <Text size="sm" c="dimmed">
-                          Who goes out and who checks the work is asked when you create a job.
-                          {namedOnTheJob.length > 0 ? ` Right now, ${namedOnTheJob.join('. ')}.` : ''}
-                        </Text>
+                        <Stack gap={4}>
+                          <Text size="sm" c="dimmed">
+                            Who goes out is chosen on each job. There is no default field worker.
+                            {namedOnTheJob.length > 0 ? ` Set here: ${namedOnTheJob.join('. ')}.` : ''}
+                          </Text>
+                          {jobSteps.map((stage) => (
+                            <Text key={stage.stageAction} size="sm">
+                              {shortStepTitle(stage.stageAction, stage.title)} · Chosen on each job
+                            </Text>
+                          ))}
+                        </Stack>
                       )}
                       {!onTheJob && own.some((stage) => stage.askedOnFirstUse) && (
                         <Text size="sm" c="dimmed">

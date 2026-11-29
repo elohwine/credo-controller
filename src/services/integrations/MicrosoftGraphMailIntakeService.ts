@@ -321,6 +321,12 @@ export class MicrosoftGraphMailIntakeService {
     const config = this.configOf()
     const result: MailSyncResult = { imported: 0, repeats: 0, replies: 0, alreadySaved: 0, skipped: 0, failed: 0 }
     if (!config) return { ...result, error: 'The jobs mailbox is not connected.' }
+    // No saved sign-in: do not call Graph as the app. That answer is a 403, and the mailbox
+    // has to open Microsoft itself the first time.
+    if (this.hasSignInColumns() && !this.signInRow(config)?.refreshToken) {
+      this.saveState(config, { error: null })
+      return { ...result, error: 'Sign in to the jobs mailbox.' }
+    }
     try {
       await this.readFolder(config, config.folder, config.mailbox, result, (message) => this.importMessage(config, message))
       if (config.readSent) {
@@ -330,6 +336,8 @@ export class MicrosoftGraphMailIntakeService {
         )
       }
       this.saveState(config, { error: null, imported: result.imported, repeats: result.repeats })
+      const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
+      jobIntakeOpeningService.keepEmailDates(config.orgTenantId)
       return result
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

@@ -686,6 +686,7 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       {
         reference,
         requestId: 'REQ-2',
+        assigneeId: workerUserId,
         amount: 40,
         clientName: 'Walk-in client',
         customerMsisdn: '0771234567',
@@ -750,10 +751,11 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
   test('an internal job with no client to charge does not start payment collection at all', async () => {
     const org = seedOrganization({ name: 'Internal Works Co' })
     addRole(org.organizationId, 'Field Worker')
+    const internalWorker = `worker-c-${Date.now()}`
     addMember({
       orgTenantId: org.orgTenantId,
       organizationId: org.organizationId,
-      userId: `worker-c-${Date.now()}`,
+      userId: internalWorker,
       role: 'field_worker',
     })
     const fept = configureFeptTemplate(org.orgTenantId)
@@ -764,6 +766,7 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       {
         reference: 'INT-1',
         requestId: 'REQ-3',
+        assigneeId: internalWorker,
         amount: 40,
         payoutAmount: 25,
         requireSiteInspection: false,
@@ -805,7 +808,9 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
 describe('FEPT chain — a booked job is priced by the office, then billed', () => {
   let org: SeededOrganization
   let workflowId: string
+  const bookedWorker = `worker-p-${Date.now()}`
   const quick = {
+    assigneeId: bookedWorker,
     requireSiteInspection: false,
     requireRiskAssessment: 'false',
     requireArrivalProof: false,
@@ -817,7 +822,7 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
     org = seedOrganization({ name: 'Booked Works Co' })
     addRole(org.organizationId, 'Field Worker')
     addRole(org.organizationId, 'Finance Manager')
-    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: `worker-p-${Date.now()}`, role: 'field_worker' })
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: bookedWorker, role: 'field_worker' })
     addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, role: 'finance_manager' })
     addPaymentService(org.orgTenantId, 'EcoCash')
     const fept = configureFeptTemplate(org.orgTenantId, { paymentModes: ['ecocash'] })
@@ -1147,11 +1152,12 @@ describe('FEPT chain — recovery', () => {
 
   test('a failed run can be retried from the step that failed without repeating earlier steps', async () => {
     const org = seedOrganization({ name: 'Retry Works Co' })
+    const retryWorker = `worker-r-${Date.now()}`
     addRole(org.organizationId, 'Field Worker')
     addMember({
       orgTenantId: org.orgTenantId,
       organizationId: org.organizationId,
-      userId: `worker-r-${Date.now()}`,
+      userId: retryWorker,
       role: 'field_worker',
     })
     const fept = configureFeptTemplate(org.orgTenantId)
@@ -1172,6 +1178,7 @@ describe('FEPT chain — recovery', () => {
         {
           reference: 'INT-RETRY',
           requestId: 'REQ-RETRY',
+          assigneeId: retryWorker,
           amount: 40,
           payoutAmount: 40,
           requireSiteInspection: false,

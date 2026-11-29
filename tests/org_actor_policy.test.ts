@@ -64,10 +64,13 @@ describe('OrgWorkflowActorService — fallback policy', () => {
     expect(policy.useBuiltInRoleFallbacks).toBe(true)
     expect(policy.defaultChain).toEqual([])
 
-    const actor = resolve(org.orgTenantId)
+    const actor = resolve(org.orgTenantId, 'review_completion')
     expect(actor.mode).toBe('owner_fallback')
     expect(actor.userId).toBe(org.ownerUserId)
-    // Who goes out is asked on the job, so the owner standing in does not block setup.
+    // Who goes out is chosen on the job. The owner is not filled in, and setup is not blocked.
+    const worker = resolve(org.orgTenantId)
+    expect(worker.mode).toBe('unassigned')
+    expect(worker.userId).toBeUndefined()
     expect(stageItem(org.orgTenantId)?.status).toBe('optional')
     expect(stageItem(org.orgTenantId)?.askedOnFirstUse).toBe(true)
     expect(stageItem(org.orgTenantId)?.actionPath).toBe('/organization/actors')
@@ -133,17 +136,25 @@ describe('OrgWorkflowActorService — fallback policy', () => {
   test('built-in role order can be switched off; owner fallback can be disabled', () => {
     const strict = seedOrganization({ name: 'Strict Ltd' })
     addRole(strict.organizationId, 'Field Worker')
+    addRole(strict.organizationId, 'Supervisor')
     configureFeptTemplate(strict.orgTenantId)
     addMember({ orgTenantId: strict.orgTenantId, organizationId: strict.organizationId, role: 'field_worker' })
+    addMember({ orgTenantId: strict.orgTenantId, organizationId: strict.organizationId, role: 'supervisor' })
 
-    // Built-in order routes assign_field_worker to the field_worker member.
-    expect(resolve(strict.orgTenantId).mode).toBe('role_fallback')
+    // Who goes out is chosen on the job. A field worker on the team is not a default.
+    const worker = resolve(strict.orgTenantId, 'assign_field_worker')
+    expect(worker.mode).toBe('unassigned')
+    expect(worker.userId).toBeUndefined()
+
+    const review = () => resolve(strict.orgTenantId, 'review_completion')
+    expect(review().mode).toBe('role_fallback')
 
     orgWorkflowActorService.savePolicy(strict.orgTenantId, { useBuiltInRoleFallbacks: false })
-    expect(resolve(strict.orgTenantId).mode).toBe('owner_fallback')
+    expect(review().mode).toBe('owner_fallback')
+    expect(resolve(strict.orgTenantId).mode).toBe('unassigned')
 
     orgWorkflowActorService.savePolicy(strict.orgTenantId, { ownerFallbackEnabled: false })
-    const actor = resolve(strict.orgTenantId)
+    const actor = resolve(strict.orgTenantId, 'review_completion')
     expect(actor.mode).toBe('unassigned')
     expect(actor.userId).toBeUndefined()
 
@@ -151,9 +162,10 @@ describe('OrgWorkflowActorService — fallback policy', () => {
     expect(item?.status).toBe('optional')
     expect(item?.askedOnFirstUse).toBe(true)
 
-    // Re-enabling built-in order resolves it again without touching the owner switch.
+    // Re-enabling built-in order resolves the review again. Who goes out stays unset.
     orgWorkflowActorService.savePolicy(strict.orgTenantId, { useBuiltInRoleFallbacks: true })
-    expect(resolve(strict.orgTenantId).mode).toBe('role_fallback')
+    expect(review().mode).toBe('role_fallback')
+    expect(resolve(strict.orgTenantId).mode).toBe('unassigned')
     expect(orgWorkflowActorService.getPolicy(strict.orgTenantId).ownerFallbackEnabled).toBe(false)
   })
 

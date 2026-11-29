@@ -62,7 +62,8 @@ export interface SenseHrConnectionStatus {
   absences: boolean
 }
 
-const portalHome = () => (process.env.CREDENTIS_PORTAL_URL || 'http://localhost:5000').replace(/\/$/, '')
+const portalHome = () =>
+  String(process.env.PORTAL_URL || process.env.PORTAL_UI_URL || process.env.CREDENTIS_PORTAL_URL || 'http://localhost:5000').replace(/\/$/, '')
 /** Xero sends the browser back to Books, where Connect was pressed. */
 const xeroReturn = (query: string) => `${portalHome()}/integrations?${query}`
 

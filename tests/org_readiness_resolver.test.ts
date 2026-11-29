@@ -85,7 +85,9 @@ describe('WorkflowReadinessService — owner-only organization', () => {
 
     addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, role: 'field_worker' })
     report = workflowReadinessService.evaluateTemplate(org.orgTenantId, 'field_execution_fept')
-    expect(itemByKey(report.items, 'stage_actor:assign_field_worker')?.status).toBe('ready')
+    // A field worker on the team is not assigned to every job.
+    expect(itemByKey(report.items, 'stage_actor:assign_field_worker')?.status).toBe('optional')
+    expect(itemByKey(report.items, 'stage_actor:assign_field_worker')?.askedOnFirstUse).toBe(true)
     expect(report.ready).toBe(true)
     expect(report.blocking).toHaveLength(0)
   })

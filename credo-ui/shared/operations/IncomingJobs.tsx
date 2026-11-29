@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, Stack, Text } from '@mantine/core'
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
 import { JobScheduleFields } from './JobScheduleFields'
 import { openBase64File } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
-import { readableDate, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
+import { readableDate, readableDateTime, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
+
+/** How often an open page checks the mailbox status; the server itself reads mail every two minutes. */
+const MAIL_REFRESH_MS = 60_000
 
 export interface IncomingJobsMember {
   userId: string
@@ -28,6 +31,7 @@ export function IncomingJobs({
   members,
   notify,
   onStarted,
+  onMailRead,
   refreshKey,
   /** Mailbox status only: the jobs themselves are listed with the other jobs. */
   mailboxOnly,
@@ -39,6 +43,8 @@ export function IncomingJobs({
   members: IncomingJobsMember[]
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onStarted?: (runId: string) => void
+  /** Called when the server has read new mail, so the jobs list can reload. */
+  onMailRead?: () => void
   refreshKey?: number
   mailboxOnly?: boolean
   focusId?: string | null
@@ -78,37 +84,74 @@ export function IncomingJobs({
     [members, names],
   )
 
-  const load = useCallback(async () => {
-    if (!api) return
-    setLoading(true)
-    try {
-      const [rows, status] = await Promise.all([api.intakes(), api.mailStatus().catch(() => null)])
-      setItems(rows.filter((item) => item.status !== 'assigned'))
-      setMail(status)
-      setLoaded(true)
-    } catch (error) {
-      notify(error instanceof Error ? error.message : 'Could not load incoming jobs', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }, [api, notify])
+  const lastReadAt = useRef<string | null | undefined>(undefined)
+  const onMailReadRef = useRef(onMailRead)
+  onMailReadRef.current = onMailRead
+
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!api) return
+      if (!quiet) setLoading(true)
+      try {
+        const [rows, status] = await Promise.all([api.intakes(), api.mailStatus().catch(() => null)])
+        setItems(rows.filter((item) => item.status !== 'assigned'))
+        setMail(status)
+        setLoaded(true)
+        // The server reads the mailbox on its own timer; when it has read again, the jobs list may have new jobs.
+        const readAt = status?.connected ? status.lastReadAt || null : null
+        if (lastReadAt.current !== undefined && readAt && readAt !== lastReadAt.current) onMailReadRef.current?.()
+        lastReadAt.current = readAt
+      } catch (error) {
+        if (!quiet) notify(error instanceof Error ? error.message : 'Could not load incoming jobs', 'error')
+      } finally {
+        if (!quiet) setLoading(false)
+      }
+    },
+    [api, notify],
+  )
 
   useEffect(() => {
     void load()
   }, [load, refreshKey])
 
   useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void load(true)
+    }
+    const timer = window.setInterval(refresh, MAIL_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  useEffect(() => {
     if (focusId) setOpen(focusId)
   }, [focusId])
 
+  const needsMailboxSignIn = Boolean(mail?.connected && mail.signedIn === false)
+
+  const signInToMailbox = async () => {
+    if (!api) return
+    setSyncing(true)
+    try {
+      window.location.assign((await api.mailSignIn()).url)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The mailbox sign-in could not be opened.', 'error')
+      setSyncing(false)
+    }
+  }
+
   const readMailbox = async () => {
     if (!api) return
+    if (needsMailboxSignIn) {
+      await signInToMailbox()
+      return
+    }
     setSyncing(true)
     try {
       const result = await api.mailSync()
       if (result.error) notify(result.error, 'error')
       else notify(result.imported || result.repeats ? `${result.imported + result.repeats} new job email(s) saved` : 'No new job emails', 'success')
       await load()
+      if (result.imported || result.repeats) onMailRead?.()
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not read the mailbox', 'error')
     } finally {
@@ -153,15 +196,22 @@ export function IncomingJobs({
   return (
     <Stack gap="sm">
       {!focusId && <Group justify="space-between" wrap="nowrap" align="center">
-        <Text size="sm" c="dimmed" style={{ flex: 1 }}>
-          {mail?.connected
-            ? `Jobs mailbox ${mail.mailbox}: read ${mail.lastReadAt ? readableDate(mail.lastReadAt) : 'not yet'}`
-            : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
-        </Text>
+        <Stack gap={2} style={{ flex: 1 }}>
+          <Text size="sm" c="dimmed">
+            {needsMailboxSignIn
+              ? `Sign in as ${mail?.mailbox || 'the jobs mailbox'} so jobs sent by email come in.`
+              : mail?.connected
+                ? `Jobs mailbox ${mail.mailbox}`
+                : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
+          </Text>
+          {mail?.connected && !needsMailboxSignIn && (
+            <Text size="sm">Last sync {readableDateTime(mail.lastReadAt)}</Text>
+          )}
+        </Stack>
         <Group gap="xs" wrap="nowrap">
           {mail?.connected && (
-            <Button size={size} variant="light" leftSection={<IconMail size={18} />} loading={syncing} onClick={() => void readMailbox()}>
-              Read mailbox
+            <Button size={size} variant={needsMailboxSignIn ? 'filled' : 'light'} leftSection={<IconMail size={18} />} loading={syncing} onClick={() => void (needsMailboxSignIn ? signInToMailbox() : readMailbox())}>
+              {needsMailboxSignIn ? 'Sign in' : 'Read mailbox'}
             </Button>
           )}
           <Button size={size} variant="subtle" leftSection={<IconRefresh size={18} />} loading={loading} onClick={() => void load()}>
@@ -169,7 +219,7 @@ export function IncomingJobs({
           </Button>
         </Group>
       </Group>}
-      {!focusId && mail?.lastError && (
+      {!focusId && mail?.lastError && !needsMailboxSignIn && (
         <Alert color="orange" variant="light" title="The mailbox could not be read">
           {mail.lastError}
         </Alert>

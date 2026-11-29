@@ -73,6 +73,13 @@ services:
         sync: false
       - key: MICROSOFT_GRAPH_ORG_TENANT_ID
         sync: false
+      # Xero. The redirect must be this API's public callback, never localhost. Values stay in the dashboard.
+      - key: XERO_CLIENT_ID
+        sync: false
+      - key: XERO_CLIENT_SECRET
+        sync: false
+      - key: XERO_REDIRECT_URI
+        sync: false
 
   - type: web
     name: ldk-ifacilities-portal

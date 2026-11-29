@@ -497,10 +497,13 @@ export class FieldExecutionActions {
       }
     }
 
+    // Nobody named on the job and nobody saved for this step: it waits on the Jobs list as
+    // unassigned, like a booked job, until someone is chosen. Never the first field worker.
     if (!assigneeId) {
-      throw new Error(
-        'field.assign requires a named worker or a configured field worker in Workflow Actors. The owner is not used as a silent assignee.',
-      )
+      context.state.pauseReason = AWAIT_ASSIGNMENT
+      context.state.pauseRequestedAt = new Date().toISOString()
+      FieldExecutionActions.notifyJobNeedsAssignee(context)
+      throw new Error('WORKFLOW_PAUSE')
     }
 
     if (context.state.assignment?.assigneeId === assigneeId && context.state.assignment?.status === 'assigned') {

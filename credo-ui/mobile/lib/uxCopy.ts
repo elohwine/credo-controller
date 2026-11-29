@@ -1064,11 +1064,16 @@ export function actorDisplay(
     return `${options.assigneeName} (assigned field worker)`
   }
   const workerStep = options.stageAction ? JOB_WORKER_ACTIONS.includes(options.stageAction) : false
-  if ((!actor || actorNeedsAssignment(actor)) && workerStep && options.assigneeName) {
-    return `${options.assigneeName} (assigned field worker)`
-  }
-  if (!actor && workerStep && options.hasAssignee) return 'The assigned field worker'
-  if (!actor) return 'Nobody chosen yet — set under Who does what'
+  const chosenOnTheJob = workerStep || options.stageAction === 'assign_field_worker'
+  const guessedWorker =
+    actor?.mode === 'role_fallback' &&
+    ['field_worker', 'technician', 'driver', 'inspector'].includes(String(actor.role || ''))
+  const open =
+    !actor || actor.mode === 'unassigned' || (chosenOnTheJob && (actorNeedsAssignment(actor) || guessedWorker))
+  if (open && chosenOnTheJob && options.assigneeName) return `${options.assigneeName} (assigned field worker)`
+  if (open && chosenOnTheJob && options.hasAssignee) return 'The assigned field worker'
+  if (open && chosenOnTheJob) return 'Nobody chosen yet'
+  if (!actor || actor.mode === 'unassigned') return 'Nobody chosen yet — set under Who does what'
   const person = options.people?.find((item) => item.userId === actor.userId)
   const name = String(person?.displayName || '').trim()
   const readableName =

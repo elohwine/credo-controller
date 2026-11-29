@@ -65,7 +65,7 @@ export const ORG_SETTINGS_GROUPS: OrgSettingsGroup[] = [
       {
         id: 'actors',
         label: 'Who does what',
-        summary: 'The person who handles each step',
+        summary: 'Who handles each step. Who goes out is chosen on the job.',
         href: '/organization/actors',
         mobileSection: 'actors',
       },

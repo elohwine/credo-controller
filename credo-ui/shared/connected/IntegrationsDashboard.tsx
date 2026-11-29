@@ -7,7 +7,7 @@ import { ACCOUNTS_IMPORT_KIND_INFO, HR_IMPORT_KIND_INFO } from '../../../src/con
 import type { CapabilityRoute, ConnectedCapability, ConnectedProvider } from '../../../src/config/connectedCapabilities'
 import { BooksSheet } from '../books/BooksSheet'
 import type { BooksApi, XeroLinkStatus, XeroSending, XeroSendingSettings } from '../books/booksApi'
-import type { MailStatus, OperationsApi } from '../operations/operationsApi'
+import { readableDateTime, type MailStatus, type OperationsApi } from '../operations/operationsApi'
 import {
   ACCOUNTS_WHERE_IT_WENT,
   broughtIn,
@@ -65,19 +65,18 @@ function senseHealth(sense: SenseStatus | null): Health {
 
 function mailHealth(mail: MailStatus): Health {
   if (!mail.connected) return { word: 'Not set up', color: 'gray', line: 'The mailbox is not set up on this server yet.' }
-  const read = broughtIn(mail.lastReadAt)
-  if (mail.lastError) {
-    return { word: 'Needs attention', color: 'warning', line: `${mail.mailbox || 'The mailbox'} could not be read: ${mail.lastError}` }
-  }
-  if (mail.signedIn === false && !mail.lastReadAt) {
+  if (mail.signedIn === false) {
     return {
       word: 'Needs attention',
       color: 'warning',
       line: `Sign in as ${mail.mailbox || 'the mailbox'} so jobs sent by email come in.`,
     }
   }
+  if (mail.lastError) {
+    return { word: 'Needs attention', color: 'warning', line: `${mail.mailbox || 'The mailbox'} could not be read: ${mail.lastError}` }
+  }
   const bits = [`Reads ${mail.mailbox || 'the mailbox'}`]
-  if (read) bits.push(`last read ${read}`)
+  if (mail.lastReadAt) bits.push(`Last sync ${readableDateTime(mail.lastReadAt)}`)
   if (mail.imported) bits.push(`${mail.imported} brought in`)
   return { word: 'Healthy', color: 'success', line: `${bits.join(' · ')}.` }
 }

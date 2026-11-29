@@ -1257,3 +1257,12 @@ export function readableDate(value?: string): string {
     ? date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
     : value
 }
+
+/** Date and time, for a mailbox last sync. */
+export function readableDateTime(value?: string): string {
+  if (!value) return 'not yet'
+  const date = new Date(value.length === 10 ? `${value}T12:00:00` : value)
+  return Number.isFinite(date.getTime())
+    ? date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : value
+}

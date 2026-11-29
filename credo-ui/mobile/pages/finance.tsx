@@ -98,6 +98,7 @@ import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
 import { fieldJobCategory, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
+import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
 import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel'
 import RecordActions from '@/components/shared/RecordActions'
@@ -2489,6 +2490,8 @@ export default function FinancePage() {
     queryKey: fieldRunsKey,
     enabled: fieldRunsEnabled,
     staleTime: fieldTaskRunId ? STALE_TIME.fieldRun : STALE_TIME.fieldRuns,
+    // Emailed and booked jobs land on the server at any time.
+    refetchInterval: fieldTaskRunId ? false : 60_000,
     meta: { persist: !fieldTaskRunId },
     queryFn: async () => {
       const token = getPreferredToken()
@@ -5259,9 +5262,13 @@ export default function FinancePage() {
         const words = ATTENTION_WORDS[stuck.kind]
         return { label: `${words.label}${stuck.days >= 1 ? ` · ${stuck.days}d` : ''}`, color: words.color }
       })(),
-      dateLabel: formatTxnTime(run.updatedAt || run.updated_at || run.createdAt || run.created_at) || undefined,
+      dateLabel: (() => {
+        const received = formatTxnTime(run.createdAt || run.created_at)
+        return received ? `Received ${received}` : undefined
+      })(),
       note:
         [
+          fieldJobSourceLabel(fieldJobSourceOf(input)),
           input.storeNumber ? `Store ${input.storeNumber}` : '',
           input.reference || input.poNumber,
           input.callOut ? 'Call-out' : '',

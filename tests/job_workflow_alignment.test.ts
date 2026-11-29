@@ -856,6 +856,16 @@ describe('who does each job step (phone)', () => {
     expect(mobileActorDisplay(undefined, { stageAction: 'capture_evidence' })).toContain('Nobody chosen yet')
   })
 
+  it('does not name the first field worker when nobody was chosen on the job', () => {
+    const guessed = { userId: 'u-worker', role: 'field_worker', mode: 'role_fallback' as const }
+    expect(
+      mobileActorDisplay(guessed, {
+        stageAction: 'start_job',
+        people: [{ userId: 'u-worker', role: 'field_worker', displayName: 'Clive Madande' }],
+      }),
+    ).toBe('Nobody chosen yet')
+  })
+
   it('keeps the owner fallback for office steps', () => {
     const owner = { userId: 'u-owner', role: 'owner', mode: 'owner_fallback' }
     expect(

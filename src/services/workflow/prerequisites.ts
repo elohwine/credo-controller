@@ -50,7 +50,7 @@ const FEPT_PREREQUISITES: WorkflowPrerequisite[] = [
   stageActor('assign_field_worker', 'Who goes out on jobs'),
   stageActor(
     'inspect_site',
-    'Inspector who clears the site before work starts (defaults to the field worker)',
+    'Site check before work starts (the person on the job)',
     'recommended',
   ),
   stageActor('review_completion', 'Supervisor who reviews finished work before customer sign-off', 'recommended'),

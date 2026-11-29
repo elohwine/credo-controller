@@ -321,17 +321,18 @@ export const ROLE_FALLBACK_BY_STAGE_ACTION: Record<string, string[]> = {
   approve_requisition: ['approver', 'manager', 'director', 'procurement_approver'],
   finance_approve_requisition: ['finance_manager', 'director', 'accountant', 'approver'],
   release_funds: ['finance_manager', 'director', 'accountant', 'approver'],
-  acknowledge_execution: ['requester', 'receiver', 'customer', 'field_worker', 'technician', 'manager'],
-  // Field execution (FEPT)
-  assign_field_worker: ['field_worker', 'technician', 'driver', 'inspector', 'dispatcher'],
-  inspect_site: ['inspector', 'supervisor', 'field_worker', 'technician'],
+  acknowledge_execution: ['requester', 'receiver', 'customer', 'manager'],
+  // Who goes out, and the steps that person does on site, are chosen on the job.
+  // These lists stay empty so the first field worker is never treated as the default.
+  assign_field_worker: [],
+  inspect_site: [],
   review_completion: ['supervisor', 'inspector', 'manager', 'dispatcher'],
-  assess_risk: ['field_worker', 'technician', 'driver', 'inspector'],
+  assess_risk: [],
   // Sorts out a "not safe to start" hold raised by the worker; owner/admin stand in when unset.
   resolve_safety_hold: ['supervisor', 'operations_manager', 'dispatcher', 'manager'],
-  confirm_arrival: ['field_worker', 'technician', 'driver', 'inspector'],
-  start_job: ['field_worker', 'technician', 'driver', 'inspector'],
-  capture_evidence: ['field_worker', 'technician', 'driver', 'inspector'],
+  confirm_arrival: [],
+  start_job: [],
+  capture_evidence: [],
   dispatch_job: ['dispatcher', 'operations_manager', 'manager'],
   trigger_payout: ['finance_manager', 'accountant', 'approver'],
   // HR / payroll
@@ -349,9 +350,14 @@ export const ROLE_FALLBACK_BY_STAGE_ACTION: Record<string, string[]> = {
 export const ROLE_FALLBACK_BY_WORKFLOW_STAGE: Record<string, Record<string, string[]>> = {
   field_execution_fept: {
     acknowledge_execution: ['supervisor', 'inspector', 'manager', 'dispatcher'],
-    // The worker on site checks it unless the organisation names an inspector in Who does what.
-    // No built-in role here, so an unconfigured step resolves to the job's assigned worker.
+    // The person on the job does these. Naming the first field worker here used to
+    // show that person on every job ("Who: … · Field worker") with no setting to clear.
+    assign_field_worker: [],
     inspect_site: [],
+    assess_risk: [],
+    confirm_arrival: [],
+    start_job: [],
+    capture_evidence: [],
   },
 }
 
@@ -1077,6 +1083,11 @@ export class OrgWorkflowActorService {
     const byPolicy = resolveChain(this.db, orgTenantId, [...stageChain, ...policy.defaultChain])
     if (byPolicy) {
       return { ...byPolicy, mode: 'policy_fallback' }
+    }
+
+    // The worker is picked on the job. Do not name the first field worker, or the owner.
+    if (stageWorkKind(stageAction) === 'per_job') {
+      return { role: 'unassigned', mode: 'unassigned' }
     }
 
     if (policy.useBuiltInRoleFallbacks) {

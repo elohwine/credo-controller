@@ -2384,16 +2384,38 @@ export default function OrgSettingsPage() {
                       const own = workflow.stages.filter((stage) => !stage.moneyStep);
                       const money = workflow.stages.filter((stage) => stage.moneyStep);
                       const onTheJob = plainRequestName(workflow) === 'Jobs';
-                      const assignHere = onTheJob ? [] : own.filter((stage) => !stage.askedOnFirstUse);
+                      const chosenOnTheJob = new Set([
+                        'assign_field_worker',
+                        'inspect_site',
+                        'assess_risk',
+                        'confirm_arrival',
+                        'start_job',
+                        'capture_evidence',
+                      ]);
+                      const assignHere = own.filter(
+                        (stage) => !stage.askedOnFirstUse && !(onTheJob && chosenOnTheJob.has(stage.stageAction)),
+                      );
                       if (isPurchaseRequests(workflow) && assignHere.length === 0) return null;
+                      const explicitChoice = new Set([
+                        'configured_user',
+                        'configured_wallet',
+                        'configured_role',
+                        'main_person',
+                        'policy_fallback',
+                        'shared_finance',
+                      ]);
                       const namedOnTheJob = onTheJob
                         ? own
-                            .filter((stage) => stage.actor.userId || stage.actor.walletTenantId)
+                            .filter(
+                              (stage) =>
+                                explicitChoice.has(stage.actor.mode) && (stage.actor.userId || stage.actor.walletTenantId),
+                            )
                             .map((stage) => {
                               const who = stage.actor.userId || stage.actor.walletTenantId || '';
                               return `${shortStepTitle(stage.stageAction, stage.title)}: ${personName(actorsView.members.find((member) => member.userId === who), who)}`;
                             })
                         : [];
+                      const jobSteps = onTheJob ? own.filter((stage) => chosenOnTheJob.has(stage.stageAction)) : [];
                       const overridden = money.some((stage) => stage.default?.enabled);
                       const open = Boolean(moneyOverrideOpen[workflow.workflowType]) || overridden;
                       const showMoney = !isPurchaseRequests(workflow) && money.length > 0;
@@ -2402,10 +2424,17 @@ export default function OrgSettingsPage() {
                           <Text size="sm" fw={600} mb={4}>{plainRequestName(workflow)}</Text>
                           <Stack gap="xs">
                             {onTheJob && (
-                              <Text size="xs" c="dimmed">
-                                Who goes out and who checks the work is asked when you create a job.
-                                {namedOnTheJob.length > 0 ? ` Right now, ${namedOnTheJob.join('. ')}.` : ''}
-                              </Text>
+                              <Stack gap={2}>
+                                <Text size="xs" c="dimmed">
+                                  Who goes out is chosen on each job. There is no default field worker.
+                                  {namedOnTheJob.length > 0 ? ` Set here: ${namedOnTheJob.join('. ')}.` : ''}
+                                </Text>
+                                {jobSteps.map((stage) => (
+                                  <Text key={stage.stageAction} size="xs">
+                                    {shortStepTitle(stage.stageAction, stage.title)} · Chosen on each job
+                                  </Text>
+                                ))}
+                              </Stack>
                             )}
                             {!onTheJob && own.some((stage) => stage.askedOnFirstUse) && (
                               <Text size="xs" c="dimmed">The other people are asked the first time you use this.</Text>
