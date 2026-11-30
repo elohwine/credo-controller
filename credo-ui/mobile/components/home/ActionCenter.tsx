@@ -411,7 +411,7 @@ export default function ActionCenter({
                         <Button leftSection={<IconScan size={20} />} onClick={() => router.push('/scan')}>
                             Scan QR code
                         </Button>
-                        <Button variant="light" onClick={() => setRequestOpened(true)}>
+                        <Button variant="light" onClick={() => setRequestOpened(true)} data-tour="make-request">
                             Make a request
                         </Button>
                     </Group>
@@ -433,10 +433,10 @@ export default function ActionCenter({
                 {/* The org home's "Requests and documents" card already links to requests. */}
                 {!isOrg && (
                     <Group gap="xs">
-                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-requests')}>
+                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-requests')} data-tour="my-requests">
                             My requests
                         </Button>
-                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-documents')}>
+                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-documents')} data-tour="my-documents">
                             My documents
                         </Button>
                     </Group>

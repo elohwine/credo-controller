@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { Box, Group, Text, ActionIcon, Avatar, Drawer, Stack, Button, Divider, useMantineColorScheme, Menu, UnstyledButton } from '@mantine/core';
 import { IconSettings, IconHelpCircle, IconLogout, IconBuilding, IconChevronDown, IconSun, IconMoon, IconCheck, IconUser, IconPlus, IconArrowLeft } from '@tabler/icons-react';
 import BottomNav from './BottomNav';
-import { CREDENTIS_CONTEXT_CHANGED_EVENT, clearTaskContext, getTaskContext, getActiveOrgLabel, getUserName, getUserRole, clearAuth, getWalletToken, syncOrgContextFromServer, applyOrgContext, setPersonalContext, mayOpenOrgContext, getContextMode, getOrgToken, getContextTokenStrict, getPersonalWalletToken } from '@/lib/auth';
+import { CREDENTIS_CONTEXT_CHANGED_EVENT, clearTaskContext, getTaskContext, getActiveOrgLabel, getUserName, getUserRole, clearAuth, getWalletToken, syncOrgContextFromServer, applyOrgContext, setPersonalContext, mayOpenOrgContext, getContextMode, getOrgToken, getContextTokenStrict, getPersonalWalletToken, getOrgRoleClaim } from '@/lib/auth';
+import { useAppGuides } from '@/lib/guides';
+import { TourHost } from '../../../shared/GuidedTour';
 import { beginAddAccount, currentAccountId, listSavedAccounts, loadSavedAccountNames, rememberCurrentAccount, restoreAccount } from '@/lib/savedAccounts';
 import api, { API_BASE_URL } from '@/lib/api';
 import { notifications } from '@mantine/notifications';
@@ -212,8 +214,14 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
     let pushed = false;
     let suppress = false;
     let consume = false;
-    const sheetOpen = () => Boolean(document.querySelector('.mantine-Drawer-content, .mantine-Modal-content'));
+    // A running tour is the top layer: Back closes it first. The class is ours; Mantine hashes its own.
+    const sheetOpen = () => Boolean(document.querySelector('.mantine-Drawer-content, .mantine-Modal-content, .credentis-tour-tooltip'));
     const closeTopSheet = () => {
+      const tourClose = document.querySelector<HTMLButtonElement>('.credentis-tour-close');
+      if (tourClose) {
+        tourClose.click();
+        return true;
+      }
       const buttons = document.querySelectorAll<HTMLButtonElement>('.mantine-Drawer-close, .mantine-Modal-close');
       const button = buttons[buttons.length - 1];
       if (!button) return false;
@@ -488,6 +496,7 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
               color="gray"
               onClick={() => { loadOrgs(); setSettingsOpen(true); }}
               aria-label="Open settings"
+              data-tour="help"
             >
               <IconSettings size={21} />
             </ActionIcon>}
@@ -515,6 +524,7 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
                 <Menu.Target>
                   <UnstyledButton
                     aria-label="Switch account or organisation"
+                    data-tour="account"
                     style={{ flex: 1, minWidth: 0, minHeight: 48 }}
                   >
                     <Group gap="xs" wrap="nowrap">
@@ -615,6 +625,7 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
                 color="gray"
                 onClick={() => { loadOrgs(); setSettingsOpen(true); }}
                 aria-label="Open settings"
+                data-tour="help"
               >
                 <IconSettings size={20} />
               </ActionIcon>
@@ -629,6 +640,7 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
 
       {/* Bottom navigation */}
       {!inboxTask && <BottomNav inboxCount={badgeCount} />}
+      {mounted && !inboxTask && <PhoneTours />}
 
       {/* Settings drawer */}
       <Drawer
@@ -806,6 +818,32 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
         </Stack>
       </Drawer>
     </Box>
+  );
+}
+
+function PhoneTours() {
+  const router = useRouter();
+  const guides = useAppGuides();
+  const [context, setContext] = useState<{ inOrg: boolean; role: string | null }>({ inOrg: false, role: null });
+  useEffect(() => {
+    const read = () => setContext({ inOrg: getContextMode() === 'org', role: getOrgRoleClaim() });
+    read();
+    window.addEventListener(CREDENTIS_CONTEXT_CHANGED_EVENT, read);
+    return () => window.removeEventListener(CREDENTIS_CONTEXT_CHANGED_EVENT, read);
+  }, []);
+  const navigate = useCallback((path: string) => void router.push(path), [router]);
+  const notify = useCallback(
+    (message: string) => notifications.show({ position: 'bottom-center', message, autoClose: 4000 }),
+    [],
+  );
+  return (
+    <TourHost
+      context={{ surface: 'phone', inOrg: context.inOrg, role: context.role }}
+      path={router.asPath}
+      navigate={navigate}
+      guides={guides}
+      notify={notify}
+    />
   );
 }
 

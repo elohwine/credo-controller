@@ -4,6 +4,8 @@
  * Shared by the server (`ConnectedCapabilityService`) and both apps, so "Who keeps what" reads the same.
  */
 
+import { editionAllowsProvider } from './productEdition'
+
 export const CONNECTED_CAPABILITIES = [
   'customer_invoicing',
   'supplier_bills',
@@ -32,7 +34,7 @@ export interface ConnectedCapabilityInfo {
   hereNote?: string
 }
 
-export const CONNECTED_CAPABILITY_INFO: ConnectedCapabilityInfo[] = [
+const CAPABILITY_INFO: ConnectedCapabilityInfo[] = [
   { capability: 'customer_invoicing', label: 'Customer invoices', area: 'money', providers: ['native', 'xero', 'zoho_books'] },
   { capability: 'supplier_bills', label: 'Supplier bills', area: 'money', providers: ['native', 'xero'] },
   { capability: 'bank_reconciliation', label: 'Bank matching', area: 'money', providers: ['native', 'xero'] },
@@ -48,6 +50,12 @@ export const CONNECTED_CAPABILITY_INFO: ConnectedCapabilityInfo[] = [
     hereNote: 'Pay runs here do not file with HMRC. Keep a recognised payroll product for that.',
   },
 ]
+
+/** Only the providers this edition offers (SGK: no Zoho Books). */
+export const CONNECTED_CAPABILITY_INFO: ConnectedCapabilityInfo[] = CAPABILITY_INFO.map((info) => ({
+  ...info,
+  providers: info.providers.filter((provider) => editionAllowsProvider(provider)),
+}))
 
 export const CONNECTED_PROVIDER_LABELS: Record<ConnectedProvider, string> = {
   native: 'Kept here',

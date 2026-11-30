@@ -6326,6 +6326,8 @@ const models: TsoaRoute.Models = {
             "description": {"dataType":"string","required":true},
             "location": {"dataType":"string"},
             "scheduledDate": {"dataType":"string"},
+            "scheduledTime": {"dataType":"string"},
+            "emailSubject": {"dataType":"string"},
             "branch": {"dataType":"string"},
             "priority": {"ref":"FieldJobPriority"},
             "category": {"ref":"FieldJobCategory","required":true},
@@ -6355,6 +6357,8 @@ const models: TsoaRoute.Models = {
             "reference": {"dataType":"string","required":true},
             "description": {"dataType":"string","required":true},
             "scheduledDate": {"dataType":"string"},
+            "scheduledTime": {"dataType":"string"},
+            "emailSubject": {"dataType":"string"},
             "branch": {"dataType":"string"},
             "priority": {"ref":"FieldJobPriority"},
             "source": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["import"]}],"required":true},
@@ -6378,6 +6382,8 @@ const models: TsoaRoute.Models = {
             "branch": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
             "vanId": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
             "location": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
+            "scheduledDate": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
+            "scheduledTime": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
         },
         "additionalProperties": false,
     },
@@ -6699,6 +6705,8 @@ const models: TsoaRoute.Models = {
             "location": {"dataType":"string"},
             "problemType": {"dataType":"string"},
             "scheduledDate": {"dataType":"string"},
+            "scheduledTime": {"dataType":"string"},
+            "emailSubject": {"dataType":"string"},
             "branch": {"dataType":"string"},
             "priority": {"ref":"FieldJobPriority"},
             "assigneeId": {"dataType":"string"},
@@ -27449,6 +27457,44 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'thread',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsJobIntakeController_replyToThread: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                intakeId: {"in":"path","name":"intakeId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"replyAll":{"dataType":"boolean"},"text":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/platform/job-intake/:intakeId/thread/reply',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(JobIntakeController)),
+            ...(fetchMiddlewares<RequestHandler>(JobIntakeController.prototype.replyToThread)),
+
+            async function JobIntakeController_replyToThread(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsJobIntakeController_replyToThread, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<JobIntakeController>(JobIntakeController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'replyToThread',
                 controller,
                 response,
                 next,

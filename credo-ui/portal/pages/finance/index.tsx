@@ -936,7 +936,7 @@ export default function FinanceModulesPage() {
           </Tabs.Panel>
           <Tabs.Panel value="ar" pt="md">
             <Group mb="md">
-              <Button radius="xl" leftSection={<IconPlus size={18} />} onClick={() => setShowArCreate(true)}>
+              <Button radius="xl" leftSection={<IconPlus size={18} />} onClick={() => setShowArCreate(true)} data-tour="pay-link">
                 Request payment
               </Button>
             </Group>

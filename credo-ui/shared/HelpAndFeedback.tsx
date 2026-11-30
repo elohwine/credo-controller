@@ -117,7 +117,7 @@ export function HelpAndFeedback({
         </ul>
         {onShowGuides && (
           <button type="button" className={styles.secondary} onClick={onShowGuides}>
-            Show the getting-started guide again
+            Show tips and the tour again
           </button>
         )}
       </section>

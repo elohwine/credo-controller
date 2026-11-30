@@ -99,6 +99,18 @@ function sortValue(sort: ListSort | null): string {
   return sort ? `${sort.key}:${sort.dir}` : 'received:desc'
 }
 
+/** What the job is: an emailed job reads as its email's subject, others as their description. */
+function rowTitle(row: JobRegisterRow): string {
+  return row.emailSubject || row.description || 'No description'
+}
+
+/** Booked jobs on a day, earliest first; jobs with no start time go after the timed ones. */
+function byStartTime(a: JobRegisterRow, b: JobRegisterRow): number {
+  return (a.scheduledTime || '99:99').localeCompare(b.scheduledTime || '99:99') || a.reference.localeCompare(b.reference)
+}
+
+const OPEN_TO_BOOK = new Set(['not_booked', 'pending', 'assigned', 'on_hold', 'failed'])
+
 function workerLine(row: JobRegisterRow, names: Record<string, string>): string {
   if (row.assigneeId) return names[row.assigneeId] || 'Assigned'
   if (row.workerName) return row.workerName
@@ -155,7 +167,8 @@ export function JobBoard({
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [week, setWeek] = useState(() => mondayOf(new Date()))
-  const [span, setSpan] = useState<'day' | 'week'>('week')
+  // The day opens first: the office looks at who is out today before the week ahead.
+  const [span, setSpan] = useState<'day' | 'week'>('day')
   const [focusDay, setFocusDay] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)
@@ -163,6 +176,8 @@ export function JobBoard({
   const [report, setReport] = useState<JobReport | null>(null)
   const [booking, setBooking] = useState<string | null>(null)
   const [viewing, setViewing] = useState<JobRegisterRow | null>(null)
+  const [planning, setPlanning] = useState<JobRegisterRow | null>(null)
+  const [toBook, setToBook] = useState<JobRegisterRow[]>([])
   const size = surface === 'phone' ? 'md' : 'sm'
   const layoutKey = `jobBoardLayout:${surface}`
 
@@ -287,6 +302,26 @@ export function JobBoard({
     void loadCalendar()
   }, [loadCalendar, refreshKey])
 
+  // Open jobs with no day yet, newest first, so the office can put them on the calendar.
+  const loadToBook = useCallback(async () => {
+    if (!api || view !== 'calendar' || !canBook) return
+    try {
+      const page = await api.jobs({ ...filter, from: undefined, to: undefined, sort: 'received', dir: 'desc', limit: '200' })
+      setToBook(page.items.filter((row) => row.kind !== 'history' && !dayOf(row) && OPEN_TO_BOOK.has(row.category)).slice(0, 30))
+    } catch {
+      setToBook([])
+    }
+  }, [api, view, canBook, filter])
+
+  useEffect(() => {
+    void loadToBook()
+  }, [loadToBook, refreshKey])
+
+  const today = useMemo(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)
+  }, [])
+
   const byDay = new Map<string, JobRegisterRow[]>()
   for (const row of calendarRows) {
     const day = dayOf(row)
@@ -393,7 +428,7 @@ export function JobBoard({
             {row.reference}
           </Text>
           <Text size="xs" c="dimmed" lineClamp={2}>
-            {row.description || 'No description'}
+            {rowTitle(row)}
           </Text>
         </Stack>
       ),
@@ -416,7 +451,8 @@ export function JobBoard({
       title: 'Booked for',
       sortable: true,
       nowrap: true,
-      render: (row) => (row.scheduledDate ? readableDate(row.scheduledDate) : 'No date'),
+      render: (row) =>
+        row.scheduledDate ? `${readableDate(row.scheduledDate)}${row.scheduledTime ? ` ${row.scheduledTime}` : ''}` : 'No date',
     },
     { key: 'worker', title: 'Worker', nowrap: true, render: (row) => workerLine(row, names) || '—' },
     {
@@ -436,14 +472,14 @@ export function JobBoard({
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
           {badges(row)}
           <Text fw={500} lineClamp={2}>
-            {row.reference} · {row.description || 'No description'}
+            {row.reference} · {rowTitle(row)}
           </Text>
           <Text size="sm" c="dimmed" lineClamp={2}>
             {[
               row.storeNumber ? `Store ${row.storeNumber}` : '',
               row.clientName,
               row.location,
-              row.scheduledDate ? readableDate(row.scheduledDate) : 'No date',
+              row.scheduledDate ? `${readableDate(row.scheduledDate)}${row.scheduledTime ? ` ${row.scheduledTime}` : ''}` : 'No date',
               workerLine(row, names),
             ]
               .filter(Boolean)
@@ -599,7 +635,7 @@ export function JobBoard({
             cardColumns={surface === 'phone' ? undefined : { base: 1, md: 2, xl: 3 }}
             renderCard={card}
             onRowClick={(row) => (row.kind === 'job' ? onOpenJob(row.id) : setViewing(row))}
-            rowLabel={(row) => `${row.reference} ${row.description || ''}`.trim()}
+            rowLabel={(row) => `${row.reference} ${rowTitle(row)}`.trim()}
             sort={list.sort}
             onSortChange={list.setSort}
             paging={{ offset: list.offset, limit: list.limit, total, onChange: list.setPage }}
@@ -644,7 +680,7 @@ export function JobBoard({
           <Stack gap="xs">
             <Text fw={500} ta="center">
               {span === 'day'
-                ? readableDate(localDay(focusDay))
+                ? `${localDay(focusDay) === localDay(today) ? 'Today, ' : ''}${readableDate(localDay(focusDay))}`
                 : `${readableDate(localDay(days[0]))} – ${readableDate(localDay(days[6]))}`}
             </Text>
             <Group grow={surface === 'phone'} justify="space-between">
@@ -652,62 +688,175 @@ export function JobBoard({
                 size={size}
                 variant="default"
                 radius="xl"
-                leftSection={<IconCalendar size={18} />}
+                style={{ minHeight: surface === 'phone' ? 48 : undefined }}
                 onClick={() => (span === 'day' ? setFocusDay(addDays(focusDay, -1)) : setWeek(addDays(week, -7)))}
               >
                 {span === 'day' ? 'Previous day' : 'Previous week'}
               </Button>
               <Button
                 size={size}
+                variant="light"
+                radius="xl"
+                leftSection={<IconCalendar size={18} />}
+                style={{ minHeight: surface === 'phone' ? 48 : undefined }}
+                onClick={() => {
+                  setFocusDay(today)
+                  setWeek(mondayOf(today))
+                }}
+              >
+                Today
+              </Button>
+              <Button
+                size={size}
                 variant="default"
                 radius="xl"
+                style={{ minHeight: surface === 'phone' ? 48 : undefined }}
                 onClick={() => (span === 'day' ? setFocusDay(addDays(focusDay, 1)) : setWeek(addDays(week, 7)))}
               >
                 {span === 'day' ? 'Next day' : 'Next week'}
               </Button>
             </Group>
           </Stack>
-          <SimpleGrid cols={span === 'day' || surface === 'phone' ? 1 : 7} spacing="xs">
-            {shownDays.map((date) => {
-              const key = localDay(date)
-              const items = byDay.get(key) || []
-              return (
-                <Paper key={key} withBorder radius="md" p="xs" mih={surface === 'phone' ? undefined : 120}>
-                  <Text size="sm" fw={500} mb={4}>
-                    {date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
-                  </Text>
-                  <Stack gap={4}>
-                    {items.map((row) => (
-                      <Button
-                        key={`${row.kind}-${row.id}`}
-                        size="compact-sm"
-                        variant="light"
-                        color={row.source === 'email' ? 'blue' : 'gray'}
-                        justify="flex-start"
-                        onClick={() => (row.kind === 'job' ? onOpenJob(row.id) : setViewing(row))}
-                        style={{ minHeight: 48 }}
-                      >
-                        <Text size="xs" lineClamp={2} ta="left">
-                          {row.reference}
-                          {row.assigneeId ? ` · ${names[row.assigneeId] || 'Assigned'}` : ''}
-                        </Text>
-                      </Button>
-                    ))}
-                    {items.length === 0 && (
-                      <Text size="xs" c="dimmed">
-                        Nobody out
+          {span === 'day' ? (
+            <Stack gap="xs">
+              {(byDay.get(localDay(focusDay)) || []).sort(byStartTime).map((row) => (
+                <Paper
+                  key={`${row.kind}-${row.id}`}
+                  withBorder
+                  radius="md"
+                  p="sm"
+                  style={{ borderLeft: `4px solid ${statusEdge(row)}`, cursor: 'pointer', minHeight: 56 }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${row.scheduledTime || 'No time'} ${row.reference} ${rowTitle(row)}`}
+                  onClick={() => setPlanning(row)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setPlanning(row)
+                    }
+                  }}
+                >
+                  <Group gap="sm" wrap="nowrap" align="flex-start">
+                    <Text fw={500} w={52} style={{ flexShrink: 0 }}>
+                      {row.scheduledTime || '—'}
+                    </Text>
+                    <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
+                      <Text size="sm" fw={500} lineClamp={2}>
+                        {row.reference} · {rowTitle(row)}
                       </Text>
-                    )}
-                  </Stack>
+                      <Text size="xs" c="dimmed" lineClamp={2}>
+                        {[row.storeNumber ? `Store ${row.storeNumber}` : '', row.clientName, row.location, workerLine(row, names)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </Stack>
+                    <Badge variant="filled" color={statusWord(row).color} c="black" style={{ flexShrink: 0 }}>
+                      {statusWord(row).label}
+                    </Badge>
+                  </Group>
                 </Paper>
-              )
-            })}
-          </SimpleGrid>
-          {undated.length > 0 && (
+              ))}
+              {(byDay.get(localDay(focusDay)) || []).length === 0 && (
+                <Paper withBorder radius="md" p="lg" ta="center">
+                  <Text c="dimmed">Nothing booked for this day.</Text>
+                </Paper>
+              )}
+            </Stack>
+          ) : (
+            <SimpleGrid cols={surface === 'phone' ? 1 : 7} spacing="xs">
+              {shownDays.map((date) => {
+                const key = localDay(date)
+                const items = (byDay.get(key) || []).sort(byStartTime)
+                return (
+                  <Paper
+                    key={key}
+                    withBorder
+                    radius="md"
+                    p="xs"
+                    mih={surface === 'phone' ? undefined : 120}
+                    bg={key === localDay(today) ? 'var(--mantine-color-default-hover)' : undefined}
+                  >
+                    <Button
+                      variant="subtle"
+                      size="compact-sm"
+                      px={4}
+                      mb={4}
+                      onClick={() => {
+                        setFocusDay(date)
+                        setSpan('day')
+                      }}
+                    >
+                      {date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
+                    </Button>
+                    <Stack gap={4}>
+                      {items.map((row) => (
+                        <Button
+                          key={`${row.kind}-${row.id}`}
+                          size="compact-sm"
+                          variant="light"
+                          color={statusWord(row).color}
+                          justify="flex-start"
+                          onClick={() => setPlanning(row)}
+                          style={{ minHeight: 48, height: 'auto' }}
+                          styles={{ label: { whiteSpace: 'normal' } }}
+                        >
+                          <Text size="xs" lineClamp={3} ta="left">
+                            {row.scheduledTime ? `${row.scheduledTime} ` : ''}
+                            {row.reference}
+                            {row.assigneeId ? ` · ${names[row.assigneeId] || 'Assigned'}` : ''}
+                          </Text>
+                        </Button>
+                      ))}
+                      {items.length === 0 && (
+                        <Text size="xs" c="dimmed">
+                          Nobody out
+                        </Text>
+                      )}
+                    </Stack>
+                  </Paper>
+                )
+              })}
+            </SimpleGrid>
+          )}
+          {canBook && toBook.length > 0 && (
+            <Paper withBorder radius="md" p="sm">
+              <Text fw={500}>Waiting for a day</Text>
+              <Text size="sm" c="dimmed" mb="xs">
+                Open jobs with no day yet. Book one to put it on the calendar.
+              </Text>
+              <Stack gap={4}>
+                {toBook.map((row) => (
+                  <Group key={`${row.kind}-${row.id}`} justify="space-between" wrap="nowrap" gap="sm" mih={48}>
+                    <Stack gap={0} style={{ minWidth: 0 }}>
+                      <Text size="sm" lineClamp={1}>
+                        {row.reference} · {rowTitle(row)}
+                      </Text>
+                      <Text size="xs" c="dimmed" lineClamp={1}>
+                        {[statusWord(row).label, row.storeNumber ? `Store ${row.storeNumber}` : '', workerLine(row, names)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </Stack>
+                    <Button
+                      size={size}
+                      variant="light"
+                      radius="xl"
+                      style={{ minHeight: surface === 'phone' ? 48 : undefined, flexShrink: 0 }}
+                      onClick={() => setPlanning(row)}
+                    >
+                      Book
+                    </Button>
+                  </Group>
+                ))}
+              </Stack>
+            </Paper>
+          )}
+          {undated.length > 0 && !canBook && (
             <Text size="sm" c="dimmed">
               {undated.length} job{undated.length === 1 ? '' : 's'} received in these days{' '}
               {undated.length === 1 ? 'has' : 'have'} no date and {undated.length === 1 ? 'is' : 'are'} not on the
-              calendar. Set a date to place {undated.length === 1 ? 'it' : 'them'}.
+              calendar.
             </Text>
           )}
           {booking && canBook && (
@@ -823,7 +972,169 @@ export function JobBoard({
           />
         )}
       </Drawer>
+      <BookingSheet
+        api={api}
+        surface={surface}
+        row={planning}
+        day={span === 'day' ? localDay(focusDay) : localDay(today)}
+        canBook={canBook}
+        workerName={planning ? workerLine(planning, names) : ''}
+        notify={notify}
+        onClose={() => setPlanning(null)}
+        onOpen={(row) => {
+          setPlanning(null)
+          if (row.kind === 'job') onOpenJob(row.id)
+          else setViewing(row)
+        }}
+        onSaved={() => {
+          setPlanning(null)
+          void loadCalendar()
+          void loadToBook()
+        }}
+      />
     </Stack>
+  )
+}
+
+/** One job on the calendar: what it is, and its day and start time for whoever books jobs. */
+function BookingSheet({
+  api,
+  surface,
+  row,
+  day,
+  canBook,
+  workerName,
+  notify,
+  onClose,
+  onOpen,
+  onSaved,
+}: {
+  api: OperationsApi | null
+  surface: 'portal' | 'phone'
+  row: JobRegisterRow | null
+  day: string
+  canBook: boolean
+  workerName: string
+  notify: (message: string, tone: 'success' | 'error' | 'info') => void
+  onClose: () => void
+  onOpen: (row: JobRegisterRow) => void
+  onSaved: () => void
+}) {
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [saving, setSaving] = useState(false)
+  const size = surface === 'phone' ? 'md' : 'sm'
+  const finished = row ? ['completed', 'reconciled', 'cancelled'].includes(row.category) : false
+
+  useEffect(() => {
+    if (!row) return
+    setDate(dayOf(row) || day)
+    setTime(row.scheduledTime || '')
+  }, [row, day])
+
+  const save = async (clear = false) => {
+    if (!api || !row) return
+    setSaving(true)
+    try {
+      await api.linkJob(row.id, clear ? { scheduledDate: '' } : { scheduledDate: date, scheduledTime: date ? time : '' })
+      notify(
+        clear ? `Job ${row.reference} is off the calendar.` : `Job ${row.reference} booked for ${readableDate(date)}${time ? ` at ${time}` : ''}.`,
+        'success',
+      )
+      onSaved()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The booking was not saved.', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Drawer
+      opened={row !== null}
+      onClose={onClose}
+      position={surface === 'phone' ? 'bottom' : 'right'}
+      size={surface === 'phone' ? 'auto' : 'md'}
+      radius={surface === 'phone' ? 'lg' : 0}
+      styles={surface === 'phone' ? { content: { borderRadius: '16px 16px 0 0', maxHeight: '92dvh' } } : undefined}
+      title={row ? `Job ${row.reference}` : 'Job'}
+    >
+      {row && (
+        <Stack gap="sm">
+          <Group gap={6}>
+            <Badge variant="filled" color={statusWord(row).color} c="black">
+              {statusWord(row).label}
+            </Badge>
+            <Badge variant="default" leftSection={row.source === 'email' ? <IconMail size={12} /> : undefined}>
+              {fieldJobSourceLabel(row.source)}
+            </Badge>
+          </Group>
+          <Text fw={500}>{rowTitle(row)}</Text>
+          {row.emailSubject && row.description && (
+            <Text size="sm" c="dimmed" lineClamp={4} style={{ whiteSpace: 'pre-wrap' }}>
+              {row.description}
+            </Text>
+          )}
+          <Text size="sm">
+            {[row.storeNumber ? `Store ${row.storeNumber}` : '', row.clientName, row.location].filter(Boolean).join(' · ') ||
+              'No store or site yet'}
+          </Text>
+          <Text size="sm" c="dimmed">
+            Worker: {workerName || 'Nobody yet'}
+          </Text>
+          {canBook && !finished && (
+            <>
+              <SimpleGrid cols={2} spacing="sm">
+                <TextInput size={size} type="date" label="Day" value={date} onChange={(event) => setDate(event.currentTarget.value)} />
+                <TextInput
+                  size={size}
+                  type="time"
+                  label="Start time"
+                  disabled={!date}
+                  value={time}
+                  onChange={(event) => setTime(event.currentTarget.value)}
+                />
+              </SimpleGrid>
+              <Text size="xs" c="dimmed">
+                If someone is on the job, they are told the day in their inbox.
+              </Text>
+            </>
+          )}
+          <Group justify="space-between" mt="xs">
+            <Button size={size} variant="default" radius="xl" style={{ minHeight: surface === 'phone' ? 48 : undefined }} onClick={() => onOpen(row)}>
+              {row.kind === 'job' ? 'Open job' : 'Details'}
+            </Button>
+            {canBook && !finished && (
+              <Group gap="xs">
+                {dayOf(row) && (
+                  <Button
+                    size={size}
+                    variant="subtle"
+                    color="red"
+                    radius="xl"
+                    loading={saving}
+                    style={{ minHeight: surface === 'phone' ? 48 : undefined }}
+                    onClick={() => void save(true)}
+                  >
+                    Take off the calendar
+                  </Button>
+                )}
+                <Button
+                  size={size}
+                  radius="xl"
+                  loading={saving}
+                  disabled={!date}
+                  style={{ minHeight: surface === 'phone' ? 48 : undefined }}
+                  onClick={() => void save()}
+                >
+                  {dayOf(row) ? 'Save' : 'Book'}
+                </Button>
+              </Group>
+            )}
+          </Group>
+        </Stack>
+      )}
+    </Drawer>
   )
 }
 

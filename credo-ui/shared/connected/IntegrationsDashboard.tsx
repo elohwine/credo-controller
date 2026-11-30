@@ -76,7 +76,7 @@ function mailHealth(mail: MailStatus): Health {
     return { word: 'Needs attention', color: 'warning', line: `${mail.mailbox || 'The mailbox'} could not be read: ${mail.lastError}` }
   }
   const bits = [`Reads ${mail.mailbox || 'the mailbox'}`]
-  if (mail.lastReadAt) bits.push(`Last sync ${readableDateTime(mail.lastReadAt)}`)
+  if (mail.lastReadAt) bits.push(`Last sync ${readableDateTime(mail.lastReadAt, mail.mailbox)}`)
   if (mail.imported) bits.push(`${mail.imported} brought in`)
   return { word: 'Healthy', color: 'success', line: `${bits.join(' · ')}.` }
 }

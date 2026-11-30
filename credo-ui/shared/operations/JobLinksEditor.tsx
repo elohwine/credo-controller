@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Alert, Anchor, Autocomplete, Button, Group, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
-import { IconAlertTriangle, IconBuildingStore, IconMapPin, IconPencil, IconRoute, IconTruck } from '@tabler/icons-react'
+import { IconAlertTriangle, IconBuildingStore, IconCalendar, IconMapPin, IconPencil, IconRoute, IconTruck } from '@tabler/icons-react'
 
 import { JobScheduleFields, useJobChoices } from './JobScheduleFields'
 import { FIELD_BRANCH_OPTIONS, FIELD_PROBLEM_TYPES } from './jobOptions'
-import { storeSite, type JobLinksInput, type OperationsApi } from './operationsApi'
+import { readableDate, storeSite, type JobLinksInput, type OperationsApi } from './operationsApi'
 
 export interface JobLinks {
   storeNumber?: string
@@ -12,6 +12,9 @@ export interface JobLinks {
   vanId?: string
   vehicleReference?: string
   location?: string
+  /** The booked day, `YYYY-MM-DD`, and start time, `HH:MM`. */
+  scheduledDate?: string
+  scheduledTime?: string
   callOut?: boolean
   /** What the old system said, shown until the job has its own branch or van. */
   importedDetails?: { branch?: string; vehicle?: string }
@@ -20,7 +23,7 @@ export interface JobLinks {
 const text = (value?: string) => String(value || '').trim()
 
 /**
- * The store, branch, van and site a job is linked to. Managers can change them while the job is open,
+ * The booked day, store, branch, van and site of a job. Managers can change them while the job is open,
  * the same way they move a job to another worker. Used on the job page of both apps.
  */
 export function JobLinksEditor({
@@ -49,7 +52,17 @@ export function JobLinksEditor({
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState({ storeNumber: '', branch: '', vanId: '', vehicleReference: '', location: '' })
+  const [draft, setDraft] = useState({
+    storeNumber: '',
+    branch: '',
+    vanId: '',
+    vehicleReference: '',
+    location: '',
+    scheduledDate: '',
+    scheduledTime: '',
+  })
+  const bookedDate = text(links.scheduledDate || date).slice(0, 10)
+  const bookedTime = text(links.scheduledTime)
   const choices = useJobChoices(editing ? api : null, { branches: FIELD_BRANCH_OPTIONS, problemTypes: FIELD_PROBLEM_TYPES })
   const phone = surface === 'phone'
   const shownBranch = text(links.branch) || text(links.importedDetails?.branch)
@@ -64,8 +77,10 @@ export function JobLinksEditor({
       vanId: text(links.vanId),
       vehicleReference: text(links.vehicleReference),
       location: text(links.location),
+      scheduledDate: bookedDate,
+      scheduledTime: bookedTime,
     })
-  }, [editing, links.storeNumber, shownBranch, links.vanId, links.vehicleReference, links.location])
+  }, [editing, links.storeNumber, shownBranch, links.vanId, links.vehicleReference, links.location, bookedDate, bookedTime])
 
   const save = async () => {
     if (!api) return
@@ -74,6 +89,8 @@ export function JobLinksEditor({
     if (draft.branch.trim() !== shownBranch) changes.branch = draft.branch.trim()
     if (draft.vanId !== text(links.vanId)) changes.vanId = draft.vanId
     if (draft.location.trim() !== text(links.location)) changes.location = draft.location.trim()
+    if (draft.scheduledDate !== bookedDate) changes.scheduledDate = draft.scheduledDate
+    if (draft.scheduledTime !== bookedTime) changes.scheduledTime = draft.scheduledDate ? draft.scheduledTime : ''
     if (!Object.keys(changes).length) {
       setEditing(false)
       return
@@ -111,6 +128,11 @@ export function JobLinksEditor({
       <Stack gap="sm">
         <SimpleGrid cols={{ base: phone ? 1 : 2 }} spacing="sm" verticalSpacing="sm">
           {row(
+            <IconCalendar {...iconProps} />,
+            'Booked for',
+            bookedDate ? `${readableDate(bookedDate)}${bookedTime ? ` at ${bookedTime}` : ''}` : 'No date yet',
+          )}
+          {row(
             <IconBuildingStore {...iconProps} />,
             'Store',
             store ? (
@@ -141,7 +163,7 @@ export function JobLinksEditor({
               leftSection={<IconPencil size={16} />}
               onClick={() => setEditing(true)}
             >
-              Change store, branch or van
+              Change the day, store, branch or van
             </Button>
           </Group>
         )}
@@ -151,6 +173,29 @@ export function JobLinksEditor({
 
   return (
     <Stack gap="sm">
+      <SimpleGrid cols={2} spacing="sm">
+        <TextInput
+          size={size}
+          type="date"
+          label="Booked for"
+          value={draft.scheduledDate}
+          onChange={(event) => {
+            const scheduledDate = event.currentTarget.value
+            setDraft((prev) => ({ ...prev, scheduledDate }))
+          }}
+        />
+        <TextInput
+          size={size}
+          type="time"
+          label="Start time"
+          disabled={!draft.scheduledDate}
+          value={draft.scheduledTime}
+          onChange={(event) => {
+            const scheduledTime = event.currentTarget.value
+            setDraft((prev) => ({ ...prev, scheduledTime }))
+          }}
+        />
+      </SimpleGrid>
       <JobScheduleFields
         api={api}
         surface={surface}
@@ -174,7 +219,7 @@ export function JobLinksEditor({
           }))
         }
         showCallOut={false}
-        date={date}
+        date={draft.scheduledDate || date}
         assigneeId={assigneeId}
         names={names}
         excludeRunId={jobId}

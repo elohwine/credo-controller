@@ -616,6 +616,7 @@ export default function JobCardsBoard() {
                 </div>
                 <Group>
                     <Select
+                        data-tour="jobs-filters"
                         placeholder="Filter by status"
                         value={statusFilter}
                         onChange={setStatusFilter}
@@ -633,6 +634,7 @@ export default function JobCardsBoard() {
                         ]}
                     />
                     <SegmentedControl
+                        data-tour="jobs-display"
                         aria-label="Job list display"
                         value={viewMode}
                         onChange={(value) => setViewMode(value as 'list' | 'cards')}
@@ -656,6 +658,7 @@ export default function JobCardsBoard() {
                     </ActionIcon>
                     {canCreate && (
               <Button
+                data-tour="new-job"
                 leftSection={<IconPlus size={16} />}
                 onClick={() => setShowNewJob(true)}
               >
@@ -672,7 +675,7 @@ export default function JobCardsBoard() {
             />
 
             {canCreate && (
-                <Paper withBorder radius="md" px="md" py="sm" mb="md">
+                <Paper withBorder radius="md" px="md" py="sm" mb="md" data-tour="jobs-mailbox">
             <Text size="sm" fw={600} mb={4}>
               Jobs mailbox and possible repeats
             </Text>
@@ -756,6 +759,7 @@ export default function JobCardsBoard() {
               </Alert>
             )}
             {loading && jobs.length === 0 && <Text role="status" c="dimmed" mb="md">Loading jobs…</Text>}
+            <Box data-tour="job-list">
             {viewMode === 'list' ? (
                 <DataTable
                     rows={listItems}
@@ -886,6 +890,7 @@ export default function JobCardsBoard() {
                 })}
             </Grid>
             )}
+            </Box>
             {hasMore && (
                 <Group justify="center" mt="md">
                     <Button variant="default" loading={loading} onClick={() => setLimit((current) => current + PAGE)}>

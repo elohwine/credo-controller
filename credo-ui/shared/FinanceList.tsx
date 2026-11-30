@@ -237,6 +237,7 @@ export function FinanceViewToggle({
   onExport,
   canExport,
   exporting = false,
+  tour,
 }: {
   view: FinanceListView
   onChange: (view: FinanceListView) => void
@@ -245,6 +246,8 @@ export function FinanceViewToggle({
   /** Each app's export rule (`canExportReports`), read in the browser. */
   canExport?: () => boolean
   exporting?: boolean
+  /** Marks the cards/table switch for the jobs tour. */
+  tour?: string
 }) {
   const [allowed, setAllowed] = useState(false)
   useEffect(() => {
@@ -258,6 +261,7 @@ export function FinanceViewToggle({
         </Button>
       )}
       <SegmentedControl
+        data-tour={tour}
         size="xs"
         value={view}
         onChange={(value) => onChange(value as FinanceListView)}

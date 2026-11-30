@@ -34,8 +34,9 @@ import { randomBytes, randomUUID } from 'crypto'
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { operationsRegisterService } from '../OperationsRegisterService'
-import { jobIntakeRepository, type JobIntakeAttachmentInput } from '../../persistence/JobIntakeRepository'
+import { jobIntakeRepository, type JobIntakeAttachmentInput, type JobMailMessage } from '../../persistence/JobIntakeRepository'
 import { emailBodyText, parseJobEmail } from './jobEmailParser'
+import { originalMailStamp } from './mailClock'
 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
 
@@ -182,10 +183,17 @@ export function assertGraphUrl(value: string): string {
   return url.toString()
 }
 
-/** Drafts and mail sent by a machine (no-reply, postmaster, bounce notices) are not jobs. */
+/**
+ * Drafts and mail sent by a machine are not jobs. The machine address is often
+ * `mssecurity-noreply@…` rather than `noreply@…`, so the word is matched anywhere in the name.
+ */
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
-  return Boolean(message.isDraft) || /^(no-?reply|do-?not-?reply|postmaster|mailer-daemon)@/.test(sender)
+  const name = sender.split('@')[0] || ''
+  return (
+    Boolean(message.isDraft) ||
+    /(^|[._+-])(no-?reply|do-?not-?reply|postmaster|mailer-daemon)([._+-]|$)/.test(name)
+  )
 }
 
 /** Only a link that opens the email in Outlook on the web is kept (LDK's rule). */
@@ -332,7 +340,7 @@ export class MicrosoftGraphMailIntakeService {
       if (config.readSent) {
         // The office's own answers: kept on the job they reply to, never turned into jobs.
         await this.readFolder(config, 'sentitems', `${config.mailbox}#sent`, result, (message) =>
-          Promise.resolve(this.keepReply(config, message, 'out')),
+          this.keepReply(config, message, 'out'),
         )
       }
       this.saveState(config, { error: null, imported: result.imported, repeats: result.repeats })
@@ -380,21 +388,38 @@ export class MicrosoftGraphMailIntakeService {
   }
 
   /** A message in a conversation that already has a job goes on that job's thread. */
-  private keepReply(
+  private async keepReply(
     config: MailIntakeConfig,
     message: GraphMessage,
     direction: 'in' | 'out',
-  ): 'replies' | 'alreadySaved' | 'skipped' {
+  ): Promise<'replies' | 'alreadySaved' | 'skipped'> {
     if (message.isDraft) return 'skipped'
     const intake = jobIntakeRepository.findByConversation(config.orgTenantId, String(message.conversationId || ''))
     if (!intake) return 'skipped'
     const added = jobIntakeRepository.addMailMessage(config.orgTenantId, intake.id, {
-      ...this.threadEntry(message, direction),
+      ...(await this.threadEntry(config, message, direction)),
     })
     return added ? 'replies' : 'alreadySaved'
   }
 
-  private threadEntry(message: GraphMessage, direction: 'in' | 'out') {
+  /** The sender's Date header when it carries a zone; otherwise the UTC time Graph returned. */
+  private async receivedStamp(config: MailIntakeConfig, message: GraphMessage): Promise<string> {
+    const fallback = message.receivedDateTime || message.sentDateTime || new Date().toISOString()
+    if (!message.id) return fallback
+    try {
+      const token = await this.accessToken(config)
+      const detail = (await this.graph(
+        config,
+        `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(message.id)}?$select=internetMessageHeaders`,
+      )) as { internetMessageHeaders?: Array<{ name?: string; value?: string }> }
+      const date = (detail.internetMessageHeaders || []).find((header) => String(header.name || '').toLowerCase() === 'date')?.value
+      return originalMailStamp(date) || fallback
+    } catch {
+      return fallback
+    }
+  }
+
+  private async threadEntry(config: MailIntakeConfig, message: GraphMessage, direction: 'in' | 'out') {
     return {
       internetMessageId: String(message.internetMessageId || message.id),
       conversationId: message.conversationId || undefined,
@@ -402,7 +427,7 @@ export class MicrosoftGraphMailIntakeService {
       sender: String(message.from?.emailAddress?.address || '').toLowerCase() || undefined,
       subject: message.subject || undefined,
       bodyText: String(message.body?.content || '').replace(/\s+\n/g, '\n').trim() || undefined,
-      receivedAt: message.receivedDateTime || message.sentDateTime || new Date().toISOString(),
+      receivedAt: await this.receivedStamp(config, message),
       webLink: safeOutlookMessageUrl(message.webLink),
     }
   }
@@ -473,7 +498,7 @@ export class MicrosoftGraphMailIntakeService {
           description: `${input.description}\n\n(The email's attachments could not be kept.)`.slice(0, 4000),
         })
       }
-      jobIntakeRepository.addMailMessage(config.orgTenantId, saved.id, this.threadEntry(message, 'in'))
+      jobIntakeRepository.addMailMessage(config.orgTenantId, saved.id, await this.threadEntry(config, message, 'in'))
       if (saved.duplicateOf) return 'repeats'
       // An emailed job goes straight onto the Jobs list as unassigned, like any other new job.
       const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
@@ -511,6 +536,84 @@ export class MicrosoftGraphMailIntakeService {
       kept.push({ filename: String(item.name || 'attachment').slice(0, 255), mediaType: type, contentBase64: item.contentBytes! })
     }
     return { attachments: kept, left }
+  }
+
+  /**
+   * Answer the latest email on a job from the jobs mailbox, in the same Outlook conversation.
+   * The answer is kept on the job's thread at once; the sent-items read finds the same message
+   * id later and does not add it twice.
+   */
+  public async reply(
+    orgTenantId: string,
+    intakeId: string,
+    input: { text: string; replyAll?: boolean },
+  ): Promise<JobMailMessage> {
+    const config = this.configOf()
+    if (!config || config.orgTenantId !== orgTenantId) {
+      throw new StatusException('The jobs mailbox is not connected for this organisation.', 400)
+    }
+    if (this.hasSignInColumns() && !this.signInRow(config)?.refreshToken) {
+      throw new StatusException('Sign in to the jobs mailbox before answering emails.', 409)
+    }
+    const text = String(input.text || '').trim()
+    if (!text) throw new StatusException('Write the answer first.', 400)
+    if (text.length > 8000) throw new StatusException('The answer is too long. Keep it under 8,000 characters.', 400)
+    const thread = jobIntakeRepository.mailThread(orgTenantId, intakeId)
+    const latest = [...thread].reverse().find((message) => message.direction === 'in') || thread[thread.length - 1]
+    const ref = latest ? jobIntakeRepository.mailMessageRef(orgTenantId, latest.id) : undefined
+    const messageId = ref?.internetMessageId
+    if (!latest || !messageId) throw new StatusException('This job has no email to answer.', 400)
+
+    const token = await this.accessToken(config)
+    const me = this.userPath(config, token.delegated)
+    const found = (await this.graph(
+      config,
+      `${GRAPH}/${me}/messages?$select=id&$top=1&$filter=${encodeURIComponent(`internetMessageId eq '${messageId.replace(/'/g, "''")}'`)}`,
+    )) as { value?: Array<{ id: string }> }
+    const graphId = found.value?.[0]?.id
+    if (!graphId) throw new StatusException('The email was not found in the jobs mailbox. It may have been deleted.', 404)
+
+    const draft = (await this.graphSend(
+      config,
+      `${GRAPH}/${me}/messages/${encodeURIComponent(graphId)}/${input.replyAll ? 'createReplyAll' : 'createReply'}`,
+      { comment: text },
+    )) as GraphMessage | undefined
+    if (!draft?.id) throw new StatusException('Outlook did not prepare the answer. Try again.', 502)
+    await this.graphSend(config, `${GRAPH}/${me}/messages/${encodeURIComponent(draft.id)}/send`)
+
+    const entry = {
+      internetMessageId: String(draft.internetMessageId || `sent:${draft.id}`),
+      conversationId: draft.conversationId || ref?.conversationId,
+      direction: 'out' as const,
+      sender: config.mailbox.toLowerCase(),
+      subject: draft.subject || (latest.subject ? `RE: ${latest.subject.replace(/^(re|fw|fwd):\s*/i, '')}` : undefined),
+      bodyText: text,
+      receivedAt: new Date().toISOString(),
+      webLink: safeOutlookMessageUrl(draft.webLink),
+    }
+    jobIntakeRepository.addMailMessage(orgTenantId, intakeId, entry)
+    const saved = jobIntakeRepository
+      .mailThread(orgTenantId, intakeId)
+      .reverse()
+      .find((message) => message.direction === 'out' && message.bodyText === text)
+    return saved || { id: entry.internetMessageId, ...entry }
+  }
+
+  private async graphSend(config: MailIntakeConfig, url: string, body?: unknown): Promise<unknown> {
+    const token = await this.accessToken(config)
+    const response = await this.http(assertGraphUrl(url), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token.value}`,
+        'Content-Type': 'application/json',
+        Prefer: 'outlook.body-content-type="text", IdType="ImmutableId"',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (response.status === 403) throw new StatusException('The jobs mailbox may not send mail. Sign in to it again.', 403)
+    if (!response.ok) throw new StatusException(`Outlook did not send the answer (${response.status}). Try again.`, 502)
+    if (response.status === 202 || response.status === 204) return undefined
+    return response.json().catch(() => undefined)
   }
 
   /** A signed-in mailbox is read as itself. App-only sign-in names the mailbox. */

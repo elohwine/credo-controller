@@ -87,3 +87,24 @@ export function editionStaffCardSignsIn(): boolean {
 export function setEditionStaffCardSignsIn(value: boolean): void {
   staffCardSignsIn = value
 }
+
+/**
+ * Outside software SGK keeps a job in: Xero for the books, SenseHR for staff. Zoho Books stays on
+ * the multi-organisation platform (`null` there means every provider).
+ */
+export const EDITION_CONNECTED_PROVIDERS: readonly string[] | null = ['native', 'xero', 'sensehr']
+
+export function editionAllowsProvider(provider: string): boolean {
+  return EDITION_CONNECTED_PROVIDERS === null || EDITION_CONNECTED_PROVIDERS.includes(provider)
+}
+
+/**
+ * Sign-in partners, records sent from the organisation's own software and Zoho fiscal receipts
+ * ("Connected systems"). SGK has none, so Integrations is the one page for outside systems; the
+ * multi-organisation platform (`true`) keeps Connected systems beside it.
+ */
+export const EDITION_HAS_PARTNER_SYSTEMS = false
+
+export function editionHasPartnerSystems(): boolean {
+  return EDITION_HAS_PARTNER_SYSTEMS
+}

@@ -27,6 +27,8 @@ import ConnectedRecordTypes from '@/components/organization/ConnectedRecordTypes
 import BooksFiscalPanel from '@/components/organization/BooksFiscalPanel'
 import { useRequireOrgContext } from '@/lib/portalContext'
 import { getOrgScopedToken, getPersonalToken } from '@/utils/organizationContext'
+import { editionHasPartnerSystems } from '../../../../src/config/productEdition'
+import { useRouter } from 'next/router'
 
 interface PartnerClient {
   clientId: string
@@ -85,7 +87,7 @@ const EMPTY_DRAFT: Draft = {
   recipientScope: 'org_members',
 }
 
-export default function SignInPartnersPage() {
+function SignInPartnersPage() {
   useRequireOrgContext('/organization/setup')
 
   const backendUrl = process.env.NEXT_PUBLIC_VC_REPO || 'http://localhost:3000'
@@ -453,4 +455,17 @@ export default function SignInPartnersPage() {
       </Modal>
     </Layout>
   )
+}
+
+/** This edition has no Connected systems: its outside systems are all on Integrations. */
+function ToIntegrations() {
+  const router = useRouter()
+  useEffect(() => {
+    void router.replace('/integrations')
+  }, [router])
+  return null
+}
+
+export default function SignInPartnersPageRoute() {
+  return editionHasPartnerSystems() ? <SignInPartnersPage /> : <ToIntegrations />
 }

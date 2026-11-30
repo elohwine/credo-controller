@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Collapse, Group, NumberInput, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core'
-import { IconChevronDown, IconChevronUp, IconMail } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronUp } from '@tabler/icons-react'
 
-import { fieldJobInput } from '../../../src/config/fieldJobCategory'
 import { SignaturePad, type SignaturePadHandle } from '../SignaturePad'
 
-import { readableDate, type JobSheetItem, type MailMessage, type OperationsApi } from './operationsApi'
+import { readableDate, type JobSheetItem, type OperationsApi } from './operationsApi'
 
 /**
- * What is filled in on the job itself: the emails that asked for it, the sheet (checks,
+ * What is filled in on the job itself: the sheet (checks,
  * measurements, items used), the store person's signature, and a link the client can open.
  */
 export function JobOnSite({
@@ -29,10 +28,7 @@ export function JobOnSite({
   onChanged?: () => void
 }) {
   const runId = String(job.id || '')
-  const input = fieldJobInput(job)
-  const intakeId = String(input.jobIntakeId || '')
   const size = surface === 'phone' ? 'md' : 'sm'
-  const [thread, setThread] = useState<MailMessage[]>([])
   const [items, setItems] = useState<JobSheetItem[]>([])
   const [answers, setAnswers] = useState<Record<string, { ok?: boolean; value?: string }>>({})
   const [materials, setMaterials] = useState<Array<{ name: string; quantity: number | string; unit: string }>>([{ name: '', quantity: '', unit: '' }])
@@ -56,10 +52,7 @@ export function JobOnSite({
     } catch {
       /* a worker who cannot open the sheet still sees the rest of the job */
     }
-    if (intakeId) {
-      api.intakeThread(intakeId).then(setThread).catch(() => setThread([]))
-    }
-  }, [api, runId, intakeId])
+  }, [api, runId])
 
   useEffect(() => {
     void load()
@@ -123,7 +116,6 @@ export function JobOnSite({
   const summary = [
     checks.length ? `${checksDone} of ${checks.length} sheet items done` : items.length ? `${items.length} sheet items` : '',
     savedSignature?.signerName ? `Signed by ${savedSignature.signerName}` : 'Not signed yet',
-    thread.length ? `${thread.length} email${thread.length === 1 ? '' : 's'}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -151,35 +143,6 @@ export function JobOnSite({
       </Group>
       <Collapse expanded={open}>
     <Stack gap="sm" mt="sm">
-      {thread.length > 0 && (
-        <Paper withBorder radius="md" p="md">
-          <Group gap={6} mb="xs">
-            <IconMail size={18} />
-            <Text fw={500}>Emails about this job</Text>
-          </Group>
-          <Stack gap="xs">
-            {thread.map((message) => (
-              <Paper key={message.id} withBorder radius="sm" p="xs">
-                <Text size="xs" c="dimmed">
-                  {message.direction === 'out' ? 'Office reply' : message.sender || 'Email'} · {readableDate(message.receivedAt)}
-                </Text>
-                {message.subject && <Text size="sm" fw={500}>{message.subject}</Text>}
-                {message.bodyText && (
-                  <Text size="sm" lineClamp={6}>
-                    {message.bodyText}
-                  </Text>
-                )}
-                {message.webLink && (
-                  <Text size="xs" component="a" href={message.webLink} target="_blank" rel="noreferrer">
-                    Open in Outlook
-                  </Text>
-                )}
-              </Paper>
-            ))}
-          </Stack>
-        </Paper>
-      )}
-
       {items.length > 0 && (
         <Paper withBorder radius="md" p="md">
           <Text fw={500} mb="xs">

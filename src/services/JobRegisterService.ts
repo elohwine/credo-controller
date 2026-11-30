@@ -40,6 +40,10 @@ export interface JobRegisterRow {
   location?: string
   problemType?: string
   scheduledDate?: string
+  /** The booked start time, `HH:MM`. */
+  scheduledTime?: string
+  /** The subject of the email that asked for the job. */
+  emailSubject?: string
   branch?: string
   priority?: FieldJobPriority
   assigneeId?: string
@@ -219,6 +223,8 @@ export class JobRegisterService {
       location: job.location,
       problemType: job.problemType,
       scheduledDate: job.scheduledDate,
+      scheduledTime: job.scheduledTime,
+      emailSubject: job.emailSubject,
       branch: job.branch,
       priority: job.priority,
       assigneeId: job.assigneeId,
@@ -243,6 +249,8 @@ export class JobRegisterService {
       description: intake.description,
       location: intake.location,
       scheduledDate: intake.scheduledDate,
+      scheduledTime: intake.scheduledTime,
+      emailSubject: intake.emailSubject,
       callOut: fieldJobUrgent({ input: intake }),
       // An imported job sorts by when the old system received it, not when the file was brought in.
       createdAt: intake.details?.receivedAt || intake.createdAt,

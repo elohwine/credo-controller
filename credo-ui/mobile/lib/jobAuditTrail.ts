@@ -10,7 +10,7 @@
 import { fieldStageOutcome, isOrganisationJobRecord } from '../../shared/fieldJobOutcomes'
 import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '../../shared/relatedWork'
 import { stageAttachmentsOf, type StageAttachment } from '../../../src/config/stageAttachment'
-import { fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../src/config/fieldJobSource'
+import { emailSubjectLine, fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../src/config/fieldJobSource'
 
 export type AuditPerson = { userId: string; role?: string; displayName?: string; phone?: string }
 
@@ -1033,9 +1033,13 @@ export function jobHeading(
     location?: string
     reference?: string
     poNumber?: string
+    sourceType?: string
+    sourceSubject?: string
   } | null,
 ): { title: string; detail: string } {
-  const work = String(input?.description || input?.title || '').trim()
+  // An emailed job reads as the email's subject; its body is the description underneath.
+  const subject = input?.sourceType === 'email' ? emailSubjectLine(input?.sourceSubject) : ''
+  const work = subject || String(input?.description || input?.title || '').trim()
   const client = String(input?.clientName || '').trim()
   const location = String(input?.location || '').trim()
   const reference = String(input?.reference || input?.poNumber || '').trim()

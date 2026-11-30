@@ -364,4 +364,25 @@ export class JobIntakeController {
     }
     return { messages: jobIntakeRepository.mailThread(principal.tenantId, intakeId) }
   }
+
+  /**
+   * Answer the latest email on a job from the jobs mailbox, in the same Outlook conversation.
+   * Owners, admins, dispatchers and managers; the answer goes on the job's thread.
+   */
+  @Post('/{intakeId}/thread/reply')
+  public async replyToThread(
+    @Request() request: ExRequest,
+    @Path() intakeId: string,
+    @Body() body: { text: string; replyAll?: boolean },
+  ) {
+    const principal = principalOf(request, true)
+    const intake = jobIntakeRepository.getForTenant(intakeId, principal.tenantId)
+    if (!intake) throw new StatusException('Job intake not found', 404)
+    if (typeof body?.text !== 'string') throw new StatusException('Write the answer first.', 400)
+    const message = await microsoftGraphMailIntakeService.reply(principal.tenantId, intakeId, {
+      text: body.text,
+      replyAll: body.replyAll === true,
+    })
+    return { message }
+  }
 }

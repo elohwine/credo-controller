@@ -78,7 +78,6 @@ import {
   IconChevronDown,
   IconMapPin,
   IconUser,
-  IconCalendar,
   IconPhoto,
   IconReceipt2,
   IconFiles,
@@ -238,6 +237,7 @@ import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
+import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
 import { openIntakeFile } from '../../shared/operations/openIntakeFile'
@@ -576,6 +576,7 @@ function JobEvidenceTabs({
   canAttach,
   operations,
   notify,
+  emails,
 }: {
   run: any
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
@@ -588,6 +589,12 @@ function JobEvidenceTabs({
   canAttach?: boolean
   operations?: OperationsApi | null
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+  /** An emailed job: the original email under Details, the whole conversation under History. */
+  emails?: {
+    intakeId?: string
+    canReply: boolean
+    fallback: { subject?: string; sender?: string; body?: string; receivedAt?: string }
+  }
 }) {
   const sheets = jobSheetEvidence(run?.output)
   const [attachOpen, setAttachOpen] = useState(false)
@@ -751,6 +758,17 @@ function JobEvidenceTabs({
                 }}
               />
             </Card>
+            {emails && notify && (
+              <JobEmails
+                api={operations || null}
+                surface="phone"
+                intakeId={emails.intakeId}
+                view="original"
+                canReply={false}
+                fallback={emails.fallback}
+                notify={notify}
+              />
+            )}
             {details}
           </Stack>
         </Tabs.Panel>
@@ -891,7 +909,20 @@ function JobEvidenceTabs({
           </Card>
         </Tabs.Panel>
         <Tabs.Panel value="history">
-          <JobAuditTrailPanel trail={buildJobAuditTrail(run, orgMembers)} compact embedded />
+          <Stack gap="md">
+            {emails && notify && (
+              <JobEmails
+                api={operations || null}
+                surface="phone"
+                intakeId={emails.intakeId}
+                view="thread"
+                canReply={emails.canReply}
+                fallback={emails.fallback}
+                notify={notify}
+              />
+            )}
+            <JobAuditTrailPanel trail={buildJobAuditTrail(run, orgMembers)} compact embedded />
+          </Stack>
         </Tabs.Panel>
       </Tabs>
       <Modal opened={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.label} size="lg" centered>
@@ -5452,6 +5483,7 @@ export default function FinancePage() {
               onChange={setListView}
               onExport={exportVisible}
               canExport={canExportReports}
+              tour={tab === 'field' ? 'jobs-display' : undefined}
             />
             <ActionIcon
               aria-label={tab === 'field' ? 'Refresh jobs' : 'Refresh operations'}
@@ -5502,6 +5534,7 @@ export default function FinancePage() {
                         key={item.href}
                         leftSection={<item.icon size={16} />}
                         mih={44}
+                        data-tour={item.href === '/books' ? 'books' : item.href === '/integrations' ? 'integrations' : item.href === '/intake' ? 'jobs-mailbox' : undefined}
                         onClick={() => void router.push(item.href)}
                       >
                         {item.label}
@@ -5584,7 +5617,7 @@ export default function FinancePage() {
         <Tabs value={tab} onChange={setTab}>
           <Tabs.List grow>
             {area === 'money' && hasArModule && (
-              <Tabs.Tab value="ar" leftSection={<IconReceipt size={14} />}>
+              <Tabs.Tab value="ar" leftSection={<IconReceipt size={14} />} data-tour="money-in">
                 Money in
               </Tabs.Tab>
             )}
@@ -5604,7 +5637,7 @@ export default function FinancePage() {
               </Tabs.Tab>
             )}
             {area === 'money' && hasApPayables && (
-              <Tabs.Tab value="ap" leftSection={<IconCash size={14} />}>
+              <Tabs.Tab value="ap" leftSection={<IconCash size={14} />} data-tour="money-out">
                 Money out
               </Tabs.Tab>
             )}
@@ -5624,6 +5657,7 @@ export default function FinancePage() {
                 radius="md"
                 leftSection={<IconPlus size={18} />}
                 onClick={() => setShowCreate(true)}
+                data-tour="pay-link"
               >
                 {hasArCollections ? 'Request payment' : 'New payment link'}
               </Button>
@@ -5829,6 +5863,7 @@ export default function FinancePage() {
                     leftSection={<IconPlus size={18} />}
                     onClick={() => setShowFieldRun(true)}
                     color="teal"
+                    data-tour="new-job"
                   >
                     New job
                   </Button>
@@ -5898,9 +5933,9 @@ export default function FinancePage() {
                 />
               )}
 
-              <Box style={fieldView === 'jobs' ? undefined : { display: 'none' }}>
+              <Box style={fieldView === 'jobs' ? undefined : { display: 'none' }} data-tour="job-list">
               {(fieldAttention.size > 0 || fieldUrgentCount > 0) && (
-                <Group mb="sm" gap="xs">
+                <Group mb="sm" gap="xs" data-tour="jobs-filters">
                   {fieldAttention.size > 0 && (
                     <Button
                       size="sm"
@@ -8363,6 +8398,7 @@ export default function FinancePage() {
       {/* ── FEPT Field Run Detail Drawer (independent from requisitions) ── */}
       <Drawer
         opened={Boolean(selectedFieldRun)}
+        data-tour="job-sheet"
         closeButtonProps={{ 'aria-label': 'Close job details' }}
         closeOnClickOutside={!feptActionLoading && !fieldStepSavedRunId}
         closeOnEscape={!feptActionLoading && !fieldStepSavedRunId}
@@ -8847,6 +8883,20 @@ export default function FinancePage() {
                         }
                         operations={phoneOperations}
                         notify={phoneNotify}
+                        emails={
+                          fieldJobSourceOf(input) === 'email'
+                            ? {
+                                intakeId: String(input.jobIntakeId || '') || undefined,
+                                canReply: ['owner', 'admin', 'dispatcher', 'manager'].includes(myRole),
+                                fallback: {
+                                  subject: input.sourceSubject,
+                                  sender: input.sourceSender,
+                                  body: input.description,
+                                  receivedAt: run.createdAt ? String(run.createdAt) : undefined,
+                                },
+                              }
+                            : undefined
+                        }
                         onRefresh={async () => {
                           const fresh = await api.get(`/workflows/runs/${encodeURIComponent(run.id)}`)
                           setSelectedFieldRun(fresh.data)
@@ -8908,15 +8958,6 @@ export default function FinancePage() {
                                 </Text>
                               </Group>
                             </Box>
-                            <Box>
-                              <Text size="sm" c="dimmed">
-                                Scheduled date
-                              </Text>
-                              <Group gap={6} wrap="nowrap">
-                                <IconCalendar size={16} />
-                                <Text size="sm">{input.scheduledDate || 'N/A'}</Text>
-                              </Group>
-                            </Box>
                             <JobLinksEditor
                               api={phoneOperations}
                               surface="phone"
@@ -8936,7 +8977,7 @@ export default function FinancePage() {
                                 void router.push(`/registers?store=${encodeURIComponent(storeNumber)}`)
                               }
                               onSaved={async () => {
-                                phoneNotify('The store, branch and van are saved on this job.', 'success')
+                                phoneNotify('Saved on this job.', 'success')
                                 const fresh = await api.get(`/workflows/runs/${encodeURIComponent(String(run.id))}`)
                                 setSelectedFieldRun(fresh.data)
                                 await fetchFieldRuns()

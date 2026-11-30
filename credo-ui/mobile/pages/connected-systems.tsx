@@ -9,6 +9,7 @@ import { IconPlugConnected, IconRefresh } from '@tabler/icons-react'
 import { useRouter } from 'next/router'
 import AppShellMobile from '@/components/layout/AppShellMobile'
 import api from '@/lib/api'
+import { editionHasPartnerSystems } from '../../../src/config/productEdition'
 import {
   CREDENTIS_CONTEXT_CHANGED_EVENT,
   getActiveOrgId,
@@ -65,7 +66,7 @@ function sentAt(value: string): string {
   return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-export default function ConnectedSystemsPage() {
+function ConnectedSystemsPage() {
   const router = useRouter()
   const [view, setView] = useState<'sent' | 'types'>('sent')
   const [allowed, setAllowed] = useState(true)
@@ -228,4 +229,17 @@ export default function ConnectedSystemsPage() {
       </Stack>
     </AppShellMobile>
   )
+}
+
+/** This edition has no Connected systems: its outside systems are all on Integrations. */
+function ToIntegrations() {
+  const router = useRouter()
+  useEffect(() => {
+    void router.replace('/integrations')
+  }, [router])
+  return null
+}
+
+export default function ConnectedSystemsPageRoute() {
+  return editionHasPartnerSystems() ? <ConnectedSystemsPage /> : <ToIntegrations />
 }

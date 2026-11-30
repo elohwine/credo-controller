@@ -34,6 +34,7 @@ import {
   stageRelatedWork as portalRelatedWork,
   trailFromRequest as portalRequestHistory,
   financePathForChainMember as portalRelatedPath,
+  jobHeading as portalHeading,
 } from '../credo-ui/portal/components/finance/jobAuditTrail'
 import {
   buildJobAuditTrail as mobileHistory,
@@ -43,6 +44,7 @@ import {
   stageRelatedWork as mobileRelatedWork,
   trailFromRequest as mobileRequestHistory,
   financePathForChainMember as mobileRelatedPath,
+  jobHeading as mobileHeading,
 } from '../credo-ui/mobile/lib/jobAuditTrail'
 import { addMember, initTestDatabases, seedOrganization, type TestDatabases } from './utils/orgReadinessFixture'
 
@@ -875,5 +877,17 @@ describe('who does each job step (phone)', () => {
         people: [{ userId: 'u-owner', role: 'owner', displayName: 'Eloh' }],
       }),
     ).toBe('Eloh · Owner')
+  })
+})
+
+describe('job heading (both apps)', () => {
+  it('names an emailed job by its subject without RE: or FW:, and other jobs by their description', () => {
+    const emailed = { sourceType: 'email', sourceSubject: 'RE: FW: Leak at store 1042', description: 'ETA 1:', reference: 'EM-1' }
+    expect(portalHeading(emailed)).toEqual(mobileHeading(emailed))
+    expect(portalHeading(emailed).title).toBe('Leak at store 1042')
+    const office = { description: 'Replace door closer', clientName: 'Spar', reference: 'J-9' }
+    expect(portalHeading(office)).toEqual(mobileHeading(office))
+    expect(mobileHeading(office)).toEqual({ title: 'Replace door closer', detail: 'Spar · J-9' })
+    expect(mobileHeading({ sourceType: 'email', description: 'No subject kept' }).title).toBe('No subject kept')
   })
 })

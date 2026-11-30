@@ -33,3 +33,10 @@ export const FIELD_JOB_SOURCE_OPTIONS = [
   { value: 'all', label: 'All sources' },
   ...FIELD_JOB_SOURCES.map((source) => ({ value: source, label: LABELS[source] })),
 ]
+
+/** An email subject without the RE: / FW: that replies and forwards put in front. */
+export function emailSubjectLine(subject?: string | null): string {
+  return String(subject || '')
+    .replace(/^\s*((re|fw|fwd|aw|wg)\s*:\s*)+/i, '')
+    .trim()
+}

@@ -73,7 +73,8 @@ export class OperationsRegisterController {
   }
 
   /**
-   * Link a job (booked, or still waiting in intake) to a store, branch, van and site. An empty
+   * Link a job (booked, or still waiting in intake) to a store, branch, van, site and booked day
+   * and time (the bookings calendar uses this to put a job on a day). An empty
    * value clears that link; a field left out stays as it is.
    */
   @Put('/jobs/{jobId}/links')
@@ -84,6 +85,8 @@ export class OperationsRegisterController {
       ['branch', 100],
       ['vanId', 80],
       ['location', 500],
+      ['scheduledDate', 20],
+      ['scheduledTime', 5],
     ] as const) {
       const value = body?.[field]
       if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > max)) {

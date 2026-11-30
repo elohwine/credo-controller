@@ -53,8 +53,43 @@ import { openInboxOffers } from '@/lib/inboxAttention'
 import { RECORDS_TARGET_ATTR } from '../../shared/cardMotion'
 import { UnreadCount } from '../../shared/UnreadCount'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { notifications } from '@mantine/notifications'
+import { TOUR_STEP_EVENT, TourHost } from '../../shared/GuidedTour'
+import { useAppGuides } from '@/lib/guides'
 
 const LayoutNestingContext = React.createContext(false)
+
+/** Menu items a tour step points at. */
+const NAV_TOUR_TARGETS: Record<string, string> = {
+  '/inbox': 'inbox',
+  '/finance/job-cards': 'jobs',
+  '/finance?tab=ar': 'money-in',
+  '/finance?tab=ap': 'money-out',
+  '/finance/reports': 'books',
+  '/integrations': 'integrations',
+  '/requests/mine': 'my-requests',
+  '/documents/mine': 'my-documents',
+  '/help': 'help',
+}
+
+function PortalTours({ inOrg, role }: { inOrg: boolean; role?: string | null }) {
+  const router = useRouter()
+  const guides = useAppGuides()
+  const navigate = React.useCallback((path: string) => void router.push(path), [router])
+  const notify = React.useCallback(
+    (message: string) => notifications.show({ position: 'bottom-center', message, autoClose: 4000 }),
+    [],
+  )
+  return (
+    <TourHost
+      context={{ surface: 'portal', inOrg, role }}
+      path={router.asPath}
+      navigate={navigate}
+      guides={guides}
+      notify={notify}
+    />
+  )
+}
 const NAV_PINNED_KEY = 'portalNavPinned'
 const NAV_WIDTH = 260
 const RAIL_WIDTH = 72
@@ -105,6 +140,19 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
     })
     setRailHover(false)
   }
+  // A tour step that points into the folded menu holds it open, so the words sit beside the label.
+  useEffect(() => {
+    const onStep = (event: Event) => {
+      const target = (event as CustomEvent<string | null>).detail
+      const element = target ? document.querySelector(`[data-tour="${target}"]`) : null
+      const inMenu = Boolean(element?.closest('.mantine-AppShell-navbar'))
+      setRailHover(inMenu)
+      // A narrow window keeps the menu closed. Open it while a step points inside it.
+      if (inMenu) setNavOpened(true)
+    }
+    window.addEventListener(TOUR_STEP_EVENT, onStep)
+    return () => window.removeEventListener(TOUR_STEP_EVENT, onStep)
+  }, [])
   const [counts, setCounts] = useState({ inbox: 0, requests: 0, jobs: 0 })
   const [workflowTypes, setWorkflowTypes] = useState<string[]>([])
   const canManageOrg = ['owner', 'admin'].includes(String(activeOrg?.role || '').toLowerCase())
@@ -413,7 +461,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
               {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
             </ActionIcon>
             {!publicPage && (
-              <Box style={{ flexShrink: 0, minWidth: compactHeader ? undefined : 220, maxWidth: 340 }}>
+              <Box data-tour="account" style={{ flexShrink: 0, minWidth: compactHeader ? undefined : 220, maxWidth: 340 }}>
                 <OrgSwitcher compact={!!compactHeader} />
               </Box>
             )}
@@ -423,6 +471,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
       {!publicPage && (
         <AppShell.Navbar
           p="sm"
+          data-tour="menu"
           onMouseEnter={rail ? () => setRailHover(true) : undefined}
           onMouseLeave={rail ? () => setRailHover(false) : undefined}
           onFocusCapture={rail ? () => setRailHover(true) : undefined}
@@ -488,6 +537,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
                             ) : undefined
                           }
                           onClick={() => setNavOpened(false)}
+                          data-tour={NAV_TOUR_TARGETS[item.href]}
                           {...(item.href === '/wallet' ? { [RECORDS_TARGET_ATTR]: '' } : null)}
                         />
                       )
@@ -522,6 +572,9 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
         </LayoutNestingContext.Provider>
         <Footer />
       </AppShell.Main>
+      {mounted && signedIn && !publicPage && !task && !pinChangePending && (
+        <PortalTours inOrg={isOrg} role={activeOrg?.role} />
+      )}
     </AppShell>
   )
 }

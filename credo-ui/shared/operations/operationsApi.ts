@@ -13,6 +13,7 @@ import {
 } from '../orgOnboarding'
 import { SETUP_PROFILE_PATH } from '../orgProfile'
 import type { FailedVisit } from '../../../src/config/failedVisit'
+import { formatMailTime, mailboxClock } from '../../../src/services/integrations/mailClock'
 import type { StageAttachmentInput, StageAttachmentResult } from '../../../src/config/stageAttachment'
 import type {
   FieldImportKind,
@@ -44,6 +45,8 @@ export interface JobSummary {
   description: string
   location?: string
   scheduledDate?: string
+  /** The booked start time, `HH:MM`. */
+  scheduledTime?: string
   category: JobCategory
   callOut: boolean
   assigneeId?: string
@@ -94,12 +97,16 @@ export interface JobChoices {
   problemTypes: string[]
 }
 
-/** The store, branch, van and site a job is linked to. An empty value clears the link. */
+/** The store, branch, van, site and booked day a job is linked to. An empty value clears the link. */
 export interface JobLinksInput {
   storeNumber?: string | null
   branch?: string | null
   vanId?: string | null
   location?: string | null
+  /** `YYYY-MM-DD`: puts the job on that day of the bookings calendar. */
+  scheduledDate?: string | null
+  /** `HH:MM` start time that day. */
+  scheduledTime?: string | null
 }
 
 /** One line for a store's site: address and postcode. */
@@ -140,6 +147,10 @@ export interface JobRegisterRow {
   location?: string
   problemType?: string
   scheduledDate?: string
+  /** The booked start time, `HH:MM`. */
+  scheduledTime?: string
+  /** The subject of the email that asked for the job. */
+  emailSubject?: string
   branch?: string
   priority?: 'urgent' | 'out_of_hours' | 'normal'
   assigneeId?: string
@@ -1057,6 +1068,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
       call<{ messages: MailMessage[] }>(`/api/platform/job-intake/${encodeURIComponent(intakeId)}/thread`).then(
         (data) => data.messages,
       ),
+    /** Answer the latest email on the job from the jobs mailbox, in the same conversation. */
+    replyToIntakeThread: (intakeId: string, body: { text: string; replyAll?: boolean }) =>
+      call<{ message: MailMessage }>(`/api/platform/job-intake/${encodeURIComponent(intakeId)}/thread/reply`, {
+        method: 'POST',
+        body,
+      }).then((data) => data.message),
     jobSheet: (runId: string) =>
       call<{
         sheet: { problemType?: string; items: JobSheetItem[]; general: boolean }
@@ -1258,11 +1275,7 @@ export function readableDate(value?: string): string {
     : value
 }
 
-/** Date and time, for a mailbox last sync. */
-export function readableDateTime(value?: string): string {
-  if (!value) return 'not yet'
-  const date = new Date(value.length === 10 ? `${value}T12:00:00` : value)
-  return Number.isFinite(date.getTime())
-    ? date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : value
+/** Date and time for the jobs mailbox, in that mailbox's clock. An email that brought its own zone keeps it. */
+export function readableDateTime(value?: string, mailbox?: string): string {
+  return formatMailTime(value, mailbox ? mailboxClock(mailbox) : undefined) || 'not yet'
 }

@@ -339,6 +339,21 @@ export class JobIntakeRepository {
     }))
   }
 
+  /** The Outlook ids of one kept email, to answer it in the same conversation. */
+  public mailMessageRef(
+    tenantId: string,
+    messageId: string,
+  ): { internetMessageId: string; conversationId?: string } | undefined {
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT internet_message_id AS internetMessageId, conversation_id AS conversationId
+           FROM job_mail_messages WHERE org_tenant_id = ? AND id = ?`,
+      )
+      .get(tenantId, messageId) as { internetMessageId?: string; conversationId?: string | null } | undefined
+    if (!row?.internetMessageId) return undefined
+    return { internetMessageId: row.internetMessageId, conversationId: row.conversationId || undefined }
+  }
+
   public resetAssignment(id: string, tenantId: string): void {
     DatabaseManager.getDatabase()
       .prepare(

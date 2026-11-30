@@ -25,6 +25,12 @@ export const GUIDE_KEYS = [
   'device_signin',
   // The person chose to keep cards only, with no organisation.
   'next_use',
+  // Guided tours that point at the real controls (credo-ui/shared/tours.ts). Done or skipped, they are not offered again.
+  'tour_orientation',
+  'tour_jobs',
+  'tour_money',
+  'tour_field',
+  'tour_requests',
 ] as const
 
 export type GuideKey = (typeof GUIDE_KEYS)[number]

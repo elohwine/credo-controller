@@ -1,4 +1,5 @@
 import { PAYMENT_CHOICES, type OrgProfile } from './orgProfile'
+import { editionHasPartnerSystems } from '../../src/config/productEdition'
 
 export type OrgSettingsSection =
   | 'team'
@@ -134,7 +135,9 @@ export const ORG_SETTINGS_GROUPS: OrgSettingsGroup[] = [
   {
     id: 'advanced',
     label: 'Advanced settings',
-    detail: 'Approval permissions, record checks and connected systems.',
+    detail: editionHasPartnerSystems()
+      ? 'Approval permissions, record checks and connected systems.'
+      : 'Approval permissions, record checks and integrations.',
     items: [
       {
         id: 'roles',
@@ -168,14 +171,24 @@ export const ORG_SETTINGS_GROUPS: OrgSettingsGroup[] = [
         mobileHref: '/credential-operations',
         adminOnly: true,
       },
-      {
-        id: 'systems',
-        label: 'Connected systems',
-        summary: 'Sign-in partners and business software',
-        href: '/organization/sign-in-partners',
-        mobileHref: '/connected-systems',
-        adminOnly: true,
-      },
+      // One page for outside systems where the edition has no sign-in partners (SGK: Xero only).
+      editionHasPartnerSystems()
+        ? {
+            id: 'systems',
+            label: 'Connected systems',
+            summary: 'Sign-in partners and business software',
+            href: '/organization/sign-in-partners',
+            mobileHref: '/connected-systems',
+            adminOnly: true,
+          }
+        : {
+            id: 'systems',
+            label: 'Integrations',
+            summary: 'Xero, SenseHR and the jobs mailbox, and whether each is healthy',
+            href: '/integrations',
+            mobileHref: '/integrations',
+            adminOnly: true,
+          },
       {
         id: 'partners',
         label: 'Trusted partners',

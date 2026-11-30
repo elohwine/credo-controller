@@ -71,7 +71,7 @@ const ALL_HELP_TOPICS: HelpTopic[] = [
   {
     id: 'hidden',
     question: 'Why can I not see some settings?',
-    answer: 'Payments, roles, records and connected systems are only shown to organisation owners and admins.',
+    answer: 'Payments, roles, records and integrations are only shown to organisation owners and admins.',
   },
 ]
 

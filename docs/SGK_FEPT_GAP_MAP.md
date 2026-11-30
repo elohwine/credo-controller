@@ -433,14 +433,14 @@ Closed in this change: a failed visit. The worker says why the visit could not b
 
 Closed on 2026-11-21, on both apps unless noted. The Jobs list (portal job cards and the phone Jobs tab) shows mailbox jobs, jobs added by the office and jobs brought in from a file together, including ones not booked yet, and filters by source (email, office, client booking, imported from a file), status, store, worker and dates. The same list has a day or week calendar, a report (active, completed, waiting, on hold, by store and worker) and a spreadsheet export.
 
-1. Day or week calendar of who is out, on the Jobs list.
+1. Day or week calendar of who is out, on the Jobs list. From 2026-11-29 it opens on today, lists the day's jobs by start time, and books or moves a job's day and time from a sheet; open jobs with no day are listed under it.
 2. A link the office sends the client. They open it on the phone, with no account, and see the status, photos, signature and the bill. The page is the phone app (`/job/[code]`), the same way a pay link is.
 3. The store person signs on the worker's phone. The signature stays on the job.
 4. A daily van check (a defect needs a note) and an accident report with photos, on the van's file. On the phone, the person doing the job opens Stores & vans to record it. Booking a waiting job stays with the office.
 5. A job sheet per problem type: checks, measurements and items used, filled in on the job. A job with no sheet uses a general one.
 6. A rate card (Stores & vans → Rates). The price screen can build the client amount from it.
 7. Export of the filtered job list.
-8. The mail thread stays on the job: the email that asked for it, later replies, and the office's answers from Sent Items.
+8. The mail thread stays on the job: the email that asked for it, later replies, and the office's answers from Sent Items. From 2026-11-29 the job is titled by the email's subject, the original email is shown in full under Details, the whole conversation sits under History, and whoever books jobs can reply from the jobs mailbox in the same Outlook conversation.
 9. The report on the Jobs list.
 10. Time and location stamped onto the photo file. The camera keeps a sharper image so the stamp stays readable.
 

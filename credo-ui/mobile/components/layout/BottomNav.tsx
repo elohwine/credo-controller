@@ -53,7 +53,7 @@ export default function BottomNav({ inboxCount = 0 }: BottomNavProps) {
   };
 
   return (
-    <Box component="nav" aria-label="Main navigation" className="bottom-nav">
+    <Box component="nav" aria-label="Main navigation" className="bottom-nav" data-tour="menu">
       <Box style={{
         display: 'flex',
         alignItems: 'center',
@@ -80,6 +80,7 @@ export default function BottomNav({ inboxCount = 0 }: BottomNavProps) {
                 type="button"
                 onClick={() => router.replace(tab.href)}
                 aria-label={tab.label || 'Scan'}
+                data-tour="scan"
                 style={{
                   position: 'absolute',
                   left: '50%',
@@ -113,6 +114,7 @@ export default function BottomNav({ inboxCount = 0 }: BottomNavProps) {
               aria-current={active ? 'page' : undefined}
               aria-label={tab.href === '/inbox' && inboxCount > 0 ? `${tab.label}, ${inboxCount} new items` : tab.label}
               key={tab.href} onClick={() => router.replace(tab.href)}
+              data-tour={tab.href === '/inbox' ? 'inbox' : tab.href === '/finance' ? 'jobs' : undefined}
               {...(tab.href === '/proofs' ? { [RECORDS_TARGET_ATTR]: '' } : null)}
               style={{
                 background: 'transparent',

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { PRODUCT_NAME, editionHasPresetSetup } from '../../src/config/productEdition'
+import { DECIDER_ROLES, FIELD_ROLES, MONEY_ROLES } from './guideRoles'
 
 /**
  * First-run guidance that follows the person, not the phone: progress is stored on the server per
@@ -24,6 +25,12 @@ export type GuideKey =
   | 'records_seen'
   | 'device_signin'
   | 'next_use'
+  | TourKey
+
+/** Guided tours (see `tours.ts`). Kept with the other guides so Help resets them together. */
+export type TourKey = 'tour_orientation' | 'tour_jobs' | 'tour_money' | 'tour_field' | 'tour_requests'
+
+export const TOUR_KEYS: TourKey[] = ['tour_orientation', 'tour_jobs', 'tour_money', 'tour_field', 'tour_requests']
 
 export type GuideStatus = 'done' | 'dismissed'
 
@@ -62,7 +69,7 @@ export const GUIDE_PATHS = {
   holderSettings: '/api/wallet/credentials/holder-settings',
 }
 
-export type TipKey = Exclude<GuideKey, 'welcome' | 'getting_started' | 'records_seen' | 'device_signin' | 'next_use'>
+export type TipKey = Exclude<GuideKey, 'welcome' | 'getting_started' | 'records_seen' | 'device_signin' | 'next_use' | TourKey>
 
 /** One short line per section: what this place is for and the one thing to do first. */
 export const TIP_COPY: Record<TipKey, { title: string; body: string }> = {
@@ -126,9 +133,7 @@ export const TIP_COPY: Record<TipKey, { title: string; body: string }> = {
   },
 }
 
-const FIELD_ROLES = new Set(['field_worker', 'technician', 'driver', 'worker'])
-const MONEY_ROLES = new Set(['finance_manager', 'finance_officer', 'accountant', 'payroll', 'cashier'])
-const DECIDER_ROLES = new Set(['manager', 'supervisor', 'approver', 'director', 'inspector', 'dispatcher', 'hr_manager'])
+export { FIELD_ROLES, MONEY_ROLES, DECIDER_ROLES }
 
 /** The tip for a section in words that fit the person's role in the organisation in use. */
 export function tipCopyFor(tip: TipKey, role?: string | null): { title: string; body: string } {

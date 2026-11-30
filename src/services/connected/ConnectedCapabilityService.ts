@@ -113,8 +113,14 @@ export class ConnectedCapabilityService {
   /** The holder of one job: saved choice, then a live link, then here. */
   public holder(orgTenantId: string, capability: ConnectedCapability): { provider: ConnectedProvider; how: ConnectionKind } {
     const saved = this.saved(orgTenantId).get(capability)
-    if (saved) return saved
-    if (capability === 'customer_invoicing' && this.zohoConnected(orgTenantId)) return { provider: 'zoho_books', how: 'api' }
+    if (saved && connectedCapabilityInfo(capability).providers.includes(saved.provider)) return saved
+    if (
+      capability === 'customer_invoicing' &&
+      connectedCapabilityInfo(capability).providers.includes('zoho_books') &&
+      this.zohoConnected(orgTenantId)
+    ) {
+      return { provider: 'zoho_books', how: 'api' }
+    }
     return { provider: 'native', how: 'here' }
   }
 

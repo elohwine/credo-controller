@@ -7,6 +7,7 @@ import { showGuidesAgain } from '@/components/guides/SectionGuides'
 import { getActiveOrgId, getOrgRoleClaim, getUserRole } from '@/lib/auth'
 import { useAppGuides } from '@/lib/guides'
 import { HelpAndFeedback } from '../../shared/HelpAndFeedback'
+import { TourPicker } from '../../shared/GuidedTour'
 import { whereToFindFor } from '../../shared/whereToFind'
 import { ORG_SETTINGS_GROUPS } from '../../shared/orgSettings'
 
@@ -27,6 +28,7 @@ export default function HelpPage() {
           <Title order={2}>Help & Feedback</Title>
           <Text size="sm" c="dimmed">Answers to common questions, and a way to tell us what is missing.</Text>
         </div>
+        <TourPicker surface="phone" />
         <HelpAndFeedback
           context={`App · ${from}`}
           surface="phone"
@@ -44,7 +46,7 @@ export default function HelpPage() {
           onOpenSetup={org.id && org.admin ? () => void router.push('/settings/org/') : undefined}
           onShowGuides={() => {
             void showGuidesAgain(guides.mark).then(() =>
-              notifications.show({ color: 'green', message: 'The guide is back at the top of Inbox, and each section shows its tip again.' }),
+              notifications.show({ color: 'green', message: 'The guide is back at the top of Inbox, each section shows its tip again, and the tour is offered again.' }),
             )
           }}
         />

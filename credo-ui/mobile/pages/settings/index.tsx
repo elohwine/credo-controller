@@ -11,6 +11,7 @@ import {
   IconShieldLock,
 } from '@tabler/icons-react'
 import AppShellMobile from '@/components/layout/AppShellMobile'
+import { editionHasPartnerSystems } from '../../../../src/config/productEdition'
 import { getActiveOrgId, getActiveOrgLabel, getUserRole } from '@/lib/auth'
 import { guideClient } from '@/lib/guides'
 import { SettingsList, useHolderSettings, type SettingsGroup } from '../../../shared/Guides'
@@ -50,14 +51,16 @@ export default function SettingsHome() {
             { key: 'org', icon: <IconBuilding size={20} />, title: 'Organisation settings', summary: 'Next setup step and every organisation setting', onSelect: go('/settings/org/') },
             { key: 'ops', icon: <IconCertificate size={20} />, title: 'Manage records', summary: 'Issue, suspend and revoke', onSelect: go('/credential-operations') },
             { key: 'integrations', icon: <IconPlugConnected size={20} />, title: 'Integrations', summary: 'Xero, SenseHR and the jobs mailbox, and whether each is healthy', onSelect: go('/integrations') },
-            { key: 'systems', icon: <IconPlugConnected size={20} />, title: 'Connected systems', summary: 'Sign-in partners and records your software sends', onSelect: go('/connected-systems') },
+            ...(editionHasPartnerSystems()
+              ? [{ key: 'systems', icon: <IconPlugConnected size={20} />, title: 'Connected systems', summary: 'Sign-in partners and records your software sends', onSelect: go('/connected-systems') }]
+              : []),
           ]
         : [],
     },
     {
       title: 'Support',
       rows: [
-        { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide and feedback', onSelect: go('/help/?from=settings') },
+        { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide, tours and feedback', onSelect: go('/help/?from=settings') },
       ],
     },
   ]

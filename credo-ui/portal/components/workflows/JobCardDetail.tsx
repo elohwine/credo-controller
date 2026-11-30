@@ -29,7 +29,6 @@ import {
   IconFiles,
   IconHistory,
   IconCheck,
-  IconCalendar,
   IconUser,
   IconCash,
   IconWallet,
@@ -74,10 +73,12 @@ import {
 } from '@/components/finance/jobAuditTrail'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
 import { fieldJobPriority, fieldJobUrgent } from '../../../../src/config/fieldJobCategory'
+import { fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { detailTabsFor, type DetailTabKey } from '../../../shared/detailTabs'
 import { FailedVisitPanel } from '../../../shared/operations/FailedVisitPanel'
 import { ImportedJobDetails } from '../../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../../shared/operations/JobOnSite'
+import { JobEmails } from '../../../shared/operations/JobEmails'
 import { jobPeopleOptions } from '../../../shared/jobPeople'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
@@ -242,6 +243,13 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       .map((person) => [person.userId, String(person.displayName || person.phone || '').trim()])
       .filter(([, name]) => name && !/^(organization owner|team member)$/i.test(name)),
   ) as Record<string, string>
+  const emailedJob = fieldJobSourceOf(input) === 'email'
+  const emailFallback = {
+    subject: input.sourceSubject,
+    sender: input.sourceSender,
+    body: input.description,
+    receivedAt: job?.createdAt ? String(job.createdAt) : undefined,
+  }
   const mayBookJobs =
     canReassign ||
     (Boolean(currentUserId) &&
@@ -576,6 +584,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   return (
     <Drawer
+      data-tour="job-sheet"
       opened={opened}
       onClose={onClose}
       position="right"
@@ -793,7 +802,20 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         </Tabs.List>
 
         <Tabs.Panel value="history">
-          <JobAuditTrailPanel trail={auditTrail} />
+          <Stack gap="md">
+            {emailedJob && (
+              <JobEmails
+                api={operations}
+                surface="portal"
+                intakeId={String(input.jobIntakeId || '') || undefined}
+                view="thread"
+                canReply={mayBookJobs}
+                fallback={emailFallback}
+                notify={notify}
+              />
+            )}
+            <JobAuditTrailPanel trail={auditTrail} />
+          </Stack>
         </Tabs.Panel>
 
         <Tabs.Panel value="details">
@@ -1102,11 +1124,23 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 names={Object.fromEntries(members.map((m) => [m.userId, m.displayName || m.phone || 'Team member']))}
                 onOpenStore={(storeNumber) => void router.push(`/operations?store=${encodeURIComponent(storeNumber)}`)}
                 onSaved={() => {
-                  notify('The store, branch and van are saved on this job.', 'success')
+                  notify('Saved on this job.', 'success')
                   onRefresh()
                 }}
               />
             </Card>
+
+            {emailedJob && (
+              <JobEmails
+                api={operations}
+                surface="portal"
+                intakeId={String(input.jobIntakeId || '') || undefined}
+                view="original"
+                canReply={false}
+                fallback={emailFallback}
+                notify={notify}
+              />
+            )}
 
             <Card withBorder radius="md">
               <Text fw={600} mb="xs">
@@ -1176,15 +1210,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                       </Button>
                     </Stack>
                   )}
-                </Grid.Col>
-                <Grid.Col span={6}>
-                  <Text size="sm" c="dimmed">
-                    Scheduled Date
-                  </Text>
-                  <Group gap="xs">
-                    <IconCalendar size={16} color="var(--mantine-color-dimmed)" />
-                    <Text size="md">{input.scheduledDate || 'N/A'}</Text>
-                  </Group>
                 </Grid.Col>
               </Grid>
             </Card>

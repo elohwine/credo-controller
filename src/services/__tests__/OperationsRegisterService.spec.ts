@@ -294,6 +294,30 @@ describe('Stores, attendants and vans', () => {
     expect(() => service.linkJob(ORG, 'RUN-LINK', { vanId: van.id })).toThrow('off the road')
   })
 
+  it('books a job for a day and a start time, and takes it off the calendar again', () => {
+    const emailed = { description: 'Leak', sourceType: 'email', sourceSubject: 'RE: FW: Leak at store 1042' }
+    addJob('RUN-BOOK', emailed, 'paused', { workflowInput: emailed })
+    expect(service.listJobs(ORG).find((job) => job.runId === 'RUN-BOOK')?.emailSubject).toBe('Leak at store 1042')
+
+    const booked = service.linkJob(ORG, 'RUN-BOOK', { scheduledDate: '2026-12-02', scheduledTime: '9:30' })
+    expect(booked).toMatchObject({ scheduledDate: '2026-12-02', scheduledTime: '09:30' })
+    const stored = db.prepare(`SELECT input, output FROM workflow_runs WHERE id = 'RUN-BOOK'`).get() as { input: string; output: string }
+    expect(JSON.parse(stored.output).workflowInput).toMatchObject({ scheduledDate: '2026-12-02', scheduledTime: '09:30' })
+
+    expect(() => service.linkJob(ORG, 'RUN-BOOK', { scheduledTime: '25:00' })).toThrow('hours and minutes')
+    expect(() => service.linkJob(ORG, 'RUN-BOOK', { scheduledDate: '02/12/2026' })).toThrow('day of the visit')
+
+    const cleared = service.linkJob(ORG, 'RUN-BOOK', { scheduledDate: '' }) as { scheduledDate?: string; scheduledTime?: string }
+    expect(cleared.scheduledDate).toBeUndefined()
+    expect(cleared.scheduledTime).toBeUndefined()
+
+    const intake = jobIntakeRepository.create(ORG, 'mail:jobs', { description: 'Waiting', amount: 0, currency: 'USD' })
+    expect(service.linkJob(ORG, intake.id, { scheduledDate: '2026-12-03', scheduledTime: '14:00' })).toMatchObject({
+      scheduledDate: '2026-12-03',
+      scheduledTime: '14:00',
+    })
+  })
+
   it("links an emailed job request to the store, a named branch and van, and the organisation's own problem type", () => {
     upsertContact({ orgTenantId: ORG, name: '1535 - Swadlincote', notes: 'Address: Belmont Street', storeNumber: '1535' })
     addJob('RUN-HIST', { storeNumber: '1535', description: 'Old', branch: 'Luton', problemType: 'Fire alarm' })
@@ -361,6 +385,7 @@ describe('Stores, attendants and vans', () => {
       return (async (url: string) => {
         calls.push(String(url))
         if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (String(url).includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
         return new Response(JSON.stringify(pages.shift() || { value: [] }))
       }) as unknown as typeof fetch
     }
@@ -466,6 +491,61 @@ describe('Stores, attendants and vans', () => {
       expect(db.prepare('SELECT COUNT(*) AS n FROM mail_intake_state').get()).toEqual({ n: 2 })
     })
 
+    it('answers the latest email on a job from the jobs mailbox and keeps the answer on the thread once', async () => {
+      const posts: Array<{ url: string; body?: unknown }> = []
+      const pages: Array<Record<string, unknown>> = [
+        {
+          value: [
+            {
+              ...message('q1', 'FW: Job PO 9100', 'Description: Leaking tap'),
+              conversationId: 'conv-q',
+              receivedDateTime: '2026-11-27T09:00:00Z',
+            },
+          ],
+          '@odata.deltaLink': `${GRAPH_DELTA}?token=q`,
+        },
+      ]
+      const fetcher = (async (url: string, init?: { method?: string; body?: string }) => {
+        const address = String(url)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (init?.method === 'POST') {
+          posts.push({ url: address, body: init.body ? JSON.parse(init.body) : undefined })
+          if (address.endsWith('/send')) return new Response(null, { status: 202 })
+          return new Response(
+            JSON.stringify({ id: 'draft-1', internetMessageId: '<draft-1@mail>', conversationId: 'conv-q', subject: 'RE: FW: Job PO 9100' }),
+          )
+        }
+        if (address.includes('/messages?')) {
+          expect(decodeURIComponent(address)).toContain("internetMessageId eq '<q1@mail>'")
+          return new Response(JSON.stringify({ value: [{ id: 'graph-q1' }] }))
+        }
+        return new Response(JSON.stringify(pages.shift() || { value: [] }))
+      }) as unknown as typeof fetch
+      const mail = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await mail.syncNow()).toMatchObject({ imported: 1 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+
+      await expect(mail.reply(ORG, intake.id, { text: '   ' })).rejects.toThrow('Write the answer first.')
+      const sent = await mail.reply(ORG, intake.id, { text: 'We will be there on Tuesday at 9.' })
+      expect(sent).toMatchObject({ direction: 'out', bodyText: 'We will be there on Tuesday at 9.', sender: 'jobs@sgk.test' })
+      expect(posts.map((post) => post.url.replace(/^.*\/messages\//, ''))).toEqual(['graph-q1/createReply', 'draft-1/send'])
+      expect(posts[0].body).toEqual({ comment: 'We will be there on Tuesday at 9.' })
+
+      await mail.reply(ORG, intake.id, { text: 'Copy to all.', replyAll: true })
+      expect(posts[2].url).toContain('/createReplyAll')
+
+      // The same message read back from Sent Items is not added a second time.
+      jobIntakeRepository.addMailMessage(ORG, intake.id, {
+        internetMessageId: '<draft-1@mail>',
+        direction: 'out',
+        bodyText: 'We will be there on Tuesday at 9.',
+        receivedAt: new Date().toISOString(),
+      })
+      const thread = jobIntakeRepository.mailThread(ORG, intake.id)
+      expect(thread.map((entry) => entry.direction)).toEqual(['in', 'out'])
+    })
+
     it('does not move past a page it could not save, so the email is read again', async () => {
       const calls: string[] = []
       const service = new MicrosoftGraphMailIntakeService(
@@ -485,12 +565,40 @@ describe('Stores, attendants and vans', () => {
       const calls: string[] = []
       const bounce = { ...message('m3', 'Undeliverable: job', 'Your message could not be delivered'), from: { emailAddress: { address: 'Postmaster@spar.test' } } }
       const draft = { ...message('m4', 'Half written', 'x'), isDraft: true }
+      const security = {
+        ...message('m6', 'New recommendation available', 'Review this security recommendation'),
+        from: { emailAddress: { address: 'mssecurity-noreply@microsoft.com', name: 'Microsoft Security' } },
+      }
       const service = new MicrosoftGraphMailIntakeService(
         () => config,
-        graphFetch([{ value: [bounce, draft, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }], calls),
+        graphFetch([{ value: [bounce, draft, security, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }], calls),
       )
       const result = await service.syncNow()
-      expect(result).toMatchObject({ imported: 1, skipped: 2, failed: 0 })
+      expect(result).toMatchObject({ imported: 1, skipped: 3, failed: 0 })
+    })
+
+    it('keeps the zone written on the email, instead of the UTC time alone', async () => {
+      const calls: string[] = []
+      const service = new MicrosoftGraphMailIntakeService(
+        () => config,
+        (async (url: string) => {
+          calls.push(String(url))
+          if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+          if (String(url).includes('internetMessageHeaders')) {
+            return new Response(JSON.stringify({ internetMessageHeaders: [{ name: 'Date', value: 'Sun, 29 Nov 2026 16:29:11 -0800' }] }))
+          }
+          return new Response(
+            JSON.stringify({
+              value: [{ ...message('z1', 'Job PO 4400', 'Description: Night call'), receivedDateTime: '2026-11-30T00:29:20Z' }],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=z`,
+            }),
+          )
+        }) as unknown as typeof fetch,
+      )
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(jobIntakeRepository.mailThread(ORG, intake.id)[0].receivedAt).toBe('2026-11-29T16:29:11-08:00')
+      expect(calls.some((url) => url.includes('internetMessageHeaders'))).toBe(true)
     })
 
     it('asks for text bodies and ids that survive a move to another folder', async () => {

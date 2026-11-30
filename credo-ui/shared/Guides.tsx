@@ -28,7 +28,7 @@ const Bulb = () => (
 )
 
 /** A one-time, dismissible hint at the top of a section. */
-export function GuideTip({ tip, onDismiss, role }: { tip: TipKey; onDismiss: () => void; role?: string | null }) {
+export function GuideTip({ tip, onDismiss, role, onShowMe }: { tip: TipKey; onDismiss: () => void; role?: string | null; onShowMe?: () => void }) {
   const copy = tipCopyFor(tip, role)
   return (
     <aside className={`${styles.root} ${styles.tip}`} role="region" aria-label={`Tip: ${copy.title}`}>
@@ -37,6 +37,9 @@ export function GuideTip({ tip, onDismiss, role }: { tip: TipKey; onDismiss: () 
         <h3>{copy.title}</h3>
         <p>{copy.body}</p>
       </div>
+      {onShowMe ? (
+        <button type="button" className={styles.action} onClick={onShowMe} aria-label={`Show me: ${copy.title}`}>Show me</button>
+      ) : null}
       <button type="button" className={styles.ghost} onClick={onDismiss} aria-label={`Got it, close the tip: ${copy.title}`}>Got it</button>
     </aside>
   )

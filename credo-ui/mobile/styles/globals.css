@@ -194,6 +194,11 @@ body,
 
 /* Mantine mounts sheets and dialogs outside the app shell. Keep every close
    control and action clear of Android/iOS system bars as well. */
+/* Tour words stay inside the screen, clear of the system bars. Steps on the bottom bar sit above it. */
+.credentis-tour-tooltip {
+  max-width: min(360px, calc(100vw - var(--app-safe-left, 0px) - var(--app-safe-right, 0px) - 16px));
+}
+
 .mantine-Modal-content,
 .mantine-Drawer-content {
   max-height: calc(100dvh - var(--app-safe-top) - max(var(--app-safe-bottom), var(--app-keyboard)));

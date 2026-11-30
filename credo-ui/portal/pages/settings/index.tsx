@@ -8,9 +8,11 @@ import {
   IconCertificate,
   IconHelpCircle,
   IconLogin2,
+  IconPlugConnected,
   IconShieldLock,
 } from '@tabler/icons-react'
 import Layout from '@/components/Layout'
+import { editionHasPartnerSystems } from '../../../../src/config/productEdition'
 import { useAppGuides } from '@/lib/guides'
 import { usePortalContext } from '@/lib/portalContext'
 import { SettingsList, useHolderSettings, type SettingsGroup } from '../../../shared/Guides'
@@ -44,14 +46,17 @@ export default function SettingsHome() {
             { key: 'setup', icon: <IconBuilding size={20} />, title: 'Organisation setup', summary: 'Next setup step and every organisation setting', onSelect: go('/organization/setup') },
             { key: 'ops', icon: <IconCertificate size={20} />, title: 'Manage records', summary: 'Issue, suspend and revoke', onSelect: go('/organization/credential-operations') },
             { key: 'alerts', icon: <IconBrandWhatsapp size={20} />, title: 'WhatsApp alerts', summary: 'What the organisation is told about', onSelect: go('/organization/whatsapp') },
-            { key: 'partners', icon: <IconLogin2 size={20} />, title: 'Connected systems', summary: 'Sign-in partners and integrations', onSelect: go('/organization/sign-in-partners') },
+            { key: 'integrations', icon: <IconPlugConnected size={20} />, title: 'Integrations', summary: 'Xero, SenseHR and the jobs mailbox, and whether each is healthy', onSelect: go('/integrations') },
+            ...(editionHasPartnerSystems()
+              ? [{ key: 'partners', icon: <IconLogin2 size={20} />, title: 'Connected systems', summary: 'Sign-in partners and records your software sends', onSelect: go('/organization/sign-in-partners') }]
+              : []),
           ]
         : [],
     },
     {
       title: 'Support',
       rows: [
-        { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide and feedback', onSelect: go('/help?from=settings') },
+        { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide, tours and feedback', onSelect: go('/help?from=settings') },
       ],
     },
   ]

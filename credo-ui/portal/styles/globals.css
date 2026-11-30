@@ -121,6 +121,10 @@ body {
   --vv-keyboard-inset: 0px;
 }
 
+.credentis-tour-tooltip {
+  max-width: min(360px, calc(100vw - 16px));
+}
+
 .mantine-Modal-content,
 .mantine-Drawer-content {
   max-height: calc(100dvh - var(--vv-keyboard-inset));

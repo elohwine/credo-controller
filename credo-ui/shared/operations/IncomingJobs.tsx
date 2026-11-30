@@ -205,7 +205,7 @@ export function IncomingJobs({
                 : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
           </Text>
           {mail?.connected && !needsMailboxSignIn && (
-            <Text size="sm">Last sync {readableDateTime(mail.lastReadAt)}</Text>
+            <Text size="sm">Last sync {readableDateTime(mail.lastReadAt, mail.mailbox)}</Text>
           )}
         </Stack>
         <Group gap="xs" wrap="nowrap">
@@ -366,11 +366,6 @@ export function IncomingJobs({
           </Paper>
         )
       })}
-      {loaded && !loading && !mailboxOnly && !focusId && items.length === 0 && mail?.connected && (
-        <Text size="sm" c="dimmed">
-          Nothing to check. New jobs from email, imports and by hand go straight onto the Jobs list.
-        </Text>
-      )}
     </Stack>
   )
 }

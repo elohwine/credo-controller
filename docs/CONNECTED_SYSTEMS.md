@@ -1,5 +1,12 @@
 # Connected systems
 
+> **LDK iFacilities (SGK edition), 2026-11-29:** this edition has no Connected systems page. SGK keeps
+> its books in Xero and its staff in SenseHR, and reads the jobs mailbox, all on **Integrations**
+> (`/integrations`, both apps). Sign-in partners, records sent from the organisation's own software and
+> Zoho Books with fiscal receipts are switched off here (`EDITION_HAS_PARTNER_SYSTEMS = false`,
+> `EDITION_CONNECTED_PROVIDERS = ['native', 'xero', 'sensehr']` in `src/config/productEdition.ts`); the old
+> addresses open Integrations. The multi-organisation platform keeps everything below unchanged.
+
 Organisations keep their own software: accounting, HR, school management, a learning system or a
 shop. Credentis does not replace it. A **connected system** is that software holding a Credentis
 client ID and secret, so it can:
@@ -193,7 +200,7 @@ An organisation keeps Xero, SenseHR or Zoho Books and moves one job at a time to
 
 | Area | Jobs | Holders |
 | --- | --- | --- |
-| Money | Customer invoices, Supplier bills, Bank matching, Statements and VAT | Kept here, Xero (Zoho Books for customer invoices) |
+| Money | Customer invoices, Supplier bills, Bank matching, Statements and VAT | Kept here, Xero (Zoho Books for customer invoices, not on the SGK edition) |
 | People | Staff records, Holiday and absence, Hours worked, Payroll | Kept here, SenseHR (Xero for payroll) |
 
 - **The holder** is the owner's choice when they made one. Otherwise the first import from a system

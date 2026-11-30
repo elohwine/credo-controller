@@ -32,7 +32,7 @@ import {
   type FieldJobPriority,
 } from '../config/fieldJobCategory'
 import { failedVisitReasonLabel, failedVisitsOf, openFailedVisit } from '../config/failedVisit'
-import { fieldJobSourceOf, type FieldJobSource } from '../config/fieldJobSource'
+import { emailSubjectLine, fieldJobSourceOf, type FieldJobSource } from '../config/fieldJobSource'
 import { getWorkflowTypeForWorkflow, normalizeWorkflowTypeAlias } from './workflow/initiation'
 import { OrganizationService } from './OrganizationService'
 import { leaveService } from './LeaveService'
@@ -72,6 +72,10 @@ export interface JobSummary {
   description: string
   location?: string
   scheduledDate?: string
+  /** The booked start time on that day, `HH:MM`. */
+  scheduledTime?: string
+  /** The subject of the email that asked for the job (emailed jobs only). */
+  emailSubject?: string
   branch?: string
   priority?: FieldJobPriority
   category: FieldJobCategory
@@ -116,6 +120,8 @@ export interface PendingIntakeSummary {
   reference: string
   description: string
   scheduledDate?: string
+  scheduledTime?: string
+  emailSubject?: string
   branch?: string
   priority?: FieldJobPriority
   source: 'manual' | 'email' | 'import'
@@ -152,12 +158,16 @@ export interface JobChoices {
   problemTypes: string[]
 }
 
-/** The store, branch, van and site a job is linked to. Empty string or null clears a link. */
+/** The store, branch, van, site and booked day a job is linked to. Empty string or null clears a link. */
 export interface JobLinksInput {
   storeNumber?: string | null
   branch?: string | null
   vanId?: string | null
   location?: string | null
+  /** The day the visit is booked for, `YYYY-MM-DD`. */
+  scheduledDate?: string | null
+  /** The start time that day, `HH:MM`. Cleared with the day. */
+  scheduledTime?: string | null
 }
 
 export const DEFAULT_PROBLEM_TYPES = ['Plumbing', 'Electrical', 'Painting', 'HVAC', 'General maintenance', 'Other']
@@ -293,6 +303,13 @@ function isDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
 }
 
+/** A booked start time, `HH:MM` on the 24-hour clock, or undefined. */
+function bookedTime(value: unknown): string | undefined {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim())
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return undefined
+  return `${match[1].padStart(2, '0')}:${match[2]}`
+}
+
 function cleanDate(value: unknown, field: string): string | undefined {
   const text = clean(value, 20)
   if (!text) return undefined
@@ -356,6 +373,8 @@ export class OperationsRegisterService {
         description: clean(input.description, 500),
         location: clean(input.location, 500) || undefined,
         scheduledDate: clean(input.scheduledDate, 20) || undefined,
+        scheduledTime: bookedTime(input.scheduledTime),
+        emailSubject: fieldJobSourceOf(input) === 'email' ? emailSubjectLine(clean(input.sourceSubject, 300)) || undefined : undefined,
         branch: clean(input.branch || input.importedDetails?.branch, 100) || undefined,
         priority: fieldJobPriority(run),
         category: fieldJobCategory(run),
@@ -464,6 +483,8 @@ export class OperationsRegisterService {
         reference: clean(payload.reference || row.id, 120),
         description: clean(payload.description, 500),
         scheduledDate: clean(payload.scheduledDate, 20) || undefined,
+        scheduledTime: bookedTime(payload.scheduledTime),
+        emailSubject: payload.sourceType === 'email' ? emailSubjectLine(clean(payload.sourceSubject, 300)) || undefined : undefined,
         source: payload.sourceType === 'email' ? 'email' : payload.sourceType === 'import' ? 'import' : 'manual',
         duplicateOf: row.duplicateOf || undefined,
         createdAt: row.createdAt,
@@ -654,6 +675,19 @@ export class OperationsRegisterService {
     }
     if (changes.branch !== undefined) set('branch', clean(changes.branch, 100))
     if (changes.location !== undefined) set('location', clean(changes.location, 500))
+    if (changes.scheduledDate !== undefined) {
+      const day = clean(changes.scheduledDate, 20)
+      if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T12:00:00Z`)))) {
+        throw new Error('Choose the day of the visit.')
+      }
+      set('scheduledDate', day)
+      if (!day) removals.push('scheduledTime')
+    }
+    if (changes.scheduledTime !== undefined && !removals.includes('scheduledTime')) {
+      const time = clean(changes.scheduledTime, 5)
+      if (time && !bookedTime(time)) throw new Error('Write the time as hours and minutes, for example 09:30.')
+      set('scheduledTime', bookedTime(time) || '')
+    }
     if (changes.vanId !== undefined) {
       const vanId = clean(changes.vanId, 80)
       if (vanId) {
@@ -689,7 +723,10 @@ export class OperationsRegisterService {
       this.db
         .prepare('UPDATE workflow_runs SET input = ?, output = ? WHERE id = ? AND tenant_id = ?')
         .run(JSON.stringify(input), nextOutput === undefined ? row.output ?? null : JSON.stringify(nextOutput), jobId, orgTenantId)
-      return this.listJobs(orgTenantId).find((item) => item.runId === jobId)!
+      const booked = this.listJobs(orgTenantId).find((item) => item.runId === jobId)!
+      const moved = booked.scheduledDate !== job.scheduledDate || booked.scheduledTime !== job.scheduledTime
+      if (moved && booked.assigneeId && booked.scheduledDate) this.tellWorkerTheDay(orgTenantId, booked)
+      return booked
     }
 
     const intake = this.db
@@ -704,6 +741,25 @@ export class OperationsRegisterService {
       )
       .run(JSON.stringify(payload), intakeDedupeKey(payload.storeNumber, payload.poNumber) || null, jobId, orgTenantId)
     return this.pendingIntakes(orgTenantId).find((item) => item.id === jobId)!
+  }
+
+  /** The worker on a job hears in their inbox when the office books or moves its day. */
+  private tellWorkerTheDay(orgTenantId: string, job: JobSummary) {
+    const when = `${job.scheduledDate}${job.scheduledTime ? ` at ${job.scheduledTime}` : ''}`
+    void import('./WorkflowStageInboxService')
+      .then(({ routeWorkflowStageInbox }) =>
+        routeWorkflowStageInbox({
+          orgTenantId,
+          requestType: 'field.site_access',
+          workflowType: 'field_execution_fept',
+          sourceId: `${job.runId}:booked:${when}`,
+          assigneeUserId: job.assigneeId!,
+          title: `Job ${job.reference} booked for ${when}`,
+          body: `Go out on ${when}${job.location ? ` to ${job.location}` : ''}.`,
+          extraMetadata: { workflowRunId: job.runId, scheduledDate: job.scheduledDate, scheduledTime: job.scheduledTime },
+        }),
+      )
+      .catch(() => undefined)
   }
 
   /** The van on the road that this person drives, if the register gives them one. */

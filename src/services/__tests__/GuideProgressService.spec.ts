@@ -42,6 +42,16 @@ describe('GuideProgressService', () => {
     expect(service.get('wallet-1').guides.tip_books).toBeUndefined()
   })
 
+  it('remembers each guided tour as finished or skipped, and offers it again after reset', () => {
+    const tours = ['tour_orientation', 'tour_jobs', 'tour_money', 'tour_field', 'tour_requests']
+    service.set('wallet-1', 'tour_orientation', 'dismissed')
+    for (const key of tours.slice(1)) service.set('wallet-1', key, 'done')
+    expect(service.get('wallet-1').guides.tour_orientation?.status).toBe('dismissed')
+    expect(Object.keys(service.get('wallet-1').guides).sort()).toEqual([...tours].sort())
+    service.set('wallet-1', 'tour_orientation', 'reset')
+    expect(service.get('wallet-1').guides.tour_orientation).toBeUndefined()
+  })
+
   it('refuses unknown guides and statuses', () => {
     expect(() => service.set('wallet-1', 'anything', 'done')).toThrow('Unknown guide')
     expect(() => service.set('wallet-1', 'welcome', 'maybe')).toThrow('status must be')

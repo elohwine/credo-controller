@@ -17,6 +17,17 @@
 
 Design references: [Android layout basics](https://developer.android.com/design/ui/mobile/guides/layout-and-content/layout-basics) and [Android accessibility guidance](https://developer.android.com/guide/topics/ui/accessibility/apps). Browser viewport checks do not replace TalkBack and physical-device testing.
 
+## 2026-11-29 — Guided tours
+
+Tours point at the real buttons. They are offered, never started on their own, and the same words are used on the website and the phone (`credo-ui/shared/tours.ts`).
+
+- After the welcome screen, once, a dialog (a bottom sheet on the phone) asks **Show me around** or **Not now**. Not now does not ask again.
+- A first-visit section tip has **Show me** when that section has a tour: Home and Inbox open the tour around the app, Jobs opens the office tour or the field-worker tour, Books and Integrations open the money tour, and My requests opens the requests tour.
+- Help lists **Show me around**, **Tour this page** (the tour for the page the person just left) and the other tours their role can take. **Show tips and the tour again** brings the tips and the offer back.
+- Each tour is 3 to 5 steps: around the app (menu, Inbox, Scan on the phone, the account switch, Help), Jobs (new job, the mailbox, list or cards, the status filter, open a job), Money (money in, money out, a pay link, Books, Integrations), a field worker's jobs, and personal requests. A step is left out when its control is not on screen.
+- Back, Next, Skip tour and Done. Skip, the close control and Escape save the tour as dismissed. Done saves it as finished. Progress is per person, with the other guides.
+- The control a step is about is easy to see. The page behind dims, the control scrolls to the middle and gets a pulsing ring in the theme colour, and each step names its tour ("Jobs tour") above the title. If the tour has to open another page first, a note says so. With reduced motion the ring does not move.
+
 ## 2026-11-22 — The SGK branch has no setup questions
 
 SGK runs a fixed set of work, so its owners are never asked what they do or what they will use. The rest of this spec describes the multi-organisation platform, which keeps the questions.

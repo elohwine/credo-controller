@@ -18717,6 +18717,14 @@
 					"scheduledDate": {
 						"type": "string"
 					},
+					"scheduledTime": {
+						"type": "string",
+						"description": "The booked start time on that day, `HH:MM`."
+					},
+					"emailSubject": {
+						"type": "string",
+						"description": "The subject of the email that asked for the job (emailed jobs only)."
+					},
 					"branch": {
 						"type": "string"
 					},
@@ -18829,6 +18837,12 @@
 					"scheduledDate": {
 						"type": "string"
 					},
+					"scheduledTime": {
+						"type": "string"
+					},
+					"emailSubject": {
+						"type": "string"
+					},
 					"branch": {
 						"type": "string"
 					},
@@ -18883,7 +18897,7 @@
 				"additionalProperties": false
 			},
 			"JobLinksInput": {
-				"description": "The store, branch, van and site a job is linked to. Empty string or null clears a link.",
+				"description": "The store, branch, van, site and booked day a job is linked to. Empty string or null clears a link.",
 				"properties": {
 					"storeNumber": {
 						"type": "string",
@@ -18900,6 +18914,16 @@
 					"location": {
 						"type": "string",
 						"nullable": true
+					},
+					"scheduledDate": {
+						"type": "string",
+						"nullable": true,
+						"description": "The day the visit is booked for, `YYYY-MM-DD`."
+					},
+					"scheduledTime": {
+						"type": "string",
+						"nullable": true,
+						"description": "The start time that day, `HH:MM`. Cleared with the day."
 					}
 				},
 				"type": "object",
@@ -19945,6 +19969,14 @@
 					},
 					"scheduledDate": {
 						"type": "string"
+					},
+					"scheduledTime": {
+						"type": "string",
+						"description": "The booked start time, `HH:MM`."
+					},
+					"emailSubject": {
+						"type": "string",
+						"description": "The subject of the email that asked for the job."
 					},
 					"branch": {
 						"type": "string"
@@ -48202,6 +48234,73 @@
 				]
 			}
 		},
+		"/api/platform/job-intake/{intakeId}/thread/reply": {
+			"post": {
+				"operationId": "ReplyToThread",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"message": {
+											"$ref": "#/components/schemas/JobMailMessage"
+										}
+									},
+									"required": [
+										"message"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Answer the latest email on a job from the jobs mailbox, in the same Outlook conversation.\nOwners, admins, dispatchers and managers; the answer goes on the job's thread.",
+				"tags": [
+					"Job Intake"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "intakeId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"replyAll": {
+										"type": "boolean"
+									},
+									"text": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"text"
+								],
+								"type": "object"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/public/orgs/{orgTenantId}/brand": {
 			"get": {
 				"operationId": "GetBrand",
@@ -49167,7 +49266,7 @@
 						}
 					}
 				},
-				"description": "Link a job (booked, or still waiting in intake) to a store, branch, van and site. An empty\nvalue clears that link; a field left out stays as it is.",
+				"description": "Link a job (booked, or still waiting in intake) to a store, branch, van, site and booked day\nand time (the bookings calendar uses this to put a job on a day). An empty\nvalue clears that link; a field left out stays as it is.",
 				"tags": [
 					"Operations registers"
 				],

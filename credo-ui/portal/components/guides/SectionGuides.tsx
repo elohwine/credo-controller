@@ -4,20 +4,31 @@ import { notifications } from '@mantine/notifications'
 import { LottiePlayer } from '@/components/feedback/LottiePlayer'
 import { TIP_KEYS, useAppGuides } from '@/lib/guides'
 import { GettingStartedChecklist, GuideTip, type ChecklistAction } from '../../../shared/Guides'
-import { checklistFor, checklistMarkedDone, GUIDE_PATHS, INBOX_CHANGED_EVENT, loadGettingStarted, type ChecklistStep, type GettingStartedStatus, type GuideKey, type TipKey } from '../../../shared/guides'
+import { checklistFor, checklistMarkedDone, GUIDE_PATHS, INBOX_CHANGED_EVENT, loadGettingStarted, TOUR_KEYS, type ChecklistStep, type GettingStartedStatus, type GuideKey, type TipKey } from '../../../shared/guides'
+import { requestTour, useAvailableTours } from '../../../shared/GuidedTour'
+import { tourKeysForTip } from '../../../shared/tours'
 import { getPersonalToken, readActiveOrganization, switchOrganizationContext } from '@/utils/organizationContext'
 
 /** A one-time tip for a section. Renders nothing until progress is known, so it never flashes. */
 export function SectionTip({ tip, when = true, wrap, role }: { tip: TipKey; when?: boolean; wrap?: CSSProperties; role?: string | null }) {
   const guides = useAppGuides()
+  const tours = useAvailableTours()
   if (!when || guides.isDone(tip)) return null
-  const content = <GuideTip tip={tip} role={role} onDismiss={() => void guides.mark(tip, 'done')} />
+  const tourKeys = tourKeysForTip(tip).filter((key) => tours.some((tour) => tour.key === key))
+  const content = (
+    <GuideTip
+      tip={tip}
+      role={role}
+      onDismiss={() => void guides.mark(tip, 'done')}
+      onShowMe={tourKeys.length ? () => requestTour(tourKeys) : undefined}
+    />
+  )
   return wrap ? <div style={wrap}>{content}</div> : content
 }
 
-/** Clears the getting-started checklist and every section tip so they show again. */
+/** Clears the getting-started checklist, every section tip and every tour so they show again. */
 export async function showGuidesAgain(mark: (key: GuideKey, status: 'reset') => Promise<void>) {
-  await Promise.all((['getting_started', 'device_signin', 'next_use', ...TIP_KEYS] as GuideKey[]).map((key) => mark(key, 'reset')))
+  await Promise.all((['getting_started', 'device_signin', 'next_use', ...TIP_KEYS, ...TOUR_KEYS] as GuideKey[]).map((key) => mark(key, 'reset')))
 }
 
 /** Getting-started checklist for the personal inbox; the inbox tip takes its place once it is closed. */

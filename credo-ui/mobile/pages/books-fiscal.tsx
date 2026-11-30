@@ -11,6 +11,7 @@ import BottomSheet from '@/components/shared/BottomSheet'
 import api from '@/lib/api'
 import { getContextMode, getOrgRoleClaim } from '@/lib/auth'
 import { PRODUCT_NAME } from '@/lib/orgProfile'
+import { editionHasPartnerSystems } from '../../../src/config/productEdition'
 
 type Status = {
   books: { configured: boolean; status: string | null; organisationName: string | null }
@@ -27,7 +28,7 @@ type Status = {
   }>
 }
 
-export default function BooksFiscalPage() {
+function BooksFiscalPage() {
   const router = useRouter()
   const allowed = getContextMode() === 'org' && ['owner', 'admin'].includes(getOrgRoleClaim() || '')
   const [status, setStatus] = useState<Status | null>(null)
@@ -154,4 +155,17 @@ export default function BooksFiscalPage() {
       </BottomSheet>
     </AppShellMobile>
   )
+}
+
+/** This edition has no Connected systems: its outside systems are all on Integrations. */
+function ToIntegrations() {
+  const router = useRouter()
+  useEffect(() => {
+    void router.replace('/integrations')
+  }, [router])
+  return null
+}
+
+export default function BooksFiscalPageRoute() {
+  return editionHasPartnerSystems() ? <BooksFiscalPage /> : <ToIntegrations />
 }
