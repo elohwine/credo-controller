@@ -354,6 +354,17 @@ export class JobIntakeRepository {
     return result.changes === 1
   }
 
+  /** Outlook ids of the emails already kept on a job, so a later read can fetch the files search left out. */
+  public mailInternetIds(tenantId: string, intakeId: string): string[] {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT internet_message_id AS internetMessageId FROM job_mail_messages
+          WHERE org_tenant_id = ? AND intake_id = ? ORDER BY datetime(received_at) ASC LIMIT 40`,
+      )
+      .all(tenantId, intakeId) as Array<{ internetMessageId?: string }>
+    return rows.map((row) => String(row.internetMessageId || '')).filter(Boolean)
+  }
+
   public mailThread(tenantId: string, intakeId: string): JobMailMessage[] {
     const rows = DatabaseManager.getDatabase()
       .prepare(

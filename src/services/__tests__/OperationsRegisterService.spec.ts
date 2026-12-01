@@ -419,7 +419,6 @@ describe('Stores, attendants and vans', () => {
         ...message('p0', 'PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Tiles in the warehouse are broken'),
         conversationId: 'conv-first',
         receivedDateTime: '2026-11-23T16:36:00Z',
-        hasAttachments: true,
       }
       const report = {
         ...message('n0', 'Contractor Attendance Report 624962772', 'See attached'),
@@ -496,6 +495,102 @@ describe('Stores, attendants and vans', () => {
       jobIntakeRepository.saveJobDetails(ORG, intakes[0].id, { description: 'Office note: tiles in the warehouse' })
       jobIntakeOpeningService.keepEmailDescriptions(ORG)
       expect(jobIntakeRepository.getForTenant(intakes[0].id, ORG)?.payload.description).toBe('Office note: tiles in the warehouse')
+    })
+
+    it('keeps a large PO file Graph leaves out of the JSON, including when search no longer lists that email', async () => {
+      const bytes = Buffer.from('%PDF-1.4 large order')
+      const old = {
+        ...message('old', 'PO Operational Costs - Store: GB1250 - Order No. - 624822417', ''),
+        conversationId: 'conv-old',
+      }
+      let listed = true
+      const fetcher = (async (url: string) => {
+        const address = String(url)
+        const plain = decodeURIComponent(address)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (address.endsWith('/$value')) return new Response(bytes)
+        if (address.includes('/attachments/file1')) {
+          return new Response(JSON.stringify({ id: 'file1', '@odata.type': '#microsoft.graph.fileAttachment', name: '31041642_GB1250.pdf' }))
+        }
+        if (address.includes('/attachments')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ id: 'file1', '@odata.type': '#microsoft.graph.fileAttachment', name: '31041642_GB1250.pdf', size: 4_000_000 }],
+            }),
+          )
+        }
+        if (plain.includes('$search=')) return new Response(JSON.stringify({ value: listed ? [old] : [] }))
+        if (plain.includes("internetMessageId eq '<old@mail>'")) return new Response(JSON.stringify({ value: [{ ...old, hasAttachments: true }] }))
+        if (plain.includes('conversationId eq') || plain.includes('internetMessageId eq')) return new Response(JSON.stringify({ value: [] }))
+        if (address.includes('token=large')) return new Response(JSON.stringify({ value: [], '@odata.deltaLink': `${GRAPH_DELTA}?token=large` }))
+        if (address.includes('/mailFolders/inbox/')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ ...message('new', 'Re: PO 624822417', 'Please see the attached order.'), conversationId: 'conv-new', hasAttachments: false }],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=large`,
+            }),
+          )
+        }
+        return new Response(JSON.stringify({ value: [] }))
+      }) as unknown as typeof fetch
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(intake.attachments.map((file) => file.filename)).toEqual(['31041642_GB1250.pdf'])
+
+      DatabaseManager.getDatabase().prepare(`DELETE FROM job_intake_attachments WHERE intake_id = ?`).run(intake.id)
+      DatabaseManager.getDatabase()
+        .prepare(`UPDATE job_intakes SET payload_json = json_set(payload_json, '$.sourceFilesChecked', 0) WHERE id = ?`)
+        .run(intake.id)
+      listed = false
+      await service.syncNow()
+      expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.attachments.map((file) => file.filename)).toEqual(['31041642_GB1250.pdf'])
+    })
+
+    it('downloads one email once when Graph returns it under two ids', async () => {
+      const pdf = Buffer.from('%PDF-1.4 same order').toString('base64')
+      const attachmentCalls: string[] = []
+      const sameEmail = {
+        internetMessageId: '<po@mail>',
+        subject: 'PO Operational Costs - Store: GB1250 - Order No. - 624822417',
+        from: { emailAddress: { address: 'maintenance@spar.test', name: 'Spar Maintenance' } },
+        body: { contentType: 'text', content: '' },
+        hasAttachments: true,
+        conversationId: 'conv-po',
+      }
+      const fetcher = (async (url: string) => {
+        const address = String(url)
+        const plain = decodeURIComponent(address)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (address.includes('/attachments')) {
+          attachmentCalls.push(address)
+          return new Response(
+            JSON.stringify({
+              value: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: '624822417_GB1250.pdf', contentType: 'application/pdf', contentBytes: pdf }],
+            }),
+          )
+        }
+        if (plain.includes('conversationId eq')) return new Response(JSON.stringify({ value: [{ ...sameEmail, id: 'from-filter' }] }))
+        if (plain.includes('$search=')) return new Response(JSON.stringify({ value: [{ ...sameEmail, id: 'from-search' }] }))
+        if (plain.includes('internetMessageId eq')) return new Response(JSON.stringify({ value: [] }))
+        if (address.includes('/mailFolders/inbox/')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ ...message('reply', 'Re: PO 624822417', 'See the order.'), conversationId: 'conv-reply', hasAttachments: false }],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=once`,
+            }),
+          )
+        }
+        return new Response(JSON.stringify({ value: [] }))
+      }) as unknown as typeof fetch
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const poFetches = attachmentCalls.filter((url) => url.includes('/from-filter/') || url.includes('/from-search/'))
+      expect(poFetches.map((url) => url.includes('/from-search/'))).toEqual([false])
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(intake.attachments.map((file) => file.filename)).toEqual(['624822417_GB1250.pdf'])
     })
 
     it('reads the store from the PO file name and drops a dash after the number', () => {
@@ -635,8 +730,11 @@ describe('Stores, attendants and vans', () => {
           )
         }
         if (address.includes('/messages?')) {
-          expect(decodeURIComponent(address)).toContain("internetMessageId eq '<q1@mail>'")
-          return new Response(JSON.stringify({ value: [{ id: 'graph-q1' }] }))
+          const plain = decodeURIComponent(address)
+          expect(plain).toContain("internetMessageId eq '<q1@mail>'")
+          // The answer looks the message up by a short select. The file check uses the full select and finds nothing new here.
+          if (plain.includes('$select=id&')) return new Response(JSON.stringify({ value: [{ id: 'graph-q1' }] }))
+          return new Response(JSON.stringify({ value: [] }))
         }
         return new Response(JSON.stringify(pages.shift() || { value: [] }))
       }) as unknown as typeof fetch

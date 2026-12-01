@@ -614,6 +614,18 @@ export class MicrosoftGraphMailIntakeService {
     }
   }
 
+  /** One Graph list, following the next page until `cap` messages or the list ends. */
+  private async listMessages(config: MailIntakeConfig, url: string, cap: number): Promise<GraphMessage[]> {
+    const found: GraphMessage[] = []
+    let next: string | undefined = url
+    while (next && found.length < cap) {
+      const page = (await this.graph(config, next)) as { value?: GraphMessage[]; '@odata.nextLink'?: string }
+      found.push(...(page.value || []))
+      next = page['@odata.nextLink']
+    }
+    return found.slice(0, cap)
+  }
+
   /**
    * Every email about a job, in whatever folder it was filed, goes on the job's thread with its files:
    * its Outlook conversation, and any email whose subject carries the job's order number. The office
@@ -634,22 +646,38 @@ export class MicrosoftGraphMailIntakeService {
       const token = await this.accessToken(config)
       const me = this.userPath(config, token.delegated)
       const found: GraphMessage[] = []
-      if (about.conversationId) {
-        const filter = `conversationId eq '${about.conversationId.replace(/'/g, "''")}'`
-        const page = (await this.graph(config, `${GRAPH}/${me}/messages?$filter=${encodeURIComponent(filter)}&$select=${SELECT}&$top=50`)) as {
-          value?: GraphMessage[]
-        }
-        found.push(...(page.value || []))
-      }
-      if (order) {
-        const page = (await this.graph(config, `${GRAPH}/${me}/messages?$search=${encodeURIComponent(`"${order}"`)}&$select=${SELECT}&$top=25`)) as {
-          value?: GraphMessage[]
-        }
-        const seen = new Set(found.map((message) => message.id))
-        for (const message of page.value || []) {
-          if (seen.has(message.id) || !String(message.subject || '').includes(order) || isAutomatedMessage(message)) continue
+      // A search answers with a different Graph id for the same email than a filter does, so one
+      // email is counted once by its mail id and its files are downloaded once.
+      const seen = new Set<string>()
+      const take = (messages: GraphMessage[]) => {
+        for (const message of messages) {
+          const key = String(message.internetMessageId || message.id || '')
+          if (!message.id || !key || seen.has(key)) continue
+          seen.add(key)
           found.push(message)
         }
+      }
+      if (about.conversationId) {
+        const filter = `conversationId eq '${about.conversationId.replace(/'/g, "''")}'`
+        take(await this.listMessages(config, `${GRAPH}/${me}/messages?$filter=${encodeURIComponent(filter)}&$select=${SELECT}&$top=50`, 50))
+      }
+      if (order) {
+        const page = await this.listMessages(
+          config,
+          `${GRAPH}/${me}/messages?$search=${encodeURIComponent(`"${order}"`)}&$select=${SELECT}&$top=25`,
+          50,
+        )
+        take(page.filter((message) => String(message.subject || '').includes(order) && !isAutomatedMessage(message)))
+      }
+      // A search page drops older mail. The email is already on the job; ask for it by its id and take its files.
+      for (const internetMessageId of jobIntakeRepository.mailInternetIds(config.orgTenantId, intakeId)) {
+        if (seen.has(internetMessageId)) continue
+        const filter = `internetMessageId eq '${internetMessageId.replace(/'/g, "''")}'`
+        const page = (await this.graph(
+          config,
+          `${GRAPH}/${me}/messages?$filter=${encodeURIComponent(filter)}&$select=${SELECT}&$top=1`,
+        )) as { value?: GraphMessage[] }
+        take(page.value || [])
       }
       const mailbox = config.mailbox.toLowerCase()
       for (const message of found) {
@@ -657,7 +685,8 @@ export class MicrosoftGraphMailIntakeService {
         const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
         const direction = sender === mailbox ? 'out' : 'in'
         jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
-        if (!message.hasAttachments) continue
+        // Search often leaves hasAttachments out. Only an explicit "no files" skips the download.
+        if (message.hasAttachments === false) continue
         const { attachments } = await this.attachments(config, message.id)
         if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
       }
@@ -683,13 +712,17 @@ export class MicrosoftGraphMailIntakeService {
       const isFile = item['@odata.type'] === '#microsoft.graph.fileAttachment'
       const isItem = item['@odata.type'] === '#microsoft.graph.itemAttachment'
       if (isFile && !item.contentBytes && item.id) {
+        const fileUrl = `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(item.id)}`
         try {
-          item = (await this.graph(
-            config,
-            `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(item.id)}`,
-          )) as typeof item
+          item = (await this.graph(config, fileUrl)) as typeof item
         } catch {
           item = listed
+        }
+        // Graph will not put a file over 3 MB in the JSON. The same address with /$value is the file itself.
+        if (!item.contentBytes) {
+          const bytes = await this.graphBytes(config, `${fileUrl}/$value`)
+          if (!bytes?.length) throw new Error(`The file ${String(item.name || 'attachment')} could not be read.`)
+          item = { ...item, contentBytes: bytes.toString('base64'), isInline: false }
         }
       }
       if (isItem && item.id) {
@@ -816,6 +849,7 @@ export class MicrosoftGraphMailIntakeService {
         // Text body, and ids that stay the same when someone moves the email to another folder.
         Prefer: 'outlook.body-content-type="text", IdType="ImmutableId"',
       },
+      signal: AbortSignal.timeout(30_000),
     })
     if (response.status === 410) {
       // The delta link expired: start again from the first-sync window; message ids stop repeats.
@@ -831,6 +865,7 @@ export class MicrosoftGraphMailIntakeService {
     const token = await this.accessToken(config)
     const response = await this.http(assertGraphUrl(url), {
       headers: { Authorization: `Bearer ${token.value}` },
+      signal: AbortSignal.timeout(120_000),
     })
     if (!response.ok) return undefined
     return Buffer.from(await response.arrayBuffer())
