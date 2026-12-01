@@ -12193,6 +12193,24 @@
 						},
 						"type": "array",
 						"description": "Request types this person may raise to this organisation right now."
+					},
+					"held": {
+						"properties": {
+							"staffNumber": {
+								"type": "string"
+							},
+							"email": {
+								"type": "string"
+							},
+							"name": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"name"
+						],
+						"type": "object",
+						"description": "Name, email and staff number this organisation holds, when they have a staff record."
 					}
 				},
 				"required": [
@@ -17844,10 +17862,26 @@
 						"type": "string",
 						"description": "The mail conversation: later replies in it are kept on this job instead of becoming new jobs."
 					},
+					"detailsEdited": {
+						"type": "boolean",
+						"description": "Someone corrected this job by hand. The mailbox read stops rewriting its store, PO, address and description."
+					},
 					"sourceAttachmentsSkipped": {
 						"type": "number",
 						"format": "double",
 						"description": "Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out."
+					},
+					"sourceFilesChecked": {
+						"anyOf": [
+							{
+								"type": "number",
+								"format": "double"
+							},
+							{
+								"type": "boolean"
+							}
+						],
+						"description": "Which reading of the email's files this job had (`EMAIL_FILES_READING`). `true` is the first one."
 					}
 				},
 				"required": [
@@ -18057,10 +18091,26 @@
 						"type": "string",
 						"description": "The mail conversation: later replies in it are kept on this job instead of becoming new jobs."
 					},
+					"detailsEdited": {
+						"type": "boolean",
+						"description": "Someone corrected this job by hand. The mailbox read stops rewriting its store, PO, address and description."
+					},
 					"sourceAttachmentsSkipped": {
 						"type": "number",
 						"format": "double",
 						"description": "Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out."
+					},
+					"sourceFilesChecked": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "number",
+								"format": "double"
+							}
+						],
+						"description": "Which reading of the email's files this job had (`EMAIL_FILES_READING`). `true` is the first one."
 					},
 					"attachments": {
 						"items": {
@@ -18924,6 +18974,41 @@
 						"type": "string",
 						"nullable": true,
 						"description": "The start time that day, `HH:MM`. Cleared with the day."
+					}
+				},
+				"type": "object",
+				"additionalProperties": false
+			},
+			"JobDetailsInput": {
+				"description": "The words and numbers on a job, corrected after the email was read. Empty or null clears that one.",
+				"properties": {
+					"storeNumber": {
+						"type": "string",
+						"nullable": true
+					},
+					"poNumber": {
+						"type": "string",
+						"nullable": true
+					},
+					"clientName": {
+						"type": "string",
+						"nullable": true
+					},
+					"clientPhone": {
+						"type": "string",
+						"nullable": true
+					},
+					"location": {
+						"type": "string",
+						"nullable": true
+					},
+					"description": {
+						"type": "string",
+						"nullable": true
+					},
+					"scheduledDate": {
+						"type": "string",
+						"nullable": true
 					}
 				},
 				"type": "object",
@@ -19859,6 +19944,50 @@
 					"jobs",
 					"pendingLocations",
 					"notFoundLocations"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"ActivityPlace": {
+				"properties": {
+					"latitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"longitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"name": {
+						"type": "string",
+						"description": "Street and place, when a lookup could name the point."
+					},
+					"approximate": {
+						"type": "boolean",
+						"description": "The pin is the postcode centre, not a phone reading."
+					}
+				},
+				"required": [
+					"latitude",
+					"longitude"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"ActivityMapPlaces": {
+				"properties": {
+					"places": {
+						"items": {
+							"$ref": "#/components/schemas/ActivityPlace"
+						},
+						"type": "array"
+					},
+					"site": {
+						"$ref": "#/components/schemas/ActivityPlace"
+					}
+				},
+				"required": [
+					"places"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -49299,6 +49428,62 @@
 				}
 			}
 		},
+		"/api/platform/operations/jobs/{jobId}/details": {
+			"put": {
+				"operationId": "SaveJobDetails",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"saved": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"saved"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Correct a job after it was read from an email: the customer, phone, PO, store, address,\nspecial instructions and booked day. Empty clears that one. A finished job is left as it was.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "jobId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/JobDetailsInput"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/platform/operations/stores/{storeNumber}": {
 			"get": {
 				"operationId": "StoreFile",
@@ -50166,6 +50351,72 @@
 					}
 				],
 				"parameters": []
+			}
+		},
+		"/api/platform/operations/map/places": {
+			"post": {
+				"operationId": "NameActivityPlaces",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ActivityMapPlaces"
+								}
+							}
+						}
+					}
+				},
+				"description": "The street and place for a job's photo and arrival points, after the office has agreed to share them.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"address": {
+										"type": "string"
+									},
+									"points": {
+										"items": {
+											"properties": {
+												"longitude": {
+													"type": "number",
+													"format": "double"
+												},
+												"latitude": {
+													"type": "number",
+													"format": "double"
+												}
+											},
+											"type": "object"
+										},
+										"type": "array"
+									},
+									"confirmed": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"confirmed"
+								],
+								"type": "object"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/platform/operations/map/today/geocode": {

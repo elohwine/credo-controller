@@ -63,6 +63,15 @@ export const MEMBER_REQUEST_FLOWS: readonly RequestFlowDefinition[] = [
     templateId: 'tpl-request-salary-advance',
     label: 'Salary advance',
   },
+  // The person's own name and email, as the organisation holds them on the staff card.
+  // They ask; a manager decides; the employee record and a replacement card stay one source.
+  {
+    requestType: 'hr.details',
+    audience: 'members',
+    module: 'people_payroll',
+    templateId: 'tpl-request-details',
+    label: 'Change of details',
+  },
   {
     requestType: 'procurement.requisition',
     audience: 'members',

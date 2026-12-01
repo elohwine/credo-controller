@@ -2,6 +2,9 @@ import { DatabaseManager } from '../persistence/DatabaseManager'
 import { jobIntakeRepository, type JobIntakeRecord } from '../persistence/JobIntakeRepository'
 import { rootLogger } from '../utils/pinoLogger'
 
+import { bestEmailDescription } from './integrations/jobEmailContent'
+import { isAwayReply, parseJobEmail, storeFromFileNames } from './integrations/jobEmailParser'
+import { isAutomatedMessage } from './integrations/MicrosoftGraphMailIntakeService'
 import { sqliteTime } from './JobHistoryPromotionService'
 import { operationsRegisterService } from './OperationsRegisterService'
 import { workflowService } from './WorkflowService'
@@ -130,6 +133,134 @@ export class JobIntakeOpeningService {
       logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the read time as their date')
       return 0
     }
+  }
+
+  /**
+   * The description on the job is the sentence in the email about the work, not a signature line
+   * and not a word picked out of the middle of a sentence. Safe to run on every mailbox read.
+   */
+  public keepEmailDescriptions(orgTenantId: string): number {
+    let changed = 0
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT i.id, m.subject, m.body_text AS body
+             FROM job_intakes i
+             JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+            WHERE i.tenant_id = ? AND json_extract(i.payload_json, '$.sourceType') = 'email'
+            ORDER BY datetime(m.received_at) ASC, m.received_at ASC`,
+        )
+        .all(orgTenantId) as Array<{ id: string; subject?: string; body?: string }>
+      const byJob = new Map<string, Array<{ subject?: string; body?: string }>>()
+      for (const row of rows) {
+        const list = byJob.get(row.id) || []
+        list.push(row)
+        byJob.set(row.id, list)
+      }
+      for (const [id, messages] of byJob) {
+        const saved = jobIntakeRepository.getForTenant(id, orgTenantId)
+        if (saved?.payload.detailsEdited) continue
+        const description = bestEmailDescription(messages.map((row) => ({ subject: row.subject, body: { content: row.body } })))
+        if (description && jobIntakeRepository.replaceEmailDescription(orgTenantId, id, description)) changed += 1
+      }
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the description they were opened with')
+    }
+    return changed
+  }
+
+  /**
+   * Store, PO and site as the opening email gives them: "GB1032" is store 1032, "Order No. - 624960234"
+   * is the PO, and an address or phone in the sender's signature is not the site. Only values the email itself
+   * produced are changed; an address the office typed is left alone. Safe to run on every mailbox read.
+   */
+  public keepEmailFields(orgTenantId: string): number {
+    let changed = 0
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT i.id, i.payload_json AS payload, m.subject, m.body_text AS body
+             FROM job_intakes i
+             JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+            WHERE i.tenant_id = ? AND json_extract(i.payload_json, '$.sourceType') = 'email'
+            ORDER BY datetime(m.received_at) ASC, m.received_at ASC`,
+        )
+        .all(orgTenantId) as Array<{ id: string; payload: string; subject?: string; body?: string }>
+      const fileNames = DatabaseManager.getDatabase().prepare(
+        `SELECT filename FROM job_intake_attachments WHERE tenant_id = ? AND intake_id = ? ORDER BY created_at ASC`,
+      )
+      const seen = new Set<string>()
+      for (const row of rows) {
+        if (seen.has(row.id)) continue
+        seen.add(row.id)
+        const payload = JSON.parse(row.payload || '{}') as Record<string, any>
+        if (payload.detailsEdited) continue
+        const parsed = parseJobEmail(String(row.subject || ''), String(row.body || ''), 'text')
+        const fields: { storeNumber?: string; poNumber?: string; location?: string | null; clientPhone?: string | null } = {}
+        const store = String(payload.storeNumber || '')
+        const storeRead =
+          parsed.storeNumber ||
+          storeFromFileNames((fileNames.all(orgTenantId, row.id) as Array<{ filename: string }>).map((file) => file.filename))
+        // "GB1032" and "1743-" were read under older rules; the store is 1032 and 1743.
+        if (storeRead && storeRead !== store && (!store || /^GB\d+$|[-\/]$/i.test(store))) fields.storeNumber = storeRead
+        if (parsed.poNumber && !payload.poNumber) fields.poNumber = parsed.poNumber
+        const phone = String(payload.clientPhone || '').replace(/\D/g, '')
+        const bodyDigits = String(row.body || '').replace(/\D/g, '')
+        if (phone && parsed.clientPhone !== payload.clientPhone && bodyDigits.includes(phone)) {
+          fields.clientPhone = parsed.clientPhone || null
+        }
+        const location = String(payload.location || '').trim()
+        // "179 Queensway, Milton Keynes" is Lidl's own office, written under the sign-off. It is not the store.
+        const lidlOffice = /179\s+queensway|lidl house|mk2\s*2dz/i.test(location)
+        if (location && parsed.location !== location && (String(row.body || '').includes(location) || lidlOffice)) {
+          fields.location = parsed.location || null
+        }
+        if (Object.keys(fields).length && jobIntakeRepository.replaceEmailFields(orgTenantId, row.id, fields)) changed += 1
+      }
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the store and PO they were read with')
+    }
+    return changed
+  }
+
+  /**
+   * Mail the jobs mailbox now leaves out (a remittance, an invoice query, an away reply) that was
+   * already opened as a job. Only a job nobody has been given, still waiting to be booked, is closed.
+   */
+  public async closeMailThatIsNotAJob(orgTenantId: string): Promise<number> {
+    let closed = 0
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT i.workflow_run_id AS runId, r.output AS output,
+                  json_extract(i.payload_json, '$.sourceSender') AS sender,
+                  json_extract(i.payload_json, '$.sourceSubject') AS subject,
+                  m.body_text AS body
+             FROM job_intakes i
+             JOIN workflow_runs r ON r.id = i.workflow_run_id
+             JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+            WHERE i.tenant_id = ? AND json_extract(i.payload_json, '$.sourceType') = 'email' AND r.status = 'paused'
+            ORDER BY datetime(m.received_at) ASC, m.received_at ASC`,
+        )
+        .all(orgTenantId) as Array<{ runId: string; output?: string; sender?: string; subject?: string; body?: string }>
+      const seen = new Set<string>()
+      for (const row of rows) {
+        if (!row.runId || seen.has(row.runId)) continue
+        seen.add(row.runId)
+        const state = JSON.parse(row.output || '{}') as Record<string, any>
+        const input = (state.workflowInput && typeof state.workflowInput === 'object' ? state.workflowInput : {}) as Record<string, any>
+        const stage = String(state.workflowStage || 'REQUEST_CREATED')
+        if (stage !== 'REQUEST_CREATED') continue
+        if (input.assigneeId || input.assigneeUserId || state.assignment?.assigneeId) continue
+        const message = { from: { emailAddress: { address: row.sender } }, subject: row.subject }
+        if (!isAutomatedMessage(message) && !isAwayReply(String(row.subject || ''), String(row.body || ''), 'text')) continue
+        await workflowService.cancelRun(row.runId, { workflowStage: 'CANCELLED' })
+        closed += 1
+      }
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Mail that is not a job stays on the list')
+    }
+    return closed
   }
 
   /** The time the email that made this job arrived, in the same form as `created_at`. */

@@ -45,6 +45,8 @@ export interface RequestKind {
   payoutJob?: RequestOptionsPayoutJob
   /** For "send it to me again": which record. */
   recordItem?: 'staff_card' | 'receipts' | 'payslips'
+  /** What this organisation currently holds on the staff card, for a change-of-details ask. */
+  held?: { name: string; email?: string; staffNumber?: string }
   /** Already asked; the row shows as waiting instead of opening a form. */
   disabledLine?: string
 }
@@ -55,6 +57,8 @@ export interface RequestOptionsMembership {
   orgName: string
   role: string
   kinds: string[]
+  /** Name, email and staff number this organisation holds, when they have a staff record. */
+  held?: { name: string; email?: string; staffNumber?: string }
 }
 export interface RequestOptionsPayoutJob {
   workflowRunId: string
@@ -114,6 +118,11 @@ const MEMBER_KIND_WORDS: Record<string, { label: string; line: string; icon: Req
     label: 'Salary advance',
     line: 'Part of your pay early. It comes off your next pay.',
     icon: 'cash',
+  },
+  'hr.details': {
+    label: 'Change my details',
+    line: 'Ask to change the name or email on your staff card.',
+    icon: 'id',
   },
   'finance.payout_request': {
     label: 'Ask for my payout',
@@ -259,6 +268,7 @@ export function requestKindsFor(options: RequestOptions | null | undefined, cont
         icon: words.icon,
         orgTenantId: membership.orgTenantId,
         orgName: membership.orgName,
+        ...(kind === 'hr.details' && membership.held ? { held: membership.held } : {}),
       })
     }
   }
@@ -281,6 +291,12 @@ export function requestKindsFor(options: RequestOptions | null | undefined, cont
   rows.push(...BUSINESS_KINDS)
 
   return rows
+}
+
+/** The form starts on the details this organisation already holds. */
+export function detailChangeForm(kind: RequestKind): Record<string, string> {
+  if (kind.id !== 'hr.details') return {}
+  return { name: kind.held?.name || '', email: kind.held?.email || '' }
 }
 
 /** Groups present in a row list, in display order. */
@@ -389,6 +405,7 @@ export function requestRowTitle(requestType: unknown, title: unknown, context?: 
     return [type, dayWords(details.days)].filter(Boolean).join(' · ')
   }
   if (key === 'hr.timesheet') return ['Timesheet', hoursWords(details.minutes)].filter(Boolean).join(' · ')
+  if (key === 'hr.details') return ['Change of details', String(details.displayName || '').trim()].filter(Boolean).join(' · ')
   if (PURCHASE_KINDS.has(key)) {
     const described = String(details.description || '').trim()
     const saved = String(title || '').trim()
@@ -420,6 +437,10 @@ export function requestKindLine(requestType: unknown, context?: Record<string, u
   }
   if (key === 'hr.timesheet') {
     return details.weekStart ? `Week of ${plainDate(details.weekStart)}` : 'A week of hours'
+  }
+  if (key === 'hr.details') {
+    const email = String(details.email || '').trim()
+    return email || 'Name or email on your staff card'
   }
   if (PURCHASE_KINDS.has(key)) {
     const where = String(details.deliveryRef || '').replace(/\s+/g, ' ').trim()
@@ -467,7 +488,7 @@ export function requestStatusWords(status: unknown): { label: string; color: str
  * Kinds that are finished the moment someone says yes (server: PlatformRequestService.DONE_WHEN_APPROVED).
  * Other kinds still have work after approval (pay back, deliver), so "approved" is still waiting.
  */
-const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.salary_advance', 'hr.timesheet', 'platform.general', 'finance.payout_request'])
+const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.salary_advance', 'hr.timesheet', 'hr.details', 'platform.general', 'finance.payout_request'])
 
 export type RequestListBucket = 'waiting' | 'done' | 'closed'
 

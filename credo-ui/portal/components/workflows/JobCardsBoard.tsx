@@ -21,6 +21,8 @@ import {
   SegmentedControl,
   Table,
   Modal,
+  Textarea,
+  TextInput,
   Tooltip,
 } from '@mantine/core'
 import {
@@ -43,6 +45,7 @@ import {
   IconInbox,
 } from '@tabler/icons-react'
 import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
+import { formatUkTime } from '../../../../src/services/integrations/mailClock'
 import { StatTile } from '../../../shared/StatTile'
 import JobCardDetail from './JobCardDetail'
 import NewJobModal from './NewJobModal'
@@ -50,7 +53,7 @@ import { EnvContext } from '@/pages/_app'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
 import { readActiveOrganization } from '@/utils/organizationContext'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
-import { jobHeading } from '../finance/jobAuditTrail'
+import { jobHeading, jobSpecialInstructions } from '../finance/jobAuditTrail'
 import { endPortalTask, getPortalTask } from '@/lib/portalContext'
 import { usePortalOperations } from '@/lib/operations'
 import {
@@ -64,7 +67,7 @@ import {
   type FieldJobCategory as JobCategory,
 } from '../../../../src/config/fieldJobCategory'
 import { IncomingJobs } from '../../../shared/operations/IncomingJobs'
-import { ATTENTION_WORDS, JOB_CATEGORY_WORDS, type AttentionItem, type JobReport } from '../../../shared/operations/operationsApi'
+import { ATTENTION_WORDS, JOB_CATEGORY_WORDS, type AttentionItem, type JobDetailsInput, type JobReport } from '../../../shared/operations/operationsApi'
 import { JobBoard } from '../../../shared/operations/JobBoard'
 import { jobClientWait } from '../../../shared/fieldJobOutcomes'
 import { DataTable, useClientList, useListState, type DataColumn } from '../../../shared/DataTable'
@@ -74,12 +77,7 @@ const PAGE = 50
 const JOBS_REFRESH_MS = 60_000
 
 const jobReceivedAt = (job: JobCard) => String(job.created_at || (job as any).createdAt || '')
-const receivedWords = (job: JobCard) => {
-  const at = Date.parse(jobReceivedAt(job))
-  return Number.isFinite(at)
-    ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '—'
-}
+const receivedWords = (job: JobCard) => formatUkTime(jobReceivedAt(job)) || '—'
 const sourceBadge = (job: JobCard) => {
   const source = fieldJobSourceOf(fieldJobInput(job))
   return (
@@ -93,11 +91,24 @@ const sourceBadge = (job: JobCard) => {
   )
 }
 
+const priorityWords = (job: JobCard) => {
+  const priority = fieldJobPriority(job)
+  if (priority === 'urgent' || (!priority && fieldJobUrgent(job))) return 'Urgent'
+  if (priority === 'out_of_hours') return 'Out of hours'
+  if (priority === 'normal') return 'Normal'
+  return 'Not set'
+}
+const branchOf = (job: JobCard) => {
+  const input = fieldJobInput(job)
+  return String(input.branch || input.importedDetails?.branch || '').trim()
+}
 const JOB_SORTS: Record<string, SortValue<JobCard>> = {
-    job: (job) => String(fieldJobInput(job).reference || job.id),
+    job: (job) => jobHeading(fieldJobInput(job)).title,
+    priority: (job) => priorityWords(job),
     customer: (job) => fieldJobInput(job).clientName,
     address: (job) => fieldJobInput(job).location,
     assigned: (job) => fieldJobAssigneeId(job),
+    branch: (job) => branchOf(job),
     scheduled: (job) => fieldJobInput(job).scheduledDate || job.created_at,
     received: (job) => jobReceivedAt(job),
     source: (job) => fieldJobSourceLabel(fieldJobSourceOf(fieldJobInput(job))),
@@ -119,6 +130,93 @@ interface JobCard {
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 const jobInput = (job: JobCard) => fieldJobInput(job)
+
+/** A table cell that becomes a field when clicked, for the jobs list. */
+function EditableJobCell({
+  value,
+  label,
+  canEdit,
+  multiline,
+  kind = 'text',
+  onSave,
+}: {
+  value: string
+  label: string
+  canEdit: boolean
+  multiline?: boolean
+  kind?: 'text' | 'date'
+  onSave: (next: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(value)
+  if (!canEdit) return value ? <Text size="sm" lineClamp={2} title={value}>{value}</Text> : <>{'—'}</>
+  if (!open) {
+    return (
+      <Text
+        size="sm"
+        lineClamp={multiline ? 2 : 1}
+        title={value ? `${value}. Click to edit.` : `Click to edit ${label}.`}
+        style={{ cursor: 'text', minHeight: 22 }}
+        onClick={(event) => {
+          event.stopPropagation()
+          setDraft(value)
+          setOpen(true)
+        }}
+      >
+        {value || '—'}
+      </Text>
+    )
+  }
+  const commit = () => {
+    const next = draft.trim()
+    setOpen(false)
+    if (next !== value) void onSave(next)
+  }
+  const stop = (event: React.MouseEvent | React.KeyboardEvent) => event.stopPropagation()
+  if (multiline) {
+    return (
+      <Textarea
+        aria-label={label}
+        size="xs"
+        autosize
+        minRows={2}
+        maxRows={6}
+        value={draft}
+        autoFocus
+        onClick={stop}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          stop(event)
+          if (event.key === 'Escape') {
+            setDraft(value)
+            setOpen(false)
+          }
+        }}
+      />
+    )
+  }
+  return (
+    <TextInput
+      aria-label={label}
+      size="xs"
+      type={kind === 'date' ? 'date' : 'text'}
+      value={draft}
+      autoFocus
+      onClick={stop}
+      onChange={(event) => setDraft(event.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        stop(event)
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') {
+          setDraft(value)
+          setOpen(false)
+        }
+      }}
+    />
+  )
+}
 const jobAssigneeId = (job: JobCard) => fieldJobAssigneeId(job)
 type BoardCategory = Exclude<JobCategory, 'arrived'>
 // The board counts an arrived job as in progress; its badge still says "Arrived on site".
@@ -506,22 +604,55 @@ export default function JobCardsBoard() {
             </Group>
         )
     }
+    const jobEditable = (job: JobCard) => {
+      if (!canCreate || !operations) return false
+      const status = String(job.status || '').toLowerCase()
+      if (['completed', 'cancelled', 'failed', 'reconciled'].includes(status)) return false
+      const stage = String(job.output?.workflowStage || '').toUpperCase()
+      return !['RECONCILED', 'CANCELLED', 'COMPLETED'].includes(stage)
+    }
+    const saveJobCell = async (job: JobCard, details: JobDetailsInput) => {
+      if (!operations) return
+      try {
+        await operations.saveJobDetails(String(job.id), details)
+        notify('Saved on this job.', 'success')
+        await fetchJobs({ quiet: true })
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'The job could not be updated.', 'error')
+      }
+    }
     const jobColumns: Array<DataColumn<JobCard>> = [
         {
+          key: 'priority',
+          title: 'Priority',
+          sortable: true,
+          nowrap: true,
+          render: (job) => {
+            const words = priorityWords(job)
+            return (
+              <Badge color={words === 'Urgent' ? 'red' : words === 'Out of hours' ? 'violet' : 'gray'} variant={words === 'Not set' ? 'outline' : 'light'}>
+                {words}
+              </Badge>
+            )
+          },
+        },
+        {
       key: 'job',
-      title: 'Job / PO',
+      title: 'Job number',
       sortable: true,
       render: (job) => {
                 const input = jobInput(job)
+                const name = jobHeading(input).title
                 return (
                     <>
             <Text size="sm" fw={600}>
-              {input.reference || job.id}
+              {name}
             </Text>
             <Text size="xs" c="dimmed">
               {[
+                input.reference && input.reference !== name ? input.reference : '',
                 input.storeNumber ? `Store ${input.storeNumber}` : '',
-                input.poNumber ? `PO ${input.poNumber}` : '',
+                input.poNumber ? `PO No ${input.poNumber}` : '',
                 input.callOut ? 'Call-out' : '',
               ]
                 .filter(Boolean)
@@ -533,51 +664,69 @@ export default function JobCardsBoard() {
         },
         {
           key: 'received',
-          title: 'Received',
+          title: 'Received (UK)',
           sortable: true,
           firstDir: 'desc',
           nowrap: true,
           render: (job) => receivedWords(job),
         },
         { key: 'source', title: 'Source', sortable: true, nowrap: true, render: (job) => sourceBadge(job) },
-        { key: 'customer', title: 'Client', sortable: true, render: (job) => jobInput(job).clientName || 'Unknown client' },
+        {
+          key: 'customer',
+          title: 'Customer',
+          sortable: true,
+          render: (job) => (
+            <EditableJobCell
+              value={String(jobInput(job).clientName || '')}
+              label="Customer"
+              canEdit={jobEditable(job)}
+              onSave={(next) => saveJobCell(job, { clientName: next })}
+            />
+          ),
+        },
         {
           key: 'description',
-          title: 'Description',
-          render: (job) => {
-            const description = jobInput(job).description
-            return description ? (
-              <Text size="sm" lineClamp={2} title={description}>
-                {description}
-              </Text>
-            ) : (
-              '—'
-            )
-          },
+          title: 'Special instructions',
+          render: (job) => (
+            <EditableJobCell
+              value={jobSpecialInstructions(jobInput(job))}
+              label="Special instructions"
+              canEdit={jobEditable(job)}
+              multiline
+              onSave={(next) => saveJobCell(job, { description: next })}
+            />
+          ),
         },
         {
           key: 'address',
-          title: 'Location',
+          title: 'Address',
           sortable: true,
-          render: (job) => {
-            const location = jobInput(job).location
-            return location ? (
-              <Text size="sm" lineClamp={2} title={location}>
-                {location}
-              </Text>
-            ) : (
-              '—'
-            )
-          },
+          render: (job) => (
+            <EditableJobCell
+              value={String(jobInput(job).location || '')}
+              label="Address"
+              canEdit={jobEditable(job)}
+              onSave={(next) => saveJobCell(job, { location: next })}
+            />
+          ),
         },
         { key: 'assigned', title: 'Assigned to', sortable: true, render: (job) => assigneeName(job) },
+        { key: 'branch', title: 'Branch', sortable: true, render: (job) => branchOf(job) || '—' },
     {
       key: 'scheduled',
-      title: 'Scheduled',
+      title: 'Time slot',
       sortable: true,
       firstDir: 'desc',
       nowrap: true,
-      render: (job) => jobInput(job).scheduledDate || '—',
+      render: (job) => (
+        <EditableJobCell
+          value={String(jobInput(job).scheduledDate || '').slice(0, 10)}
+          label="Time slot"
+          canEdit={jobEditable(job)}
+          kind="date"
+          onSave={(next) => saveJobCell(job, { scheduledDate: next })}
+        />
+      ),
     },
         { key: 'status', title: 'Status', sortable: true, nowrap: true, render: (job) => statusBadge(job) },
         {
@@ -825,6 +974,11 @@ export default function JobCardsBoard() {
                           <Text fw={600} size="md" lineClamp={2}>
                             {heading.title}
                           </Text>
+                          {jobSpecialInstructions(input) && jobSpecialInstructions(input) !== heading.title && (
+                            <Text size="sm" lineClamp={2}>
+                              {jobSpecialInstructions(input)}
+                            </Text>
+                          )}
                           <Text size="xs" c="dimmed">
                             {[
                               client,
@@ -847,7 +1001,7 @@ export default function JobCardsBoard() {
                                     <Group gap={6} mt="xs">
                                         <IconInbox size={14} color="var(--mantine-color-dimmed)" />
                         <Text size="xs" c="dimmed">
-                          Received: {receivedWords(job)}
+                          Received (UK): {receivedWords(job)}
                         </Text>
                         {sourceBadge(job)}
                                     </Group>
@@ -868,9 +1022,7 @@ export default function JobCardsBoard() {
                                     <Group gap={6}>
                                         <IconCalendar size={14} color="var(--mantine-color-dimmed)" />
                         <Text size="xs" c="dimmed">
-                          Scheduled:{' '}
-                          {input.scheduledDate ||
-                            new Date(job.created_at || (job as any).createdAt || Date.now()).toLocaleDateString()}
+                          Time slot: {input.scheduledDate || 'Not set'}
                         </Text>
                                     </Group>
                                 </Stack>

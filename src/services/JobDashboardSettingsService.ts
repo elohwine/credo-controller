@@ -21,6 +21,20 @@ export interface TodayMapJob {
   approximate?: boolean
 }
 
+export interface ActivityPlace {
+  latitude: number
+  longitude: number
+  /** Street and place, when a lookup could name the point. */
+  name?: string
+  /** The pin is the postcode centre, not a phone reading. */
+  approximate?: boolean
+}
+
+export interface ActivityMapPlaces {
+  places: ActivityPlace[]
+  site?: ActivityPlace
+}
+
 export interface TodayJobsMap {
   date: string
   jobs: TodayMapJob[]
@@ -116,6 +130,7 @@ function sleep(ms: number): Promise<void> {
 export class JobDashboardSettingsService {
   private lastGeocodeRequest = 0
   private geocodeQueue: Promise<void> = Promise.resolve()
+  private placeNames = new Map<string, string | undefined>()
 
   private get db() {
     return DatabaseManager.getDatabase()
@@ -318,6 +333,120 @@ export class JobDashboardSettingsService {
       if (point) return point
     }
     return undefined
+  }
+
+  /**
+   * Names the places a job's photos and arrival were taken, and places the written site
+   * when the phone shared no location. A UK point uses postcodes.io; anywhere else uses
+   * OpenStreetMap. The caller must already have agreed to share the locations.
+   */
+  public async nameActivityPlaces(
+    confirmed: boolean,
+    input: { points?: Array<{ latitude?: number; longitude?: number }>; address?: string },
+  ): Promise<ActivityMapPlaces> {
+    if (confirmed !== true) throw new Error('Confirm sharing job locations with the map services before mapping them.')
+    const places: ActivityPlace[] = []
+    const seen = new Set<string>()
+    for (const raw of (input.points || []).slice(0, 8)) {
+      const point = validPoint(raw?.latitude, raw?.longitude)
+      if (!point) continue
+      const key = `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      let name: string | undefined
+      try {
+        name = await this.placeName(point)
+      } catch {
+        name = undefined
+      }
+      places.push({ ...point, ...(name ? { name } : {}) })
+    }
+    let site: ActivityPlace | undefined
+    const address = String(input.address || '').trim()
+    if (!places.length && address) {
+      const plan = geocodePlan(address)
+      try {
+        const exact = plan.postcode ? await this.postcodeLookup(plan.postcode) : undefined
+        const point = exact || (plan.outcode ? await this.postcodeLookup(plan.outcode, true) : undefined)
+        if (point) site = { ...point, name: address, ...(!exact ? { approximate: true } : {}) }
+      } catch {
+        site = undefined
+      }
+    }
+    return { places, ...(site ? { site } : {}) }
+  }
+
+  /** The street and town for one point. A UK reading comes from the postcode; any other from OpenStreetMap. */
+  private async placeName(point: Point): Promise<string | undefined> {
+    const key = `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)}`
+    if (this.placeNames.has(key)) return this.placeNames.get(key)
+    const named = (await this.ukPlace(point)) || (await this.nominatimPlace(point))
+    this.placeNames.set(key, named)
+    return named
+  }
+
+  private async ukPlace(point: Point): Promise<string | undefined> {
+    const url = new URL('https://api.postcodes.io/postcodes')
+    url.searchParams.set('lon', String(point.longitude))
+    url.searchParams.set('lat', String(point.latitude))
+    url.searchParams.set('limit', '1')
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) })
+    if (!response.ok) return undefined
+    const body = (await response.json()) as {
+      result?: Array<{ postcode?: string; parish?: string; admin_ward?: string; admin_district?: string }>
+    }
+    const hit = body.result?.[0]
+    if (!hit?.postcode) return undefined
+    const parts = [hit.parish || hit.admin_ward, hit.admin_district, hit.postcode]
+    const unique: string[] = []
+    for (const part of parts) {
+      const text = String(part || '').trim()
+      if (text && !unique.some((seen) => seen.toLowerCase() === text.toLowerCase())) unique.push(text)
+    }
+    return unique.join(', ') || undefined
+  }
+
+  /** One OpenStreetMap reverse lookup, never more than one a second across the whole server. */
+  private async nominatimPlace(point: Point): Promise<string | undefined> {
+    const elapsed = Date.now() - this.lastGeocodeRequest
+    if (elapsed < ONE_SECOND) await sleep(ONE_SECOND - elapsed)
+    const url = new URL('https://nominatim.openstreetmap.org/reverse')
+    url.searchParams.set('format', 'jsonv2')
+    url.searchParams.set('zoom', '16')
+    url.searchParams.set('lat', String(point.latitude))
+    url.searchParams.set('lon', String(point.longitude))
+    this.lastGeocodeRequest = Date.now()
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'LDK-iFacilities/1.0 (https://ldk-ifacilities-portal.onrender.com)',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok) return undefined
+    const body = (await response.json()) as {
+      address?: {
+        road?: string
+        suburb?: string
+        neighbourhood?: string
+        city?: string
+        town?: string
+        village?: string
+        state?: string
+      }
+    }
+    const address = body.address || {}
+    const parts = [
+      address.road,
+      address.suburb || address.neighbourhood,
+      address.city || address.town || address.village || address.state,
+    ]
+    const unique: string[] = []
+    for (const part of parts) {
+      const text = String(part || '').trim()
+      if (text && !unique.some((seen) => seen.toLowerCase() === text.toLowerCase())) unique.push(text)
+    }
+    return unique.join(', ') || undefined
   }
 
   /** One OpenStreetMap search, never more than one a second across the whole server. */

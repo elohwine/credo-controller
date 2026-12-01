@@ -109,6 +109,17 @@ export interface JobLinksInput {
   scheduledTime?: string | null
 }
 
+/** Correct the words on a job after it was read from an email. Empty clears that one. */
+export interface JobDetailsInput {
+  storeNumber?: string | null
+  poNumber?: string | null
+  clientName?: string | null
+  clientPhone?: string | null
+  location?: string | null
+  description?: string | null
+  scheduledDate?: string | null
+}
+
 /** One line for a store's site: address and postcode. */
 export function storeSite(store?: Pick<StoreSummary, 'address' | 'postcode'> | null): string {
   if (!store) return ''
@@ -493,6 +504,18 @@ export interface TodayMapJob {
   approximate?: boolean
 }
 
+export interface ActivityPlace {
+  latitude: number
+  longitude: number
+  name?: string
+  approximate?: boolean
+}
+
+export interface ActivityMapPlaces {
+  places: ActivityPlace[]
+  site?: ActivityPlace
+}
+
 export interface TodayJobsMap {
   date: string
   jobs: TodayMapJob[]
@@ -768,6 +791,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
         method: 'PUT',
         body: links,
       }),
+    /** Correct the customer, PO, address or special instructions. Empty clears that one. */
+    saveJobDetails: (jobId: string, details: JobDetailsInput) =>
+      call<{ saved: boolean }>(`${base}/jobs/${encodeURIComponent(jobId)}/details`, {
+        method: 'PUT',
+        body: details,
+      }),
     storeFile: (storeNumber: string) => call<StoreFile>(`${base}/stores/${encodeURIComponent(storeNumber)}`),
     saveStore: (input: { contactId?: string; name: string; phone?: string; email?: string; storeNumber: string }) =>
       input.contactId
@@ -853,6 +882,8 @@ export function operationsApi(backend: string, token: string | null | undefined)
     todayJobsMap: () => call<TodayJobsMap>(`${base}/map/today`),
     geocodeTodayJobs: (limit = 10) =>
       call<TodayJobsMap>(`${base}/map/today/geocode`, { method: 'POST', body: { confirmed: true, limit } }),
+    activityPlaces: (input: { points: Array<{ latitude: number; longitude: number }>; address?: string }) =>
+      call<ActivityMapPlaces>(`${base}/map/places`, { method: 'POST', body: { confirmed: true, ...input } }),
     intakes: () => call<{ items: IntakeItem[] }>('/api/platform/job-intake').then((data) => data.items),
     assignIntake: (
       intakeId: string,

@@ -926,7 +926,7 @@ export default function OrganizationDetailPage() {
           )}
 
           <Textarea
-            label={bookingJob ? 'What needs doing' : 'What you need'}
+            label={bookingJob ? 'Special instructions' : 'What you need'}
             placeholder={bookingJob ? 'For example: kitchen tap leaking, needs a new washer.' : 'A sentence or two: what, how many, by when.'}
             minRows={3}
             value={askText}

@@ -37,7 +37,7 @@ export interface FinanceListRow {
 
 export type FinanceListView = 'cards' | 'table'
 
-export const FINANCE_TABLE_HEADERS = (noteLabel: string) => ['Item', 'Type', 'Status', 'Date', noteLabel, 'Amount']
+export const FINANCE_TABLE_HEADERS = (noteLabel: string, dateTitle = 'Date') => ['Item', 'Type', 'Status', dateTitle, noteLabel, 'Amount']
 
 /** Plain cells for a CSV export: same columns, same order as the table. */
 export function financeRowsToCells(rows: FinanceListRow[]): unknown[][] {
@@ -120,7 +120,7 @@ const BADGE_MIN = 112
  */
 const badgeStyles = { root: { maxWidth: 'none' }, label: { overflow: 'visible' } } as const
 
-function financeColumns(noteLabel: string): Array<DataColumn<FinanceListRow>> {
+function financeColumns(noteLabel: string, dateTitle: string): Array<DataColumn<FinanceListRow>> {
   return [
     { key: 'item', title: 'Item', sortable: true, sticky: true, maxWidth: 180, render: (row) => <Text size="sm" fw={600} truncate>{row.title}</Text> },
     {
@@ -144,7 +144,7 @@ function financeColumns(noteLabel: string): Array<DataColumn<FinanceListRow>> {
         </Group>
       ),
     },
-    { key: 'date', title: 'Date', sortable: true, firstDir: 'desc', nowrap: true, render: (row) => <Text size="xs" c="dimmed">{row.dateLabel || '—'}</Text> },
+    { key: 'date', title: dateTitle, sortable: true, firstDir: 'desc', nowrap: true, render: (row) => <Text size="xs" c="dimmed">{row.dateLabel || '—'}</Text> },
     {
       key: 'note',
       title: noteLabel,
@@ -173,6 +173,7 @@ export function FinanceListRows({
   rows,
   view,
   noteLabel = 'Note',
+  dateTitle = 'Date',
   loading = false,
   empty,
   compact = false,
@@ -180,6 +181,8 @@ export function FinanceListRows({
   rows: FinanceListRow[]
   view: FinanceListView
   noteLabel?: string
+  /** Jobs use Received (UK). Every other list keeps Date. */
+  dateTitle?: string
   loading?: boolean
   empty: React.ReactNode
   /** Bigger page buttons for the phone. */
@@ -190,7 +193,7 @@ export function FinanceListRows({
   return (
     <DataTable
       rows={items}
-      columns={financeColumns(noteLabel)}
+      columns={financeColumns(noteLabel, dateTitle)}
       rowKey={(row) => row.id}
       view={view}
       renderCard={({ id: _id, ...row }) => <FinanceListCard {...row} />}

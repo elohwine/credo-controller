@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'crypto'
 import type { ImportedJobDetails } from '../config/fieldDataImport'
 
 import { intakeDedupeKey, operationsRegisterService } from '../services/OperationsRegisterService'
+import { JOB_FILE_LIMITS, jobFileType } from '../services/integrations/jobEmailContent'
+import { mailSubjectBare } from '../services/integrations/jobEmailParser'
 
 import { normalizeStoreNumber } from './ContactRepository'
 import { DatabaseManager } from './DatabaseManager'
@@ -47,8 +49,13 @@ export interface JobIntakeInput {
   sourceSubject?: string
   /** The mail conversation: later replies in it are kept on this job instead of becoming new jobs. */
   sourceConversationId?: string
+  /** Someone corrected this job by hand. The mailbox read stops rewriting its store, PO, address and description. */
+  detailsEdited?: boolean
   /** Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out. */
   sourceAttachmentsSkipped?: number
+  /** The mailbox has already been asked again for this job's files. */
+  /** Which reading of the email's files this job had (`EMAIL_FILES_READING`). `true` is the first one. */
+  sourceFilesChecked?: boolean | number
   attachments?: JobIntakeAttachmentInput[]
 }
 
@@ -85,9 +92,8 @@ export interface JobIntakeRecord {
   }>
 }
 
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
-const ALLOWED_MEDIA_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'])
+const MAX_ATTACHMENT_BYTES = JOB_FILE_LIMITS.fileBytes
+const MAX_TOTAL_ATTACHMENT_BYTES = JOB_FILE_LIMITS.totalBytes
 
 type IntakeRow = {
   id: string
@@ -121,12 +127,16 @@ export class JobIntakeRepository {
     const storeNumber = normalizeStoreNumber(rest.storeNumber)
     const payload = { ...rest, ...(storeNumber ? { storeNumber } : {}) }
     const dedupeKey = intakeDedupeKey(storeNumber, payload.poNumber)
-    const decodedAttachments = attachments.map((attachment) => ({
-      attachment,
-      bytes: this.decodeAttachment(attachment),
-    }))
+    const seen = new Set<string>()
+    const decodedAttachments = attachments
+      .map((attachment) => {
+        const { bytes, mediaType } = this.decodeAttachment(attachment)
+        return { attachment: { ...attachment, mediaType }, bytes, sha: createHash('sha256').update(bytes).digest('hex') }
+      })
+      .filter((entry) => !seen.has(entry.sha) && Boolean(seen.add(entry.sha)))
+      .slice(0, JOB_FILE_LIMITS.files)
     if (decodedAttachments.reduce((total, entry) => total + entry.bytes.length, 0) > MAX_TOTAL_ATTACHMENT_BYTES) {
-      throw new Error('Source attachments must total less than 20 MB')
+      throw new Error(`Source attachments must total less than ${MAX_TOTAL_ATTACHMENT_BYTES / 1024 / 1024} MB`)
     }
     const insert = db.transaction(() => {
       const existing = idempotencyKey
@@ -170,17 +180,8 @@ export class JobIntakeRepository {
           (id, intake_id, tenant_id, filename, media_type, size_bytes, sha256, content)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      for (const { attachment, bytes } of decodedAttachments) {
-        insertAttachment.run(
-          randomUUID(),
-          id,
-          tenantId,
-          attachment.filename,
-          attachment.mediaType,
-          bytes.length,
-          createHash('sha256').update(bytes).digest('hex'),
-          bytes,
-        )
+      for (const { attachment, bytes, sha } of decodedAttachments) {
+        insertAttachment.run(randomUUID(), id, tenantId, attachment.filename, attachment.mediaType, bytes.length, sha, bytes)
       }
       return id
     })
@@ -280,6 +281,39 @@ export class JobIntakeRepository {
   }
 
   /** The job that started a mail conversation, so replies in it stay on that job. */
+  /**
+   * The emailed job a new message belongs to, so a reply is not opened as a second job.
+   * The same Outlook conversation matches first. Otherwise a reply matches the job with the same
+   * order number or the same subject, and a purchase-order email matches a job that already has that order.
+   */
+  public findJobForIncomingMail(
+    tenantId: string,
+    mail: { conversationId?: string; poNumber?: string; replySubject?: string },
+  ): { id: string } | undefined {
+    const conversationId = String(mail.conversationId || '')
+    if (conversationId) {
+      const byConversation = this.findByConversation(tenantId, conversationId)
+      if (byConversation) return byConversation
+    }
+    const poNumber = String(mail.poNumber || '').trim()
+    const replySubject = String(mail.replySubject || '').trim().toLowerCase()
+    if (!poNumber && !replySubject) return undefined
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT id,
+                json_extract(payload_json, '$.poNumber') AS poNumber,
+                json_extract(payload_json, '$.sourceSubject') AS sourceSubject
+           FROM job_intakes
+          WHERE tenant_id = ? AND json_extract(payload_json, '$.sourceType') = 'email'
+          ORDER BY created_at ASC`,
+      )
+      .all(tenantId) as Array<{ id: string; poNumber?: string; sourceSubject?: string }>
+    return rows.find((row) => {
+      if (poNumber && String(row.poNumber || '') === poNumber) return true
+      return Boolean(replySubject) && mailSubjectBare(String(row.sourceSubject || '')).toLowerCase() === replySubject
+    })
+  }
+
   public findByConversation(tenantId: string, conversationId: string): { id: string } | undefined {
     if (!conversationId) return undefined
     return DatabaseManager.getDatabase()
@@ -325,7 +359,7 @@ export class JobIntakeRepository {
       .prepare(
         `SELECT id, direction, sender, subject, body_text AS bodyText, received_at AS receivedAt, web_link AS webLink
            FROM job_mail_messages WHERE org_tenant_id = ? AND intake_id = ?
-          ORDER BY received_at ASC LIMIT 200`,
+          ORDER BY datetime(received_at) ASC, received_at ASC LIMIT 200`,
       )
       .all(tenantId, intakeId) as Array<Record<string, string | null>>
     return rows.map((row) => ({
@@ -352,6 +386,269 @@ export class JobIntakeRepository {
       .get(tenantId, messageId) as { internetMessageId?: string; conversationId?: string | null } | undefined
     if (!row?.internetMessageId) return undefined
     return { internetMessageId: row.internetMessageId, conversationId: row.conversationId || undefined }
+  }
+
+  /**
+   * Files found on an email after the job was opened. The same file (same contents) is not added twice.
+   * The open job's copy of the file list is updated, so Documents and Photos see it.
+   */
+  public addAttachments(tenantId: string, intakeId: string, attachments: JobIntakeAttachmentInput[]): number {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current || attachments.length === 0) return 0
+    const known = new Set(current.attachments.map((file) => file.sha256))
+    let total = current.attachments.reduce((sum, file) => sum + Number(file.sizeBytes || 0), 0)
+    const fresh: Array<{ attachment: JobIntakeAttachmentInput; bytes: Buffer; sha: string; id: string }> = []
+    for (const attachment of attachments) {
+      if (current.attachments.length + fresh.length >= JOB_FILE_LIMITS.files) break
+      let decoded: { bytes: Buffer; mediaType: string }
+      try {
+        decoded = this.decodeAttachment(attachment)
+      } catch {
+        continue
+      }
+      const sha = createHash('sha256').update(decoded.bytes).digest('hex')
+      if (known.has(sha) || total + decoded.bytes.length > MAX_TOTAL_ATTACHMENT_BYTES) continue
+      known.add(sha)
+      total += decoded.bytes.length
+      fresh.push({ attachment: { ...attachment, mediaType: decoded.mediaType }, bytes: decoded.bytes, sha, id: randomUUID() })
+    }
+    if (fresh.length === 0) return 0
+    const db = DatabaseManager.getDatabase()
+    const insert = db.prepare(
+      `INSERT INTO job_intake_attachments
+        (id, intake_id, tenant_id, filename, media_type, size_bytes, sha256, content)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    const added = fresh.map((item) => {
+      insert.run(item.id, intakeId, tenantId, item.attachment.filename, item.attachment.mediaType, item.bytes.length, item.sha, item.bytes)
+      return {
+        id: item.id,
+        filename: item.attachment.filename,
+        mediaType: item.attachment.mediaType,
+        sizeBytes: item.bytes.length,
+        sha256: item.sha,
+        createdAt: new Date().toISOString(),
+      }
+    })
+    this.patchRunInput(current.workflowRunId, (input) => {
+      const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : current.attachments
+      input.sourceAttachments = [...files, ...added]
+    })
+    return added.length
+  }
+
+  /** The email's own description, on the intake and on the job the list reads. */
+  public replaceEmailDescription(tenantId: string, intakeId: string, description: string): boolean {
+    const current = this.getForTenant(intakeId, tenantId)
+    const next = description.trim().slice(0, 4000)
+    if (!current || !next || current.payload.description === next) return false
+    const payload = { ...current.payload, description: next }
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+    this.patchRunInput(current.workflowRunId, (input) => {
+      input.description = next
+    })
+    return true
+  }
+
+  /**
+   * Store, PO and site read again from the job's email under a corrected rule. `location: null`
+   * removes an address that was the sender's signature, not the site.
+   */
+  public replaceEmailFields(
+    tenantId: string,
+    intakeId: string,
+    fields: { storeNumber?: string; poNumber?: string; location?: string | null; clientPhone?: string | null },
+  ): boolean {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current) return false
+    const payload: Record<string, any> = { ...current.payload }
+    let changed = false
+    for (const key of ['storeNumber', 'poNumber', 'location', 'clientPhone'] as const) {
+      if (!(key in fields)) continue
+      const next = fields[key] ?? undefined
+      if ((payload[key] ?? undefined) === next) continue
+      if (next === undefined) delete payload[key]
+      else payload[key] = next
+      changed = true
+    }
+    if (!changed) return false
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+    this.patchRunInput(current.workflowRunId, (input) => {
+      for (const key of ['storeNumber', 'poNumber', 'location', 'clientPhone'] as const) {
+        if (payload[key] === undefined) delete input[key]
+        else input[key] = payload[key]
+      }
+      if ('clientPhone' in fields) {
+        if (payload.clientPhone) input.customerMsisdn = payload.clientPhone
+        else delete input.customerMsisdn
+      }
+    }, ['storeNumber', 'poNumber', 'location', 'clientPhone', 'customerMsisdn'])
+    return true
+  }
+
+  /**
+   * What the office typed onto a job after the email was read. Empty clears a value. A finished job is left
+   * as it was done. Sets `detailsEdited`, so the next mailbox read does not put the email's reading back.
+   */
+  public saveJobDetails(
+    tenantId: string,
+    jobId: string,
+    fields: {
+      storeNumber?: string | null
+      poNumber?: string | null
+      clientName?: string | null
+      clientPhone?: string | null
+      location?: string | null
+      description?: string | null
+      scheduledDate?: string | null
+    },
+  ): void {
+    const keys = ['storeNumber', 'poNumber', 'clientName', 'clientPhone', 'location', 'description', 'scheduledDate'] as const
+    if (!keys.some((key) => key in fields)) return
+    const db = DatabaseManager.getDatabase()
+    const intakeRow = db
+      .prepare(
+        `SELECT id, workflow_run_id AS workflowRunId, payload_json AS payload
+           FROM job_intakes WHERE tenant_id = ? AND (id = ? OR workflow_run_id = ?)`,
+      )
+      .get(tenantId, jobId, jobId) as { id: string; workflowRunId?: string; payload: string } | undefined
+    const runId = intakeRow?.workflowRunId || jobId
+    const run = db
+      .prepare(`SELECT id, status, input FROM workflow_runs WHERE id = ? AND tenant_id = ?`)
+      .get(runId, tenantId) as { id: string; status?: string; input?: string } | undefined
+    if (!intakeRow && !run) throw new Error('Job not found')
+    if (run && ['completed', 'cancelled', 'reconciled', 'failed'].includes(String(run.status || '').toLowerCase())) {
+      throw new Error('A finished job keeps the details it was done with.')
+    }
+    if (fields.scheduledDate) {
+      const day = String(fields.scheduledDate).trim()
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T12:00:00Z`))) {
+        throw new Error('Choose the day of the visit.')
+      }
+    }
+    const payload = intakeRow ? (JSON.parse(intakeRow.payload || '{}') as Record<string, any>) : {}
+    const limits: Record<(typeof keys)[number], number> = {
+      storeNumber: 40,
+      poNumber: 40,
+      clientName: 200,
+      clientPhone: 40,
+      location: 500,
+      description: 4000,
+      scheduledDate: 20,
+    }
+    for (const key of keys) {
+      if (!(key in fields)) continue
+      const raw = fields[key]
+      if (raw === undefined) continue
+      const next = String(raw ?? '').trim()
+      if (next.length > limits[key]) throw new Error(`${key} is too long.`)
+      if (key === 'poNumber' && next && !/\d/.test(next)) throw new Error('A PO number needs a digit.')
+      if (!next) delete payload[key]
+      else if (key === 'storeNumber') payload[key] = normalizeStoreNumber(next).replace(/[-\/]+$/, '').replace(/^GB0*(\d{1,5})$/i, '$1')
+      else payload[key] = next
+    }
+    if ('poNumber' in fields && payload.poNumber && payload.reference && payload.reference !== payload.poNumber) {
+      const previous = String(JSON.parse(intakeRow?.payload || '{}').poNumber || '')
+      if (previous && payload.reference === previous) payload.reference = payload.poNumber
+    }
+    if ('clientPhone' in fields) {
+      if (payload.clientPhone) payload.customerMsisdn = payload.clientPhone
+      else delete payload.customerMsisdn
+    }
+    payload.detailsEdited = true
+    if (intakeRow) {
+      db.prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`).run(
+        JSON.stringify(payload),
+        intakeRow.id,
+        tenantId,
+      )
+    }
+    const carried = [...keys, 'customerMsisdn', 'reference']
+    this.patchRunInput(run?.id, (input) => {
+      for (const key of keys) {
+        if (!(key in fields)) continue
+        if (payload[key] === undefined) delete input[key]
+        else input[key] = payload[key]
+      }
+      if ('clientPhone' in fields) {
+        if (payload.clientPhone) input.customerMsisdn = payload.clientPhone
+        else delete input.customerMsisdn
+      }
+      if ('poNumber' in fields && payload.reference) input.reference = payload.reference
+    }, carried)
+  }
+
+  /**
+   * The office changed the store, site or day on the job. Copy what the run now says onto the intake
+   * and stop the mailbox read putting the email's reading back.
+   */
+  public keepOfficeEditsFromRun(tenantId: string, runId: string): void {
+    const run = DatabaseManager.getDatabase()
+      .prepare(`SELECT input FROM workflow_runs WHERE id = ? AND tenant_id = ?`)
+      .get(runId, tenantId) as { input?: string } | undefined
+    if (!run?.input) return
+    const input = JSON.parse(run.input) as Record<string, string | undefined>
+    this.keepOfficeEdits(tenantId, runId, {
+      storeNumber: input.storeNumber ?? null,
+      location: input.location ?? null,
+      scheduledDate: input.scheduledDate ?? null,
+    })
+  }
+
+  /** The office changed this job. Copy those values onto the intake and stop the mailbox read rewriting them. */
+  public keepOfficeEdits(tenantId: string, runId: string, fields: Record<string, string | null | undefined>): void {
+    const row = DatabaseManager.getDatabase()
+      .prepare(`SELECT id, payload_json AS payload FROM job_intakes WHERE tenant_id = ? AND workflow_run_id = ?`)
+      .get(tenantId, runId) as { id: string; payload: string } | undefined
+    if (!row) return
+    const payload = JSON.parse(row.payload || '{}') as Record<string, any>
+    for (const [key, value] of Object.entries(fields)) {
+      const next = String(value ?? '').trim()
+      if (!next) delete payload[key]
+      else payload[key] = next
+    }
+    payload.detailsEdited = true
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), row.id, tenantId)
+  }
+
+  /** So a mailbox read does not ask Graph again for a job whose files were already checked. */
+  public markEmailFilesChecked(tenantId: string, intakeId: string, reading: number): void {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current || Number(current.payload.sourceFilesChecked || 0) >= reading) return
+    const payload = { ...current.payload, sourceFilesChecked: reading }
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+  }
+
+  private patchRunInput(runId: string | undefined, change: (input: Record<string, any>) => void, alsoKeys: string[] = []): void {
+    if (!runId) return
+    const db = DatabaseManager.getDatabase()
+    const row = db.prepare(`SELECT input, output FROM workflow_runs WHERE id = ?`).get(runId) as
+      | { input?: string; output?: string }
+      | undefined
+    if (!row) return
+    const input = row.input ? (JSON.parse(row.input) as Record<string, any>) : {}
+    change(input)
+    let output = row.output
+    if (output) {
+      const state = JSON.parse(output) as Record<string, any>
+      if (state.workflowInput && typeof state.workflowInput === 'object') {
+        state.workflowInput = { ...state.workflowInput, description: input.description, sourceAttachments: input.sourceAttachments }
+        for (const key of alsoKeys) {
+          if (input[key] === undefined) delete state.workflowInput[key]
+          else state.workflowInput[key] = input[key]
+        }
+        output = JSON.stringify(state)
+      }
+    }
+    db.prepare(`UPDATE workflow_runs SET input = ?, output = ? WHERE id = ?`).run(JSON.stringify(input), output ?? null, runId)
   }
 
   public resetAssignment(id: string, tenantId: string): void {
@@ -388,11 +685,11 @@ export class JobIntakeRepository {
     }
   }
 
-  private decodeAttachment(attachment: JobIntakeAttachmentInput): Buffer {
+  /** The file's bytes and the type they really are (see `jobFileType`). */
+  private decodeAttachment(attachment: JobIntakeAttachmentInput): { bytes: Buffer; mediaType: string } {
     if (!attachment.filename.trim() || attachment.filename.length > 255) {
       throw new Error('Attachment filename must be between 1 and 255 characters')
     }
-    if (!ALLOWED_MEDIA_TYPES.has(attachment.mediaType)) throw new Error('Attachment file type is not supported')
     // A regex over a whole file overflows the stack on a large attachment. Check the alphabet in a loop.
     const compact = attachment.contentBase64.replace(/\s+/g, '')
     if (!compact || compact.length % 4 !== 0) throw new Error('Attachment data is not valid base64')
@@ -409,23 +706,11 @@ export class JobIntakeRepository {
     }
     const bytes = Buffer.from(compact, 'base64')
     if (!bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) {
-      throw new Error('Each attachment must be smaller than 5 MB')
+      throw new Error(`Each attachment must be smaller than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`)
     }
-    const startsWith = (...values: number[]) => values.every((value, index) => bytes[index] === value)
-    const validContent =
-      attachment.mediaType === 'application/pdf'
-        ? startsWith(0x25, 0x50, 0x44, 0x46, 0x2d)
-        : attachment.mediaType === 'image/png'
-          ? startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
-          : attachment.mediaType === 'image/jpeg'
-            ? startsWith(0xff, 0xd8, 0xff)
-            : attachment.mediaType === 'image/webp'
-              ? bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-              : attachment.mediaType === 'text/plain'
-                ? !bytes.subarray(0, 4096).includes(0)
-                : false
-    if (!validContent) throw new Error('Attachment contents do not match the selected file type')
-    return bytes
+    const mediaType = jobFileType(attachment.filename, attachment.mediaType, bytes)
+    if (!mediaType) throw new Error('Attachment file type is not supported')
+    return { bytes, mediaType }
   }
 }
 

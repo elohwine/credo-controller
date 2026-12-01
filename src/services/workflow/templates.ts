@@ -1524,6 +1524,17 @@ export const PurchaseRequestFlowTemplate = requestFlowTemplate({
   title: 'Decide the purchase request',
 })
 
+export const DetailsRequestFlowTemplate = requestFlowTemplate({
+  id: 'tpl-request-details',
+  name: 'Change of details',
+  description: 'A member asks to change the name or email on their staff card; the people approver decides, then the record and the card update together.',
+  category: 'hr',
+  requestType: 'hr.details',
+  workflowType: 'hr_requests',
+  stageAction: 'approve_request',
+  title: 'Decide the change of details',
+})
+
 export const GeneralRequestFlowTemplate = requestFlowTemplate({
   id: 'tpl-request-general',
   name: 'General request',
@@ -1572,6 +1583,7 @@ export const workflowTemplates: WorkflowTemplate[] = [
   TimesheetRequestFlowTemplate,
   ExpenseRequestFlowTemplate,
   SalaryAdvanceRequestFlowTemplate,
+  DetailsRequestFlowTemplate,
   PurchaseRequestFlowTemplate,
   GeneralRequestFlowTemplate,
 ]

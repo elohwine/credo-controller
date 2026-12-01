@@ -187,7 +187,7 @@ export interface RequestCardRule {
 }
 
 /** The approval is the last step here; an approved salary advance is paid out by its own payment request. */
-const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.timesheet', 'hr.salary_advance', 'platform.general', 'finance.payout_request'])
+const DONE_WHEN_APPROVED = new Set(['hr.leave', 'hr.timesheet', 'hr.salary_advance', 'hr.details', 'platform.general', 'finance.payout_request'])
 
 /**
  * Requests a person can raise from Home, by hand. Everything else in `requests` is started by a
@@ -202,6 +202,7 @@ const SUBMIT_BODY_BY_TYPE: Record<string, string> = {
   'hr.timesheet': 'A timesheet is waiting for you to check it.',
   'finance.expense_claim': 'An expense claim is waiting for your decision.',
   'hr.salary_advance': 'A salary advance is waiting for your decision.',
+  'hr.details': 'A change of name or email is waiting for your decision.',
   'finance.payout_request': 'The worker asks for the payment for this job to be released.',
   'procurement.requisition': 'An item or purchase request is waiting for your decision.',
   'platform.general': 'A request is waiting for your decision.',
@@ -213,6 +214,8 @@ export interface RequestOptionsMembership {
   role: string
   /** Request types this person may raise to this organisation right now. */
   kinds: string[]
+  /** Name, email and staff number this organisation holds, when they have a staff record. */
+  held?: { name: string; email?: string; staffNumber?: string }
 }
 
 export interface RequestOptionsPayoutJob {
@@ -779,6 +782,13 @@ export class PlatformRequestService {
           attendanceService.onTimesheetDecision(requestId, toStatus)
         } catch {
           // The timesheet row follows its request; it never undoes the decision.
+        }
+      }
+      if (current.requestType === 'hr.details' && (toStatus === 'approved' || toStatus === 'completed')) {
+        try {
+          await this.applyApprovedDetails(requestId)
+        } catch {
+          // The employee record follows the approved request; it never undoes the decision.
         }
       }
       if (toStatus === 'approved') {
@@ -1937,8 +1947,10 @@ export class PlatformRequestService {
       const peoplePayroll = orgEntitlementService.hasModule(membership.orgTenantId, 'people_payroll')
       const purchases = orgSetupProfileService.get(membership.orgTenantId).requestTypes.includes('internal_requisitions')
       const hasPayoutJob = payoutJobs.some((job) => job.orgTenantId === membership.orgTenantId)
+      const held = this.heldStaffRecord(membership.orgTenantId, subjectRef)
       const kinds = MEMBER_REQUEST_FLOWS.filter((flow) => {
         if (flow.requestType === 'finance.payout_request') return hasPayoutJob
+        if (flow.requestType === 'hr.details') return peoplePayroll && Boolean(held)
         if (flow.module === 'people_payroll') return peoplePayroll
         if (flow.module === 'purchases') return purchases
         return flow.module === null
@@ -1951,6 +1963,7 @@ export class PlatformRequestService {
         orgName: membership.orgName,
         role: String(membership.role || 'member'),
         kinds,
+        ...(held ? { held } : {}),
       }
     })
     // Payment receipts come from the payment ledger, not from a membership: anyone who paid
@@ -2023,6 +2036,113 @@ export class PlatformRequestService {
     return jobs
   }
 
+  /** Name, email and staff number on the employee row linked to this member, if they have one. */
+  private heldStaffRecord(
+    orgTenantId: string,
+    userId: string,
+  ): { name: string; email?: string; staffNumber?: string } | undefined {
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT first_name, last_name, email, staff_number FROM employees
+         WHERE tenant_id = ? AND user_id = ? ORDER BY datetime(updated_at) DESC LIMIT 1`,
+      )
+      .get(orgTenantId, userId) as
+      | { first_name?: string; last_name?: string; email?: string; staff_number?: string }
+      | undefined
+    if (!row) return undefined
+    const name = `${row.first_name || ''} ${row.last_name || ''}`.replace(/\s+/g, ' ').trim()
+    const email = String(row.email || '').trim().toLowerCase()
+    const staffNumber = String(row.staff_number || '').trim().toUpperCase()
+    return {
+      name,
+      ...(email ? { email } : {}),
+      ...(staffNumber ? { staffNumber } : {}),
+    }
+  }
+
+  private readDetailChange(context: Record<string, unknown>): { displayName: string; email: string } {
+    return {
+      displayName: String(context.displayName || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      email: String(context.email || '').trim().toLowerCase().slice(0, 120),
+    }
+  }
+
+  private openDetailChange(orgTenantId: string, subjectRef: string): boolean {
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT r.id FROM requests r
+           JOIN people p ON p.id = r.requester_person_id
+           JOIN organizations o ON o.id = r.organization_id
+          WHERE p.subject_ref = ? AND o.tenant_id = ? AND r.request_type = 'hr.details'
+            AND r.status IN ('draft', 'submitted', 'in_review')
+          LIMIT 1`,
+      )
+      .get(subjectRef, orgTenantId) as { id?: string } | undefined
+    return Boolean(row?.id)
+  }
+
+  /**
+   * An approved change of details updates the employee row the staff card is read from,
+   * then queues a replacement card. A second call with the same details does nothing.
+   */
+  public async applyApprovedDetails(requestId: string): Promise<void> {
+    const db = DatabaseManager.getDatabase()
+    const row = db
+      .prepare(
+        `SELECT r.status, r.context_json AS contextJson, o.tenant_id AS orgTenantId, p.subject_ref AS subjectRef
+           FROM requests r
+           JOIN organizations o ON o.id = r.organization_id
+           JOIN people p ON p.id = r.requester_person_id
+          WHERE r.id = ?`,
+      )
+      .get(requestId) as
+      | { status?: string; contextJson?: string; orgTenantId: string; subjectRef: string }
+      | undefined
+    if (!row || !['approved', 'completed'].includes(String(row.status || ''))) return
+    const proposed = this.readDetailChange(this.parseContext(row.contextJson))
+    if (proposed.displayName.length < 2) return
+    const existing = db
+      .prepare(
+        `SELECT id FROM employees WHERE tenant_id = ? AND user_id = ? ORDER BY datetime(updated_at) DESC LIMIT 1`,
+      )
+      .get(row.orgTenantId, row.subjectRef) as { id: string } | undefined
+    if (!existing) return
+    const { payrollService } = await import('./PayrollService')
+    const employee = await payrollService.getEmployee(existing.id)
+    if (!employee) return
+    const sameName =
+      `${employee.firstName || ''} ${employee.lastName || ''}`.replace(/\s+/g, ' ').trim().toLowerCase() ===
+      proposed.displayName.toLowerCase()
+    const sameEmail = String(employee.email || '').trim().toLowerCase() === proposed.email
+    if (sameName && sameEmail) return
+    const [firstName, ...rest] = proposed.displayName.split(' ')
+    await payrollService.saveEmployee(
+      {
+        ...employee,
+        firstName,
+        lastName: rest.join(' '),
+        email: proposed.email || undefined,
+        phone: employee.phone,
+        userId: employee.userId || row.subjectRef,
+      },
+      row.subjectRef,
+    )
+    const role = db
+      .prepare(
+        `SELECT role FROM org_memberships WHERE org_tenant_id = ? AND user_id = ? AND status != 'inactive'`,
+      )
+      .get(row.orgTenantId, row.subjectRef) as { role?: string } | undefined
+    if (!role?.role) return
+    const { orgMembershipCredentialService } = await import('./OrgMembershipCredentialService')
+    orgMembershipCredentialService.ensureEmployeeCredentialInBackground({
+      orgTenantId: row.orgTenantId,
+      userId: row.subjectRef,
+      role: role.role,
+      source: 'membership',
+      reason: 'details_changed',
+    })
+  }
+
   /**
    * Raise and submit a request to one of the person's organisations in one step, from the
    * person's own wallet token. The membership check is the same as any other create.
@@ -2060,6 +2180,24 @@ export class PlatformRequestService {
       if (eligible.alreadyAsked)
         throw new Error('You already asked for this payout. The payout person has your request.')
       context.jobReference = eligible.reference
+    }
+    if (requestType === 'hr.details') {
+      const proposed = this.readDetailChange(context)
+      const current = this.heldStaffRecord(input.orgTenantId, input.subjectRef)
+      if (!current) throw new StatusException('This organisation does not hold a staff record for you yet.', 400)
+      if (proposed.displayName.length < 2) throw new StatusException('Enter your full name.', 400)
+      if (proposed.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(proposed.email)) {
+        throw new StatusException('Enter a valid email, or leave it blank.', 400)
+      }
+      const sameName = proposed.displayName.toLowerCase() === current.name.toLowerCase()
+      const sameEmail = proposed.email === (current.email || '')
+      if (sameName && sameEmail) throw new StatusException('Change your name or email before sending.', 400)
+      if (this.openDetailChange(input.orgTenantId, input.subjectRef)) {
+        throw new StatusException('You already asked to change these details. Wait for a decision.', 400)
+      }
+      context.displayName = proposed.displayName
+      context.email = proposed.email
+      input.title = `Change of details · ${proposed.displayName}`.slice(0, 120)
     }
     const created = this.create({
       tenantId: input.orgTenantId,

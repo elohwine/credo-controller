@@ -91,6 +91,7 @@ export function StageActorTimeline({
   stageExtra,
   onOpenIntakeFile,
   title = 'Progress',
+  caption,
   help,
 }: {
   stages: JobStageView[]
@@ -98,6 +99,8 @@ export function StageActorTimeline({
   actorsLoading?: boolean
   /** Header above the steps. Pass a count ("Progress (2 of 5 steps done)") when the page has one. */
   title?: string
+  /** The work itself, under the header, so the timeline says what the job is. */
+  caption?: string
   help?: { title: string; points: string[] }
   actors?: JobActorStage[]
   people?: JobStagePerson[]
@@ -118,8 +121,15 @@ export function StageActorTimeline({
 
   return (
     <>
-      <Group justify="space-between" align="center" mb="xs" wrap="nowrap">
-        <Text fw={600}>{title}</Text>
+      <Group justify="space-between" align="flex-start" mb="xs" wrap="nowrap">
+        <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+          <Text fw={600}>{title}</Text>
+          {caption ? (
+            <Text size="sm" lineClamp={3}>
+              {caption}
+            </Text>
+          ) : null}
+        </Stack>
         <StepHelp
           title={help?.title || title.replace(/\s*\(.*\)$/, '')}
           points={help?.points || [

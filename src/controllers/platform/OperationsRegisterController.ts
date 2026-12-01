@@ -12,10 +12,12 @@ import { jobAttentionService } from '../../services/JobAttentionService'
 import { jobDashboardSettingsService, type JobResponseTargets } from '../../services/JobDashboardSettingsService'
 import { jobHistoryPromotionService } from '../../services/JobHistoryPromotionService'
 import { jobIntakeOpeningService } from '../../services/JobIntakeOpeningService'
+import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
 import { jobRegisterService } from '../../services/JobRegisterService'
 import {
   VAN_DAILY_CHECKS,
   operationsRegisterService,
+  type JobDetailsInput,
   type JobLinksInput,
   type VanPhotoInput,
   type VanStatus,
@@ -93,7 +95,24 @@ export class OperationsRegisterController {
         throw new StatusException(`${field} must be text no longer than ${max} characters`, 400)
       }
     }
-    return asBadRequest(() => operationsRegisterService.linkJob(principal.tenantId, jobId, body || {}))
+    const saved = asBadRequest(() => operationsRegisterService.linkJob(principal.tenantId, jobId, body || {}))
+    if (body?.storeNumber !== undefined || body?.location !== undefined || body?.scheduledDate !== undefined) {
+      jobIntakeRepository.keepOfficeEditsFromRun(principal.tenantId, jobId)
+    }
+    return saved
+  }
+
+  /**
+   * Correct a job after it was read from an email: the customer, phone, PO, store, address,
+   * special instructions and booked day. Empty clears that one. A finished job is left as it was.
+   */
+  @Put('/jobs/{jobId}/details')
+  public saveJobDetails(@Request() request: ExRequest, @Path() jobId: string, @Body() body: JobDetailsInput) {
+    const principal = principalOf(request, true)
+    return asBadRequest(() => {
+      jobIntakeRepository.saveJobDetails(principal.tenantId, jobId, body || {})
+      return { saved: true }
+    })
   }
 
   @Get('/stores/{storeNumber}')
@@ -324,6 +343,25 @@ export class OperationsRegisterController {
   public todayJobsMap(@Request() request: ExRequest) {
     const principal = principalOf(request, true)
     return jobDashboardSettingsService.todayJobsMap(principal.tenantId)
+  }
+
+  /** The street and place for a job's photo and arrival points, after the office has agreed to share them. */
+  @Post('/map/places')
+  public async nameActivityPlaces(
+    @Request() request: ExRequest,
+    @Body() body: { confirmed: boolean; points?: Array<{ latitude?: number; longitude?: number }>; address?: string },
+  ) {
+    principalOf(request, false)
+    try {
+      return await jobDashboardSettingsService.nameActivityPlaces(body?.confirmed === true, {
+        points: body?.points,
+        address: body?.address,
+      })
+    } catch (error) {
+      return asBadRequest(() => {
+        throw error
+      })
+    }
   }
 
   @Post('/map/today/geocode')

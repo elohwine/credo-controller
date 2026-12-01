@@ -266,7 +266,7 @@ export default function IntakePage() {
                   date={form.scheduledDate}
                 />
                 <TextInput
-                  label="Client PO (optional)"
+                  label="PO No (optional)"
                   value={form.poNumber}
                   onChange={(event) => setForm((current) => ({ ...current, poNumber: event.currentTarget.value }))}
                 />
@@ -276,7 +276,7 @@ export default function IntakePage() {
                   onChange={(event) => setForm((current) => ({ ...current, problemType: event.currentTarget.value }))}
                 />
                 <Textarea
-                  label="What needs to be done"
+                  label="Special instructions"
                   required
                   value={form.description}
                   onChange={(event) => setForm((current) => ({ ...current, description: event.currentTarget.value }))}

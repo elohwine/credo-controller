@@ -10,7 +10,9 @@ import { upsertContact } from '../../persistence/ContactRepository'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
 import { OrganizationService } from '../OrganizationService'
 import { OperationsRegisterService } from '../OperationsRegisterService'
-import { parseJobEmail } from '../integrations/jobEmailParser'
+import { isAwayReply, parseJobEmail, storeFromFileNames } from '../integrations/jobEmailParser'
+import { jobIntakeOpeningService } from '../JobIntakeOpeningService'
+import { bestEmailDescription, decideEmailFile, jobFileType, readJobEmail } from '../integrations/jobEmailContent'
 import {
   MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
@@ -386,9 +388,122 @@ describe('Stores, attendants and vans', () => {
         calls.push(String(url))
         if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
         if (String(url).includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        const plain = decodeURIComponent(String(url))
+        if (
+          String(url).includes('/attachments') ||
+          plain.includes('internetMessageId eq') ||
+          plain.includes('conversationId eq') ||
+          plain.includes('$search=')
+        ) {
+          return new Response(JSON.stringify({ value: [] }))
+        }
         return new Response(JSON.stringify(pages.shift() || { value: [] }))
       }) as unknown as typeof fetch
     }
+
+    it('takes the PO email and its file from another folder when the job opens from a reply', async () => {
+      const pdf = Buffer.from('%PDF-1.4 order').toString('base64')
+      const reply = {
+        ...message('c2', 'Re: PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Again the information came from SGK.'),
+        conversationId: 'conv-po',
+        receivedDateTime: '2026-11-30T15:51:00Z',
+      }
+      const original = {
+        ...message('c1', 'PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Melanie Tamburino\nPhone: 01392 449715\nEmail: fm.exe@lidl.test'),
+        conversationId: 'conv-po',
+        receivedDateTime: '2026-11-30T13:22:00Z',
+        hasAttachments: true,
+      }
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40_000, 1)]).toString('base64')
+      const firstPo = {
+        ...message('p0', 'PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Tiles in the warehouse are broken'),
+        conversationId: 'conv-first',
+        receivedDateTime: '2026-11-23T16:36:00Z',
+        hasAttachments: true,
+      }
+      const report = {
+        ...message('n0', 'Contractor Attendance Report 624962772', 'See attached'),
+        from: { emailAddress: { address: 'noreply@lidl.test' } },
+        conversationId: 'conv-report',
+        hasAttachments: true,
+      }
+      const fetcher = (async (url: string) => {
+        const address = String(url)
+        const plain = decodeURIComponent(address)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (plain.includes('conversationId eq')) return new Response(JSON.stringify({ value: [original, reply] }))
+        if (plain.includes('$search="624962772"')) return new Response(JSON.stringify({ value: [reply, firstPo, report] }))
+        if (address.includes('/messages/c1/attachments')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: '31336455_GB1514.pdf', contentType: 'application/pdf', contentBytes: pdf }],
+            }),
+          )
+        }
+        if (address.includes('/messages/p0/attachments')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: 'Screenshot_2026-11-23_163541.png', contentType: 'image/png', contentBytes: png }],
+            }),
+          )
+        }
+        if (address.includes('/messages/n0/attachments')) throw new Error('a machine report is not read')
+        if (address.includes('/attachments')) return new Response(JSON.stringify({ value: [] }))
+        if (address.includes('/mailFolders/inbox/')) {
+          return new Response(JSON.stringify({ value: [reply], '@odata.deltaLink': `${GRAPH_DELTA}?token=po` }))
+        }
+        return new Response(JSON.stringify({ value: [] }))
+      }) as unknown as typeof fetch
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(intake.attachments.map((file) => file.filename).sort()).toEqual(['31336455_GB1514.pdf', 'Screenshot_2026-11-23_163541.png'])
+      expect(jobIntakeRepository.mailThread(ORG, intake.id)).toHaveLength(3)
+      jobIntakeOpeningService.keepEmailDescriptions(ORG)
+      expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.payload.description).toBe('Tiles in the warehouse are broken')
+    })
+
+    it('keeps a reply about an order already opened on that job, and a hand edit of the description', async () => {
+      const order = (id: string, subject: string, content: string, conversationId: string) => ({
+        ...message(id, subject, content),
+        conversationId,
+        receivedDateTime: id === 'a1' ? '2026-11-30T13:22:00Z' : '2026-11-30T15:51:00Z',
+      })
+      const calls: string[] = []
+      const service = new MicrosoftGraphMailIntakeService(
+        () => config,
+        graphFetch(
+          [
+            {
+              value: [
+                order('a1', 'PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Melanie Tamburino\nEmail: fm.exe@lidl.test', 'conv-po'),
+                order('a2', 'Re: PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'The replacement tiles are in the warehouse.', 'conv-other'),
+              ],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=replyjob`,
+            },
+          ],
+          calls,
+        ),
+      )
+      expect(await service.syncNow()).toMatchObject({ imported: 1, replies: 1, failed: 0 })
+      const intakes = jobIntakeRepository.listForTenant(ORG)
+      expect(intakes).toHaveLength(1)
+      expect(jobIntakeRepository.mailThread(ORG, intakes[0].id).map((entry) => entry.bodyText)).toEqual([
+        'Melanie Tamburino\nEmail: fm.exe@lidl.test',
+        'The replacement tiles are in the warehouse.',
+      ])
+      jobIntakeRepository.saveJobDetails(ORG, intakes[0].id, { description: 'Office note: tiles in the warehouse' })
+      jobIntakeOpeningService.keepEmailDescriptions(ORG)
+      expect(jobIntakeRepository.getForTenant(intakes[0].id, ORG)?.payload.description).toBe('Office note: tiles in the warehouse')
+    })
+
+    it('reads the store from the PO file name and drops a dash after the number', () => {
+      expect(storeFromFileNames(['image.png', '624822417_GB1250.pdf'])).toBe('1250')
+      expect(storeFromFileNames(['31329821_GB01032.pdf'])).toBe('1032')
+      expect(storeFromFileNames(['quote.pdf'])).toBeUndefined()
+      expect(parseJobEmail('Re: PO 624530195 / 42160005 Store 1743- Job Not Completed', '').storeNumber).toBe('1743')
+    })
 
     it('turns each email into one intake, once, and picks up the store from the sender', async () => {
       upsertContact({ orgTenantId: ORG, name: 'Spar Borrowdale', email: 'maintenance@spar.test', phone: '+263771000001', storeNumber: '1042' })
@@ -509,6 +624,9 @@ describe('Stores, attendants and vans', () => {
         const address = String(url)
         if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
         if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (address.includes('/attachments') || /conversationId eq|\$search=/.test(decodeURIComponent(address))) {
+          return new Response(JSON.stringify({ value: [] }))
+        }
         if (init?.method === 'POST') {
           posts.push({ url: address, body: init.body ? JSON.parse(init.body) : undefined })
           if (address.endsWith('/send')) return new Response(null, { status: 202 })
@@ -569,12 +687,24 @@ describe('Stores, attendants and vans', () => {
         ...message('m6', 'New recommendation available', 'Review this security recommendation'),
         from: { emailAddress: { address: 'mssecurity-noreply@microsoft.com', name: 'Microsoft Security' } },
       }
+      const hire = {
+        ...message('m7', '[DO NOT REPLY] ETA Provided', 'ETA 1: scissor lift'),
+        from: { emailAddress: { address: 'onecall@hss.com', name: 'HSS ProService' } },
+      }
+      const remittance = {
+        ...message('m8', 'Payment Advice Note from 01.12.2026', 'Please find attached'),
+        from: { emailAddress: { address: 'paymentadvice@lidl.co.uk' } },
+      }
+      const away = message('m9', 'Annual Leave Re: Store 1090 Till Gate Report', 'Please note I am currently on annual leave')
       const service = new MicrosoftGraphMailIntakeService(
         () => config,
-        graphFetch([{ value: [bounce, draft, security, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }], calls),
+        graphFetch(
+          [{ value: [bounce, draft, security, hire, remittance, away, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }],
+          calls,
+        ),
       )
       const result = await service.syncNow()
-      expect(result).toMatchObject({ imported: 1, skipped: 3, failed: 0 })
+      expect(result).toMatchObject({ imported: 1, skipped: 6, failed: 0 })
     })
 
     it('keeps the zone written on the email, instead of the UTC time alone', async () => {
@@ -744,5 +874,205 @@ describe('parseJobEmail', () => {
     expect(parsed.description).toBe('The lights in aisle 4 have stopped working since this morning.')
     expect(parsed.problemType).toBe('Electrical')
     expect(parsed.callOut).toBe(false)
+  })
+
+  it('keeps the sentence about the work, and does not use the signature or the word issue', () => {
+    const parsed = parseJobEmail(
+      'Fwd: PO Operational Costs - Store: GB1606 - Order No. - 624955399',
+      'Hi Kuda\nplease see loaction of the issue below\n[image.png]\nKind regards,\nEmail: agnieszka.beedles@lidl.co.uk',
+    )
+    expect(parsed.description).toBe('please see loaction of the issue below')
+  })
+
+  it('keeps every line of the work up to the sign-off', () => {
+    const parsed = parseJobEmail(
+      'Fwd: floor',
+      'Hi Kuda\nplease see the loose floor strip by the entrance\nthe piece needs fixing before Friday\nKind regards\nAgnieszka Beedles\nFacilities Consultant',
+    )
+    expect(parsed.description).toBe('please see the loose floor strip by the entrance the piece needs fixing before Friday')
+  })
+
+  it('reads the subject, the body sentence and the sender in one place', () => {
+    const read = readJobEmail({
+      subject: 'Fwd: PO Operational Costs - Store: GB1606 - Order No. - 624955399',
+      body: { contentType: 'text', content: 'Hi Kuda\nplease see loaction of the issue below\nKind regards\nEmail: a@lidl.co.uk' },
+      from: { emailAddress: { address: 'Agnieszka.Beedles@lidl.co.uk', name: 'Agnieszka' } },
+    })
+    expect(read.subject).toBe('PO Operational Costs - Store: GB1606 - Order No. - 624955399')
+    expect(read.description).toBe('please see loaction of the issue below')
+    expect(read.describedInBody).toBe(true)
+    expect(read.sender).toBe('agnieszka.beedles@lidl.co.uk')
+    expect(read.fields.storeNumber).toBe('1606')
+    expect(read.fields.poNumber).toBe('624955399')
+  })
+
+  it('reads a Lidl PO email: store without GB, the order number as the PO, and no address from the signature', () => {
+    const parsed = parseJobEmail(
+      'PO Operational Costs - Store: GB0690 - Order No. - 624960234',
+      [
+        'Kind regards,',
+        'Tekeshe',
+        'SGK Construction',
+        'Address: 179 Queensway, Milton Keynes ,MK2 2DZ',
+        'Tel: 01908 025004',
+      ].join('\n'),
+    )
+    expect(parsed).toMatchObject({ storeNumber: '690', poNumber: '624960234' })
+    expect(parsed.location).toBeUndefined()
+    expect(parsed.clientPhone).toBeUndefined()
+    expect(parsed.description).toBe('PO Operational Costs - Store: GB0690 - Order No. - 624960234')
+  })
+
+  it('reads the store from a subject that starts with it, as MMW names jobs', () => {
+    expect(parseJobEmail('Fwd: 2153 Ashby', 'Hi\nThe drain by the loading bay is blocked again.\nThanks').storeNumber).toBe('2153')
+    expect(parseJobEmail('1173 - External Decoration', 'Please quote for repainting the front.').storeNumber).toBe('1173')
+    expect(parseJobEmail('2026 price list', 'Attached.').storeNumber).toBeUndefined()
+  })
+
+  it('a reply that only acknowledges is not the request; the quoted email below it is', () => {
+    const read = readJobEmail({
+      subject: 'Re: Request for security cover',
+      body: {
+        contentType: 'text',
+        content: [
+          'Good afternoon,',
+          'I can confirm this has been organised.',
+          'Regards,',
+          'Facilities Team',
+          'From: Tsitsi <office@sgk.example>',
+          'Sent: 27 November 2026 10:02',
+          'Subject: Request for security cover',
+          'Good morning',
+          'Please arrange security cover for store 1514 Exeter on 1 and 2 December while the tiling is done.',
+          'Kind regards',
+        ].join('\n'),
+      },
+    })
+    expect(read.description).toBe('Please arrange security cover for store 1514 Exeter on 1 and 2 December while the tiling is done.')
+    expect(readJobEmail({ subject: 'Re: Store 1090', body: { content: 'Hi\nDid this get sorted?\nThanks' } }).describedInBody).toBe(false)
+  })
+
+  it('knows an away reply is not a job', () => {
+    expect(isAwayReply('Annual Leave Re: Store 1090 Till Gate Report', 'Please note I am currently on annual leave')).toBe(true)
+    expect(isAwayReply('Re: Store 1090', 'Hello,\nI am currently out of the office until Monday.')).toBe(true)
+    expect(isAwayReply('Store 1090 till gate', 'The till gate at store 1090 will not close.')).toBe(false)
+  })
+
+  it('keeps a file by what it is, including a PO named as a plain file, and leaves out a program and a signature logo', () => {
+    const room = { files: 0, bytes: 0 }
+    const pdf = Buffer.from('%PDF-1.4\npo').toString('base64')
+    expect(decideEmailFile({ filename: 'order.bin', contentType: 'application/octet-stream', contentBase64: pdf }, room).keep).toMatchObject({
+      mediaType: 'application/pdf',
+      filename: 'order.bin',
+    })
+    const sheet = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('sheet')]).toString('base64')
+    expect(decideEmailFile({ filename: 'quote.docx', contentType: 'application/octet-stream', contentBase64: sheet }, room).keep?.mediaType).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    const program = Buffer.from([0x4d, 0x5a, 0x00]).toString('base64')
+    expect(decideEmailFile({ filename: 'setup.exe', contentBase64: program }, room).skipped).toBe('type')
+    const logo = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64')
+    expect(decideEmailFile({ filename: 'logo.png', contentType: 'image/png', isInline: true, contentBase64: logo }, room).keep).toBeUndefined()
+    const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40_000, 1)]).toString('base64')
+    expect(decideEmailFile({ filename: 'image.png', contentType: 'application/octet-stream', isInline: true, contentBase64: photo }, room).keep?.mediaType).toBe(
+      'image/jpeg',
+    )
+  })
+
+  it('uses the subject when the email is only a signature', () => {
+    const parsed = parseJobEmail(
+      'PO Operational Costs - Store: GB1752 - Order No. - 624957433',
+      'Pav Tanday\nPhone:\nEmail: pav.tanday@lidl.co.uk',
+    )
+    expect(parsed.description).toBe('PO Operational Costs - Store: GB1752 - Order No. - 624957433')
+    expect(parsed.clientPhone).toBeUndefined()
+    const signatureOnly = parseJobEmail(
+      'PO Operational Costs - Store: GB1032 - Order No. - 624960234',
+      'Carly Upton\nPhone: 0121 502 7009\nEmail: carly.upton@lidl.co.uk',
+    )
+    expect(signatureOnly.clientPhone).toBeUndefined()
+    expect(signatureOnly.location).toBeUndefined()
+  })
+
+  it('reads the whole request, and not the greeting, the sign-off or the quoted email', () => {
+    const read = readJobEmail({
+      subject: 'Re: Store 1514 Request for Security',
+      body: {
+        contentType: 'text',
+        content: [
+          'Good morning',
+          'I hope you are well.',
+          'I am writing to request security for:',
+          'Store 1514 Exeter_ Tiling_1 (OOH)',
+          'Date: 1 and 2 December 2026',
+          'Kindly advise if this can be arranged',
+          'Thank you for your assistance.',
+          'Kind regards,',
+          'Tsitsi',
+          '-----Original Message-----',
+          'From: someone@example.com',
+          'This quoted part is an older email and is not the request.',
+        ].join('\n'),
+      },
+    })
+    expect(read.subject).toBe('Store 1514 Request for Security')
+    expect(read.description).toBe(
+      'I am writing to request security for: Store 1514 Exeter_ Tiling_1 (OOH) Date: 1 and 2 December 2026 Kindly advise if this can be arranged',
+    )
+    expect(read.describedInBody).toBe(true)
+  })
+
+  it('keeps the first email that says what the work is; a later reply never replaces it', () => {
+    expect(
+      bestEmailDescription([
+        { subject: 'Store 1514', body: { content: 'Good morning\nThe entrance mat is torn and lifting.\nKind regards' } },
+        { subject: 'Re: Store 1514', body: { content: 'Hi\nThe mat has been ordered and will be fitted on Thursday evening after close.\nThanks' } },
+      ]),
+    ).toBe('The entrance mat is torn and lifting.')
+    expect(
+      bestEmailDescription([
+        { subject: 'PO Operational Costs - Store: GB1032 - Order No. - 624960234', body: { content: 'Kind regards\nPav Tanday' } },
+        { subject: 'Re: PO Operational Costs - Store: GB1032 - Order No. - 624960234', body: { content: 'I was off Friday, did this get sorted?' } },
+        { subject: 'Re: PO Operational Costs - Store: GB1032 - Order No. - 624960234', body: { content: 'I can confirm this has been organised.' } },
+      ]),
+    ).toBe('PO Operational Costs - Store: GB1032 - Order No. - 624960234')
+  })
+})
+
+describe('job email files', () => {
+  const base64 = (bytes: number[]) => Buffer.from(bytes).toString('base64')
+  const pdf = base64([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])
+  const png = base64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(30_000).fill(0)])
+
+  it('reads the type from the bytes, so a PDF sent as a plain file is still the PO', () => {
+    expect(jobFileType('scan.bin', 'application/octet-stream', Buffer.from(pdf, 'base64'))).toBe('application/pdf')
+    expect(jobFileType('photo.dat', undefined, Buffer.from(png, 'base64'))).toBe('image/png')
+  })
+
+  it('keeps a Word document, a spreadsheet and a video, and refuses a program', () => {
+    const zip = base64([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])
+    const ole = base64([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+    expect(decideEmailFile({ filename: 'quote.docx', contentBase64: zip }, { files: 0, bytes: 0 }).keep?.mediaType).toMatch(/wordprocessingml/)
+    expect(decideEmailFile({ filename: 'costs.xlsx', contentBase64: zip }, { files: 0, bytes: 0 }).keep?.mediaType).toMatch(/spreadsheetml/)
+    expect(decideEmailFile({ filename: 'old-quote.doc', contentBase64: ole }, { files: 0, bytes: 0 }).keep?.mediaType).toBe('application/msword')
+    const mp4 = base64([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32])
+    expect(decideEmailFile({ filename: 'walkthrough.mp4', contentBase64: mp4 }, { files: 0, bytes: 0 }).keep?.mediaType).toBe('video/mp4')
+    expect(decideEmailFile({ filename: 'invoice.exe', contentType: 'application/pdf', contentBase64: pdf }, { files: 0, bytes: 0 }).skipped).toBe('type')
+    expect(decideEmailFile({ filename: 'page.html', contentBase64: base64([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e]) }, { files: 0, bytes: 0 }).skipped).toBe('type')
+  })
+
+  it('keeps a photo pasted into the email and skips the signature logo', () => {
+    const photo = decideEmailFile({ filename: 'image.png', contentType: 'image/png', isInline: true, contentBase64: png }, { files: 0, bytes: 0 })
+    expect(photo.keep?.mediaType).toBe('image/png')
+    const logo = base64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const skipped = decideEmailFile({ filename: 'logo.png', contentType: 'image/png', isInline: true, contentBase64: logo }, { files: 0, bytes: 0 })
+    expect(skipped.keep).toBeUndefined()
+    expect(skipped.skipped).toBeUndefined()
+  })
+
+  it('keeps a file whose name has no extension, and stops at the job limit', () => {
+    const kept = decideEmailFile({ filename: 'scan', contentBase64: pdf }, { files: 0, bytes: 0 })
+    expect(kept.keep).toMatchObject({ filename: 'scan.pdf', mediaType: 'application/pdf' })
+    expect(decideEmailFile({ filename: 'another.pdf', contentBase64: pdf }, { files: 20, bytes: 0 }).skipped).toBe('limit')
   })
 })

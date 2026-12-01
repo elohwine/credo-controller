@@ -28,6 +28,12 @@ import { DatabaseManager } from './DatabaseManager'
 
 const logger = rootLogger.child({ module: 'WorkflowRunRepository' })
 
+/** SQLite's CURRENT_TIMESTAMP is UTC written as "YYYY-MM-DD HH:MM:SS" with no zone, not the server's clock. */
+function storedTime(value: string): Date {
+  const text = String(value).trim()
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text) ? `${text.replace(' ', 'T')}Z` : text)
+}
+
 export type WorkflowRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'paused' | 'cancelled'
 export type WorkflowStepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped'
 export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'workflow'
@@ -199,9 +205,9 @@ export class WorkflowRunRepository {
       input: row.input ? JSON.parse(row.input) : undefined,
       output: row.output ? JSON.parse(row.output) : undefined,
       actionsSnapshot: row.actionsSnapshot ? JSON.parse(row.actionsSnapshot) : undefined,
-      startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
-      completedAt: row.completedAt ? new Date(row.completedAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      startedAt: row.startedAt ? storedTime(row.startedAt) : undefined,
+      completedAt: row.completedAt ? storedTime(row.completedAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }
   }
 
@@ -224,9 +230,9 @@ export class WorkflowRunRepository {
       input: row.input ? JSON.parse(row.input) : undefined,
       output: row.output ? JSON.parse(row.output) : undefined,
       actionsSnapshot: row.actionsSnapshot ? JSON.parse(row.actionsSnapshot) : undefined,
-      startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
-      completedAt: row.completedAt ? new Date(row.completedAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      startedAt: row.startedAt ? storedTime(row.startedAt) : undefined,
+      completedAt: row.completedAt ? storedTime(row.completedAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     } as WorkflowRun
   }
 
@@ -263,9 +269,9 @@ export class WorkflowRunRepository {
       input: row.input ? JSON.parse(row.input) : undefined,
       output: row.output ? JSON.parse(row.output) : undefined,
       actionsSnapshot: row.actionsSnapshot ? JSON.parse(row.actionsSnapshot) : undefined,
-      startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
-      completedAt: row.completedAt ? new Date(row.completedAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      startedAt: row.startedAt ? storedTime(row.startedAt) : undefined,
+      completedAt: row.completedAt ? storedTime(row.completedAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }))
   }
 
@@ -356,9 +362,9 @@ export class WorkflowRunRepository {
       config: row.config ? JSON.parse(row.config) : undefined,
       inputState: row.inputState ? JSON.parse(row.inputState) : undefined,
       outputState: row.outputState ? JSON.parse(row.outputState) : undefined,
-      startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
-      completedAt: row.completedAt ? new Date(row.completedAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      startedAt: row.startedAt ? storedTime(row.startedAt) : undefined,
+      completedAt: row.completedAt ? storedTime(row.completedAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }
   }
 
@@ -382,9 +388,9 @@ export class WorkflowRunRepository {
       config: row.config ? JSON.parse(row.config) : undefined,
       inputState: row.inputState ? JSON.parse(row.inputState) : undefined,
       outputState: row.outputState ? JSON.parse(row.outputState) : undefined,
-      startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
-      completedAt: row.completedAt ? new Date(row.completedAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      startedAt: row.startedAt ? storedTime(row.startedAt) : undefined,
+      completedAt: row.completedAt ? storedTime(row.completedAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }))
   }
 
@@ -439,8 +445,8 @@ export class WorkflowRunRepository {
       ...row,
       triggerConfig: row.triggerConfig ? JSON.parse(row.triggerConfig) : undefined,
       isActive: !!row.isActive,
-      lastTriggeredAt: row.lastTriggeredAt ? new Date(row.lastTriggeredAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      lastTriggeredAt: row.lastTriggeredAt ? storedTime(row.lastTriggeredAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }
   }
 
@@ -468,8 +474,8 @@ export class WorkflowRunRepository {
       ...row,
       triggerConfig: row.triggerConfig ? JSON.parse(row.triggerConfig) : undefined,
       isActive: !!row.isActive,
-      lastTriggeredAt: row.lastTriggeredAt ? new Date(row.lastTriggeredAt) : undefined,
-      createdAt: row.createdAt ? new Date(row.createdAt) : undefined,
+      lastTriggeredAt: row.lastTriggeredAt ? storedTime(row.lastTriggeredAt) : undefined,
+      createdAt: row.createdAt ? storedTime(row.createdAt) : undefined,
     }))
   }
 

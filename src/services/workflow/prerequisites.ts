@@ -198,6 +198,8 @@ export const TEMPLATE_PREREQUISITES: Record<string, WorkflowPrerequisite[]> = {
   'hr.leave': HR_REQUEST_PREREQUISITES,
   'hr.timesheet': HR_REQUEST_PREREQUISITES,
   'hr.salary_advance': HR_REQUEST_PREREQUISITES,
+  'hr.details': HR_REQUEST_PREREQUISITES,
+  'tpl-request-details': HR_REQUEST_PREREQUISITES,
   'hr.onboarding': HR_PREREQUISITES,
   'hr.offboarding': HR_PREREQUISITES,
   'hr.delegation_request': HR_PREREQUISITES,

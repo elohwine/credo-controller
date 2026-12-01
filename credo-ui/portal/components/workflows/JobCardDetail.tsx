@@ -65,6 +65,8 @@ import {
   jobSheetEvidence,
   peopleOnJob,
   jobHeading,
+  jobSpecialInstructions,
+  jobWorkLine,
   jobSourceWords,
   stageMedia,
   stageRelatedWork,
@@ -85,6 +87,8 @@ import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
+import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../../shared/operations/EmailJobFiles'
+import { JobActivityMap, activityPins, photoLocationLines } from '../../../shared/operations/JobActivityMap'
 import { openIntakeFile } from '../../../shared/operations/openIntakeFile'
 
 const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
@@ -224,17 +228,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const state = job?.output || {}
   const input = state.workflowInput || job?.input || {}
   const sourceAttachments = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : []
-
-  const openSourceAttachment = async (attachment: any) => {
-    const intakeId = String(input.jobIntakeId || '').trim()
-    const attachmentId = String(attachment?.id || '').trim()
-    if (!intakeId || !attachmentId || !operations) {
-      feedback.error('The source document is not available in this organization context.')
-      return
-    }
-    // The same call the timeline uses, so the Documents tab and the "Job created" step open the file alike.
-    await openIntakeFile(operations, { intakeId, attachmentId }, (message) => feedback.error(message))
-  }
+  const emailDocuments = emailJobDocuments(sourceAttachments)
 
   const assigneeId = String(state?.assignment?.assigneeId || state?.assigneeId || input.assigneeId || '')
   const namedPeople = peopleOnJob(job, members)
@@ -562,11 +556,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 Recorded by the system: {formatTime(ev.capturedAt)}
               </Text>
             )}
-            <Text size="xs" c="dimmed">
-              {ev.gps?.lat != null
-                ? `Location: ${Number(ev.gps.lat).toFixed(5)}, ${Number(ev.gps.lng).toFixed(5)}`
-                : 'Location: not shared'}
-            </Text>
+            {photoLocationLines(input.location, ev).map((line) => (
+              <Text key={line} size="xs" c="dimmed">
+                {line}
+              </Text>
+            ))}
             {ev.notes && <Text size="xs">{String(ev.notes)}</Text>}
           </>
         )}
@@ -592,11 +586,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       closeButtonProps={{ 'aria-label': 'Close job details' }}
       title={(() => {
         const heading = jobHeading(input)
+        const work = jobWorkLine(input)
         return (
           <Stack gap={2}>
             <Group gap="sm" wrap="nowrap" align="flex-start">
-              <Text fw={700} size="lg" lineClamp={2}>
-                {heading.title}
+              <Text fw={700} size="lg" lineClamp={3}>
+                {work || heading.title}
               </Text>
               <Badge
                 color={
@@ -620,6 +615,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 </Badge>
               )}
             </Group>
+            {work && (
+              <Text size="sm" c="dimmed" lineClamp={2}>
+                {heading.title}
+              </Text>
+            )}
             {heading.detail && (
               <Text size="xs" c="dimmed">
                 {heading.detail}
@@ -791,9 +791,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             capturesPhotos: true,
             movesMoney: true,
             issuesRecords: true,
-            photos: photoEvidence.length + officePhotos.length,
+            photos: photoEvidence.length + officePhotos.length + emailJobPhotos(sourceAttachments).length,
             receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length + officeDocuments.length,
-            documents: sourceAttachments.length + issuedRecords.length,
+            documents: emailDocuments.length + issuedRecords.length,
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={DETAIL_TAB_ICONS[item.key]}>
               {item.label}
@@ -989,6 +989,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
             <Card withBorder radius="md">
               <StageActorTimeline
+                caption={jobWorkLine(input) || undefined}
                 stages={feptStages(String(state?.workflowStage || state?.stage || job?.status || ''), state)}
                 actors={fieldActors}
                 people={namedPeople}
@@ -1063,7 +1064,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
             <Card withBorder radius="md">
               <Text fw={600} mb="xs">
-                Client
+                Customer
               </Text>
               <Text size="sm" c="dimmed">
                 Name
@@ -1106,7 +1107,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               )}
 
               <Text size="sm" c="dimmed">
-                Client PO
+                PO No
               </Text>
               <Text size="md" mb="sm">
                 {input.poNumber || 'N/A'}
@@ -1147,10 +1148,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 The work
               </Text>
               <Text size="sm" c="dimmed">
-                What needs doing
+                Special instructions
               </Text>
               <Text size="md" mb="sm">
-                {input.description || 'N/A'}
+                {jobSpecialInstructions(input) || 'N/A'}
               </Text>
               {input.problemType && (
                 <>
@@ -1220,8 +1221,21 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           <Stack gap="md">
             <Text size="xs" c="dimmed">
               Photos are taken live on the worker’s phone, one step at a time: before any work, then after the work is
-              finished. Each photo is sealed with its time and location when it is taken.
+              finished. Each photo is sealed with its time and location when it is taken. Photos sent with the email
+              are shown here too.
             </Text>
+            <JobActivityMap
+              api={operations}
+              site={input.location}
+              pins={activityPins({ arrival: state?.checkpoints?.arrival, photos: evidence })}
+            />
+            <EmailJobFiles
+              files={sourceAttachments}
+              intakeId={String(input.jobIntakeId || '')}
+              api={operations}
+              notify={notify}
+              show="photos"
+            />
             <Grid>
               <Grid.Col span={6}>{renderEvidenceCard(beforePhoto, 'Before work')}</Grid.Col>
               <Grid.Col span={6}>{renderEvidenceCard(afterPhoto, 'After work')}</Grid.Col>
@@ -1339,33 +1353,20 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         <Tabs.Panel value="documents">
           <Card withBorder radius="md" p="md" mb="md">
             <Text fw={600} mb="xs">
-              Client source documents
+              Attachments
             </Text>
-            {sourceAttachments.length === 0 ? (
+            <EmailJobFiles
+              files={sourceAttachments}
+              intakeId={String(input.jobIntakeId || '')}
+              api={operations}
+              notify={notify}
+              show="documents"
+            />
+            {emailDocuments.length === 0 ? (
               <Text size="sm" c="dimmed" fs="italic">
                 No source documents were attached to this job intake.
               </Text>
-            ) : (
-              <Stack gap="xs">
-                {sourceAttachments.map((attachment: any) => (
-                  <Group key={attachment.id} justify="space-between">
-                    <Group gap="xs">
-                      <IconFileText size={16} />
-                      <Box>
-                        <Text size="sm">{attachment.filename}</Text>
-                        <Text size="xs" c="dimmed">
-                          {Math.ceil(Number(attachment.sizeBytes || 0) / 1024)} KB · SHA-256{' '}
-                          {String(attachment.sha256 || '').slice(0, 12)}
-                        </Text>
-                      </Box>
-                    </Group>
-                    <Button size="xs" variant="light" onClick={() => void openSourceAttachment(attachment)}>
-                      Download
-                    </Button>
-                  </Group>
-                ))}
-              </Stack>
-            )}
+            ) : null}
           </Card>
           <Card withBorder radius="md" p="md">
             <Text fw={600} mb="xs">

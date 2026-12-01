@@ -35,6 +35,7 @@ import {
   trailFromRequest as portalRequestHistory,
   financePathForChainMember as portalRelatedPath,
   jobHeading as portalHeading,
+  jobWorkLine as portalWorkLine,
 } from '../credo-ui/portal/components/finance/jobAuditTrail'
 import {
   buildJobAuditTrail as mobileHistory,
@@ -45,6 +46,7 @@ import {
   trailFromRequest as mobileRequestHistory,
   financePathForChainMember as mobileRelatedPath,
   jobHeading as mobileHeading,
+  jobWorkLine as mobileWorkLine,
 } from '../credo-ui/mobile/lib/jobAuditTrail'
 import { addMember, initTestDatabases, seedOrganization, type TestDatabases } from './utils/orgReadinessFixture'
 
@@ -889,5 +891,9 @@ describe('job heading (both apps)', () => {
     expect(portalHeading(office)).toEqual(mobileHeading(office))
     expect(mobileHeading(office)).toEqual({ title: 'Replace door closer', detail: 'Spar · J-9' })
     expect(mobileHeading({ sourceType: 'email', description: 'No subject kept' }).title).toBe('No subject kept')
+    const described = { sourceType: 'email', sourceSubject: 'Fwd: PO Operational Costs - Store: GB1606', description: 'please see the location of the issue below' }
+    expect(portalWorkLine(described)).toBe(mobileWorkLine(described))
+    expect(portalWorkLine(described)).toBe('please see the location of the issue below')
+    expect(portalWorkLine(emailed)).toBe('ETA 1:')
   })
 })

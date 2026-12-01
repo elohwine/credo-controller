@@ -93,5 +93,43 @@ describe('job map geocoding', () => {
       expect(asked).not.toContain('osm:Oldbury Road, Blackheath')
       expect(map.pendingLocations).toBe(0)
     }, 20000)
+
+    it('names a UK photo from its postcode and a photo elsewhere from the street', async () => {
+      answers['/postcodes'] = {
+        result: [{ postcode: 'DE73 5UA', parish: 'Chellaston', admin_district: 'Derby' }],
+      }
+      const uk = await new JobDashboardSettingsService().nameActivityPlaces(true, {
+        points: [{ latitude: 52.8673, longitude: -1.4384 }],
+      })
+      expect(uk.places[0].name).toBe('Chellaston, Derby, DE73 5UA')
+      expect(asked.some((key) => key.startsWith('osm:'))).toBe(false)
+
+      asked.length = 0
+      answers['/postcodes'] = { result: [] }
+      answers['osm:null'] = {
+        address: { road: 'Patrice Lumumba Street', suburb: 'Braeside', city: 'Harare' },
+      }
+      const elsewhere = await new JobDashboardSettingsService().nameActivityPlaces(true, {
+        points: [{ latitude: -17.8292, longitude: 31.0522 }],
+      })
+      expect(elsewhere.places[0].name).toBe('Patrice Lumumba Street, Braeside, Harare')
+    }, 20000)
+
+    it('places the written site from its postcode when the phone shared no location', async () => {
+      answers['/postcodes/DE731UD'] = { result: { latitude: 52.867, longitude: -1.438 } }
+      const named = await new JobDashboardSettingsService().nameActivityPlaces(true, {
+        address: '1606 - DER Chellaston, Swarkstone Road, Derby, DE73 1UD',
+      })
+      expect(named.places).toEqual([])
+      expect(named.site).toMatchObject({
+        latitude: 52.867,
+        longitude: -1.438,
+        name: '1606 - DER Chellaston, Swarkstone Road, Derby, DE73 1UD',
+      })
+      expect(named.site?.approximate).toBeUndefined()
+      await expect(new JobDashboardSettingsService().nameActivityPlaces(false, { address: 'DE73 1UD' })).rejects.toThrow(
+        /Confirm sharing/,
+      )
+    })
   })
 })

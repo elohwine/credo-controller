@@ -35,8 +35,10 @@ import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { operationsRegisterService } from '../OperationsRegisterService'
 import { jobIntakeRepository, type JobIntakeAttachmentInput, type JobMailMessage } from '../../persistence/JobIntakeRepository'
-import { emailBodyText, parseJobEmail } from './jobEmailParser'
+import { decideEmailFile, EMAIL_FILES_READING, readJobEmail } from './jobEmailContent'
 import { originalMailStamp } from './mailClock'
+import { isAwayReply, isMailReply, mailSubjectBare, parseJobEmail, storeFromFileNames } from './jobEmailParser'
+import { emailSubjectLine } from '../../config/fieldJobSource'
 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
 
@@ -76,11 +78,6 @@ export function sameMailbox(
   )
   return Boolean(want) && have.includes(want)
 }
-const ALLOWED_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'])
-const MAX_ATTACHMENTS = 6
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-const MAX_TOTAL_BYTES = 20 * 1024 * 1024
-
 export interface MailIntakeConfig {
   tenantId: string
   clientId: string
@@ -187,12 +184,26 @@ export function assertGraphUrl(value: string): string {
  * Drafts and mail sent by a machine are not jobs. The machine address is often
  * `mssecurity-noreply@…` rather than `noreply@…`, so the word is matched anywhere in the name.
  */
-export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from'>): boolean {
+/** Hire-desk notices, security mail and promotions. A store writing about a job is not in this list. */
+const NOT_A_JOB_HOST = /(^|\.)(hss\.com|microsoft\.com|netgiant\.com|thehireservicecompany\.com)$/i
+/** Remittances, invoice queries and paperwork notices: money mail about work already done, not a new job. */
+const NOT_A_JOB_SENDER = /^(payment-?advice|paymentadvice|remittance|accounting|accounts-?payable|financial\.documents|invoices?)$/i
+const NOT_A_JOB_SUBJECT =
+  /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement of account|nationwide documents|action required: you have contracts ending)/i
+
+export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
   const name = sender.split('@')[0] || ''
+  const host = sender.split('@')[1] || ''
+  const subject = String(message.subject || '')
   return (
     Boolean(message.isDraft) ||
-    /(^|[._+-])(no-?reply|do-?not-?reply|postmaster|mailer-daemon)([._+-]|$)/.test(name)
+    /(^|[._+-])(no-?reply|do-?not-?reply|postmaster|mailer-daemon)([._+-]|$)/.test(name) ||
+    NOT_A_JOB_HOST.test(host) ||
+    NOT_A_JOB_SENDER.test(name) ||
+    NOT_A_JOB_SUBJECT.test(emailSubjectLine(subject)) ||
+    /^\[do not reply\]/i.test(subject) ||
+    /\b(up to \d+% off|price adjustment)\b/i.test(subject)
   )
 }
 
@@ -336,6 +347,10 @@ export class MicrosoftGraphMailIntakeService {
       return { ...result, error: 'Sign in to the jobs mailbox.' }
     }
     try {
+      const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
+      jobIntakeOpeningService.keepEmailDescriptions(config.orgTenantId)
+      jobIntakeOpeningService.keepEmailFields(config.orgTenantId)
+      await jobIntakeOpeningService.closeMailThatIsNotAJob(config.orgTenantId)
       await this.readFolder(config, config.folder, config.mailbox, result, (message) => this.importMessage(config, message))
       if (config.readSent) {
         // The office's own answers: kept on the job they reply to, never turned into jobs.
@@ -344,14 +359,19 @@ export class MicrosoftGraphMailIntakeService {
         )
       }
       this.saveState(config, { error: null, imported: result.imported, repeats: result.repeats })
-      const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
       jobIntakeOpeningService.keepEmailDates(config.orgTenantId)
-      return result
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.saveState(config, { error: message, imported: result.imported, repeats: result.repeats })
-      return { ...result, error: message }
+      result.error = message
     }
+    // Files are checked even when the inbox read failed, so a photo is not stuck behind a bad page.
+    try {
+      await this.catchUpFiles(config)
+    } catch {
+      /* the token or Graph was unreachable; the jobs stay unchecked for the next read */
+    }
+    return result
   }
 
   private async readFolder(
@@ -420,13 +440,14 @@ export class MicrosoftGraphMailIntakeService {
   }
 
   private async threadEntry(config: MailIntakeConfig, message: GraphMessage, direction: 'in' | 'out') {
+    const read = readJobEmail(message)
     return {
       internetMessageId: String(message.internetMessageId || message.id),
       conversationId: message.conversationId || undefined,
       direction,
-      sender: String(message.from?.emailAddress?.address || '').toLowerCase() || undefined,
-      subject: message.subject || undefined,
-      bodyText: String(message.body?.content || '').replace(/\s+\n/g, '\n').trim() || undefined,
+      sender: read.sender || undefined,
+      subject: read.rawSubject || undefined,
+      bodyText: read.bodyText || undefined,
       receivedAt: await this.receivedStamp(config, message),
       webLink: safeOutlookMessageUrl(message.webLink),
     }
@@ -443,38 +464,45 @@ export class MicrosoftGraphMailIntakeService {
       .prepare('SELECT id FROM job_intakes WHERE tenant_id = ? AND source_message_id = ?')
       .get(config.orgTenantId, sourceMessageId)
     if (known) return 'alreadySaved'
-    if (message.conversationId && jobIntakeRepository.findByConversation(config.orgTenantId, message.conversationId)) {
-      return this.keepReply(config, message, 'in')
-    }
+    // A reply, a forward, or the same purchase order again belongs on the job already opened from that
+    // email. It is kept on the job's email trail and is not opened as a second job.
+    const subject = String(message.subject || '')
+    const reply = isMailReply(subject)
+    const preview = parseJobEmail(subject, String(message.body?.content || ''), message.body?.contentType || undefined)
+    const subjectOrder = parseJobEmail(subject, '').poNumber
+    const existing = jobIntakeRepository.findJobForIncomingMail(config.orgTenantId, {
+      conversationId: message.conversationId,
+      poNumber: reply ? preview.poNumber || subjectOrder : subjectOrder,
+      replySubject: reply ? mailSubjectBare(subject) : undefined,
+    })
+    if (existing) return this.keepOnExisting(config, existing.id, message)
+    // "I am on annual leave" in reply to a store's email is not a job; on a job's thread it was kept above.
+    if (isAwayReply(String(message.subject || ''), String(message.body?.content || ''), message.body?.contentType || undefined)) return 'skipped'
     try {
-      const subject = String(message.subject || '').slice(0, 500)
-      const sender = String(message.from?.emailAddress?.address || '').slice(0, 320)
-      const parsed = parseJobEmail(subject, String(message.body?.content || ''), message.body?.contentType)
+      const read = readJobEmail(message)
+      const parsed = read.fields
+      const { attachments, left } = await this.attachments(config, message.id)
       const links = operationsRegisterService.linkIntake(
         config.orgTenantId,
         {
-          storeNumber: parsed.storeNumber,
+          storeNumber: parsed.storeNumber || storeFromFileNames(attachments.map((file) => file.filename)),
           clientPhone: parsed.clientPhone,
           location: parsed.location,
         },
         {
-          subject,
-          text: emailBodyText(String(message.body?.content || ''), message.body?.contentType),
-          senderEmail: sender,
+          subject: read.rawSubject,
+          text: read.bodyText,
+          senderEmail: read.sender,
           problemTypeGuess: parsed.problemType,
         },
       )
-      const { attachments, left } = message.hasAttachments
-        ? await this.attachments(config, message.id)
-        : { attachments: [], left: 0 }
-      const note = left > 0 ? `\n\n(${left} attachment(s) in the email were not kept: wrong type or too large.)` : ''
       const input = {
         // The PO or work order number is the job's number, as the job number is for an MMW upload.
         // An email that names none gets an EM- reference.
         reference: parsed.poNumber || `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
         ...links,
         poNumber: parsed.poNumber,
-        description: `${parsed.description}${note}`.slice(0, 4000),
+        description: read.description,
         clientName: links.clientName || message.from?.emailAddress?.name || undefined,
         scheduledDate: parsed.scheduledDate,
         amount: parsed.amount || 0,
@@ -482,10 +510,11 @@ export class MicrosoftGraphMailIntakeService {
         callOut: parsed.callOut,
         sourceType: 'email' as const,
         sourceMessageId,
-        sourceSender: sender || undefined,
-        sourceSubject: subject || undefined,
+        sourceSender: read.sender || undefined,
+        sourceSubject: read.rawSubject || undefined,
         sourceConversationId: message.conversationId ? String(message.conversationId).slice(0, 500) : undefined,
         sourceAttachmentsSkipped: left > 0 ? left : undefined,
+        sourceFilesChecked: EMAIL_FILES_READING,
       }
       let saved
       try {
@@ -503,11 +532,137 @@ export class MicrosoftGraphMailIntakeService {
       // An emailed job goes straight onto the Jobs list as unassigned, like any other new job.
       const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
       await jobIntakeOpeningService.openQuietly(saved)
+      await this.keepJobMail(config, saved.id, { conversationId: message.conversationId, poNumber: parsed.poNumber })
       return 'imported'
     } catch (error) {
       // The reason is kept so the mailbox card can say why. It is not the email body.
       this.lastFailure = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().slice(0, 180)
       return 'failed'
+    }
+  }
+
+  /**
+   * Jobs whose files were read under an older rule: ask Graph once more and add what was missing.
+   * A Graph failure leaves the job unchecked, so the next mailbox read tries it again.
+   */
+  private async catchUpFiles(config: MailIntakeConfig): Promise<void> {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT id, source_message_id AS sourceMessageId, source_conversation_id AS conversationId,
+                json_extract(payload_json, '$.poNumber') AS poNumber
+           FROM job_intakes
+          WHERE tenant_id = ? AND json_extract(payload_json, '$.sourceType') = 'email'
+            AND COALESCE(json_extract(payload_json, '$.sourceFilesChecked'), 0) < ?
+          ORDER BY created_at DESC LIMIT 40`,
+      )
+      .all(config.orgTenantId, EMAIL_FILES_READING) as Array<{ id: string; sourceMessageId?: string; conversationId?: string; poNumber?: string }>
+    const token = await this.accessToken(config)
+    for (const row of rows) {
+      const messageId = String(row.sourceMessageId || '')
+      try {
+        if (row.conversationId || row.poNumber) {
+          await this.keepJobMail(config, row.id, { conversationId: row.conversationId, poNumber: row.poNumber }, true)
+        } else if (messageId) {
+          const filter = `internetMessageId eq '${messageId.replace(/'/g, "''")}'`
+          const found = (await this.graph(
+            config,
+            `${GRAPH}/${this.userPath(config, token.delegated)}/messages?$filter=${encodeURIComponent(filter)}&$select=id&$top=1`,
+          )) as { value?: Array<{ id?: string }> }
+          const graphId = found.value?.[0]?.id
+          if (graphId) {
+            const { attachments } = await this.attachments(config, graphId)
+            if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, row.id, attachments)
+          }
+        }
+        jobIntakeRepository.markEmailFilesChecked(config.orgTenantId, row.id, EMAIL_FILES_READING)
+      } catch {
+        // Leave it unchecked. The next mailbox read tries again.
+      }
+    }
+  }
+
+  /** A reply or the same order again: the email and its files go on the job, and no new job is opened. */
+  private async keepOnExisting(
+    config: MailIntakeConfig,
+    intakeId: string,
+    message: GraphMessage,
+  ): Promise<'replies' | 'alreadySaved'> {
+    const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
+    const direction = sender === config.mailbox.toLowerCase() ? 'out' : 'in'
+    const added = jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
+    if (message.id && message.hasAttachments !== false) {
+      try {
+        const { attachments } = await this.attachments(config, message.id)
+        if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
+      } catch {
+        // The email is on the trail. Its files are picked up by the file check.
+      }
+    }
+    return added ? 'replies' : 'alreadySaved'
+  }
+
+  /** Files on a reply go on the job the reply belongs to, the same way the first email's files do. */
+  private async keepMessageFiles(config: MailIntakeConfig, message: GraphMessage): Promise<void> {
+    if (!message.conversationId) return
+    const intake = jobIntakeRepository.findByConversation(config.orgTenantId, message.conversationId)
+    if (!intake) return
+    try {
+      const { attachments } = await this.attachments(config, message.id)
+      if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intake.id, attachments)
+    } catch {
+      // The reply is already on the job. Its files are picked up by the file check.
+    }
+  }
+
+  /**
+   * Every email about a job, in whatever folder it was filed, goes on the job's thread with its files:
+   * its Outlook conversation, and any email whose subject carries the job's order number. The office
+   * files the store's PO email in "Purchase Orders" and answers from Sent Items, and a store often
+   * writes about the same order in a new email, so a job opened from a reply still gets the PO and the photos.
+   * Machine mail (attendance reports, no-reply) is left out even when it names the order.
+   * `strict` lets a Graph failure through, so the file check tries the job again on the next read.
+   */
+  private async keepJobMail(
+    config: MailIntakeConfig,
+    intakeId: string,
+    about: { conversationId?: string; poNumber?: string },
+    strict = false,
+  ): Promise<void> {
+    const order = /^\d{6,}$/.test(String(about.poNumber || '')) ? String(about.poNumber) : undefined
+    if (!about.conversationId && !order) return
+    try {
+      const token = await this.accessToken(config)
+      const me = this.userPath(config, token.delegated)
+      const found: GraphMessage[] = []
+      if (about.conversationId) {
+        const filter = `conversationId eq '${about.conversationId.replace(/'/g, "''")}'`
+        const page = (await this.graph(config, `${GRAPH}/${me}/messages?$filter=${encodeURIComponent(filter)}&$select=${SELECT}&$top=50`)) as {
+          value?: GraphMessage[]
+        }
+        found.push(...(page.value || []))
+      }
+      if (order) {
+        const page = (await this.graph(config, `${GRAPH}/${me}/messages?$search=${encodeURIComponent(`"${order}"`)}&$select=${SELECT}&$top=25`)) as {
+          value?: GraphMessage[]
+        }
+        const seen = new Set(found.map((message) => message.id))
+        for (const message of page.value || []) {
+          if (seen.has(message.id) || !String(message.subject || '').includes(order) || isAutomatedMessage(message)) continue
+          found.push(message)
+        }
+      }
+      const mailbox = config.mailbox.toLowerCase()
+      for (const message of found) {
+        if (message.isDraft || !message.id) continue
+        const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
+        const direction = sender === mailbox ? 'out' : 'in'
+        jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
+        if (!message.hasAttachments) continue
+        const { attachments } = await this.attachments(config, message.id)
+        if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
+      }
+    } catch (error) {
+      if (strict) throw error
     }
   }
 
@@ -519,21 +674,53 @@ export class MicrosoftGraphMailIntakeService {
     const page = (await this.graph(
       config,
       `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments`,
-    )) as { value?: Array<{ '@odata.type'?: string; name?: string; contentType?: string; size?: number; isInline?: boolean; contentBytes?: string }> }
+    )) as { value?: Array<{ id?: string; '@odata.type'?: string; name?: string; contentType?: string; size?: number; isInline?: boolean; contentBytes?: string }> }
     const kept: JobIntakeAttachmentInput[] = []
     let total = 0
     let left = 0
-    for (const item of page.value || []) {
-      const type = String(item.contentType || '').toLowerCase()
-      const size = Number(item.size || 0)
-      const isFile = item['@odata.type'] === '#microsoft.graph.fileAttachment' && item.contentBytes
-      if (item.isInline && type.startsWith('image/')) continue
-      if (!isFile || !ALLOWED_TYPES.has(type) || size > MAX_ATTACHMENT_BYTES || kept.length >= MAX_ATTACHMENTS || total + size > MAX_TOTAL_BYTES) {
-        left += 1
+    for (const listed of page.value || []) {
+      let item = listed
+      const isFile = item['@odata.type'] === '#microsoft.graph.fileAttachment'
+      const isItem = item['@odata.type'] === '#microsoft.graph.itemAttachment'
+      if (isFile && !item.contentBytes && item.id) {
+        try {
+          item = (await this.graph(
+            config,
+            `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(item.id)}`,
+          )) as typeof item
+        } catch {
+          item = listed
+        }
+      }
+      if (isItem && item.id) {
+        // An email attached to the email. Graph gives it as the original message, which is kept as a file.
+        const bytes = await this.graphBytes(
+          config,
+          `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(item.id)}/$value`,
+        )
+        if (bytes?.length) {
+          const name = String(item.name || 'attached email')
+          item = {
+            ...item,
+            name: /\.eml$/i.test(name) ? name : `${name}.eml`,
+            contentType: 'message/rfc822',
+            contentBytes: bytes.toString('base64'),
+            isInline: false,
+          }
+        }
+      }
+      if (!isFile && !item.contentBytes) {
+        if (isItem) left += 1
         continue
       }
-      total += size
-      kept.push({ filename: String(item.name || 'attachment').slice(0, 255), mediaType: type, contentBase64: item.contentBytes! })
+      const decision = decideEmailFile(
+        { filename: item.name, contentType: item.contentType, isInline: item.isInline, contentBase64: item.contentBytes },
+        { files: kept.length, bytes: total },
+      )
+      if (decision.skipped) left += 1
+      if (!decision.keep) continue
+      total += decision.keep.sizeBytes
+      kept.push({ filename: decision.keep.filename, mediaType: decision.keep.mediaType, contentBase64: decision.keep.contentBase64 })
     }
     return { attachments: kept, left }
   }
@@ -637,6 +824,16 @@ export class MicrosoftGraphMailIntakeService {
     }
     if (!response.ok) throw new Error(`Microsoft Graph answered ${response.status}`)
     return response.json()
+  }
+
+  /** The raw bytes of one Graph address, for a file Graph does not return as JSON. */
+  private async graphBytes(config: MailIntakeConfig, url: string): Promise<Buffer | undefined> {
+    const token = await this.accessToken(config)
+    const response = await this.http(assertGraphUrl(url), {
+      headers: { Authorization: `Bearer ${token.value}` },
+    })
+    if (!response.ok) return undefined
+    return Buffer.from(await response.arrayBuffer())
   }
 
   private async accessToken(config: MailIntakeConfig): Promise<{ value: string; delegated: boolean }> {

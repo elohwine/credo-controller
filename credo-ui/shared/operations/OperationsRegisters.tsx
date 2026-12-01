@@ -290,6 +290,9 @@ export function OperationsRegisters({
 
   return (
     <Stack gap="md">
+      <Text size="sm" c="dimmed">
+        Stores, vans and equipment are this organisation&apos;s records. A person&apos;s name and email are on the staff card this organisation issued. They ask to change those, and a manager decides.
+      </Text>
       <Tabs value={tab} onChange={(value) => setTab(value || 'stores')}>
         <Tabs.List grow={surface === 'phone'}>
           <Tabs.Tab value="stores" leftSection={<IconBuildingStore size={18} />}>

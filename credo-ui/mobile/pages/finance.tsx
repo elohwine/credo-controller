@@ -98,6 +98,7 @@ import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigati
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
 import { fieldJobCategory, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
 import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
+import { formatUkTime } from '../../../src/services/integrations/mailClock'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
 import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel'
 import RecordActions from '@/components/shared/RecordActions'
@@ -127,6 +128,8 @@ import {
   holdIsLive,
   holdWaitsForOrganisation,
   jobHeading,
+  jobWorkLine,
+  jobSpecialInstructions,
   jobSourceWords,
   jobSheetEvidence,
   liveHoldOf,
@@ -240,6 +243,8 @@ import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
+import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../shared/operations/EmailJobFiles'
+import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
 import { openIntakeFile } from '../../shared/operations/openIntakeFile'
 import {
   ATTENTION_WORDS,
@@ -596,6 +601,8 @@ function JobEvidenceTabs({
     fallback: { subject?: string; sender?: string; body?: string; receivedAt?: string }
   }
 }) {
+  const jobInput = run?.output?.workflowInput || run?.input || {}
+  const emailFiles = Array.isArray(jobInput.sourceAttachments) ? jobInput.sourceAttachments : []
   const sheets = jobSheetEvidence(run?.output)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
@@ -608,7 +615,7 @@ function JobEvidenceTabs({
         ? `Taken: ${formatTxnTime(photo.deviceAt || photo.capturedAt) || 'time not recorded'}`
         : '',
       photo.capturedAt && photo.deviceAt ? `Recorded by the system: ${formatTxnTime(photo.capturedAt)}` : '',
-      photo.location ? `Location: ${photo.location}` : 'Location: not shared',
+      ...photoLocationLines(jobInput.location, photo),
       photo.notes || '',
     ]
       .map((line) => line.trim())
@@ -665,9 +672,11 @@ function JobEvidenceTabs({
                 Recorded by the system: {formatTxnTime(photo.capturedAt)}
               </Text>
             )}
-            <Text size="xs" c="dimmed">
-              {photo.location ? `Location: ${photo.location}` : 'Location: not shared'}
-            </Text>
+            {photoLocationLines(jobInput.location, photo).map((line) => (
+              <Text key={line} size="xs" c="dimmed">
+                {line}
+              </Text>
+            ))}
             {photo.notes && <Text size="xs">{photo.notes}</Text>}
           </>
         )}
@@ -717,10 +726,10 @@ function JobEvidenceTabs({
             capturesPhotos: true,
             movesMoney: true,
             issuesRecords: true,
-            photos: sheets.photoCount,
+            photos: sheets.photoCount + emailJobPhotos(emailFiles).length,
             receipts: sheets.receiptCount + sheets.addedDocuments.length,
-            documents: sheets.records.length,
-            documentsLabel: 'Records',
+            documents: sheets.records.length + emailJobDocuments(emailFiles).length,
+            documentsLabel: 'Documents',
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={MOBILE_DETAIL_TAB_ICONS[item.key]}>
               {item.label}
@@ -731,6 +740,7 @@ function JobEvidenceTabs({
           <Stack gap="md">
             <Card withBorder radius="md">
               <StageActorTimeline
+                caption={jobWorkLine(jobInput) || undefined}
                 stages={feptStages(
                   String(run?.output?.workflowStage || run?.output?.stage || run?.status || ''),
                   run?.output,
@@ -776,8 +786,26 @@ function JobEvidenceTabs({
           <Stack gap="md">
             <Text size="xs" c="dimmed">
               Photos are taken live on the worker’s phone, one step at a time: before any work, then after the work is
-              finished. Each photo is sealed with its time and location when it is taken.
+              finished. Each photo is sealed with its time and location when it is taken. Photos sent with the email
+              are shown here too.
             </Text>
+            <JobActivityMap
+              api={operations}
+              site={jobInput.location}
+              pins={activityPins({
+                arrival: run?.output?.checkpoints?.arrival,
+                photos: [sheets.before, sheets.after, ...sheets.otherPhotos, ...sheets.receiptPhotos].filter(Boolean),
+              })}
+            />
+            {notify && (
+              <EmailJobFiles
+                files={emailFiles}
+                intakeId={String(jobInput.jobIntakeId || '')}
+                api={operations || null}
+                notify={notify}
+                show="photos"
+              />
+            )}
             <Stack gap="sm">
               {photoCard(sheets.before, 'Before work')}
               {photoCard(sheets.after, 'After work')}
@@ -855,6 +883,22 @@ function JobEvidenceTabs({
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="documents">
+          {notify && (
+            <Card withBorder radius="md" p="md" mb="md">
+              <EmailJobFiles
+                files={emailFiles}
+                intakeId={String(jobInput.jobIntakeId || '')}
+                api={operations || null}
+                notify={notify}
+                show="documents"
+              />
+              {emailJobDocuments(emailFiles).length === 0 && (
+                <Text size="sm" c="dimmed" fs="italic">
+                  No source documents were attached to this job intake.
+                </Text>
+              )}
+            </Card>
+          )}
           <Card withBorder radius="md" p="md">
             <Text fw={600} mb="xs">
               Records issued by this job
@@ -5294,11 +5338,14 @@ export default function FinancePage() {
         return { label: `${words.label}${stuck.days >= 1 ? ` · ${stuck.days}d` : ''}`, color: words.color }
       })(),
       dateLabel: (() => {
-        const received = formatTxnTime(run.createdAt || run.created_at)
+        const received = formatUkTime(run.createdAt || run.created_at)
         return received ? `Received ${received}` : undefined
       })(),
       note:
         [
+          jobSpecialInstructions(input) && jobSpecialInstructions(input) !== jobHeading(input).title
+            ? jobSpecialInstructions(input)
+            : '',
           fieldJobSourceLabel(fieldJobSourceOf(input)),
           input.storeNumber ? `Store ${input.storeNumber}` : '',
           input.reference || input.poNumber,
@@ -5425,7 +5472,7 @@ export default function FinancePage() {
     ar: { rows: arListRows, noteLabel: 'Reference' },
     invoices: { rows: invoiceListRows, noteLabel: 'Next step' },
     requisitions: { rows: requisitionListRows, noteLabel: 'Note' },
-    field: { rows: fieldListRows, noteLabel: 'Reference and place' },
+    field: { rows: fieldListRows, noteLabel: 'Special instructions' },
     ap: { rows: apListRows, noteLabel: 'Job' },
   }
 
@@ -5444,7 +5491,10 @@ export default function FinancePage() {
   /** CSV of the rows on screen for the active tab: same columns, same order as the table. */
   const exportVisible = () => {
     const current = listForTab[String(tab)] || { rows: [], noteLabel: 'Note' }
-    const body = csvFrom(FINANCE_TABLE_HEADERS(current.noteLabel), financeRowsToCells(current.rows))
+    const body = csvFrom(
+      FINANCE_TABLE_HEADERS(current.noteLabel, String(tab) === 'field' ? 'Received (UK)' : 'Date'),
+      financeRowsToCells(current.rows),
+    )
     void saveExport(
       exportFileName(`finance-${String(tab)}-${dayjs().format('YYYY-MM-DD')}`, 'csv'),
       EXPORT_MIME.csv,
@@ -5990,7 +6040,8 @@ export default function FinancePage() {
               <FinanceListRows
                 rows={fieldListRows}
                 view={listView}
-                noteLabel="Reference and place"
+                noteLabel="Special instructions"
+                dateTitle="Received (UK)"
                 loading={fieldRunsLoading}
                 empty={
                   fieldRunsQuery.isError ? null : <Center py="xl">
@@ -7862,7 +7913,7 @@ export default function FinancePage() {
           issuer={getActiveOrgLabel() || undefined}
         >
           <TextInput
-            label="What is the job?"
+            label="Special instructions"
             placeholder="e.g. Site maintenance at SGK Construction"
             value={fieldRunForm.description}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, description: e.currentTarget.value })}
@@ -7870,7 +7921,7 @@ export default function FinancePage() {
           />
 
           <TextInput
-            label="Client PO (if provided)"
+            label="PO No (if provided)"
             placeholder="e.g. PO-2026-004"
             value={fieldRunForm.poNumber}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, poNumber: e.currentTarget.value })}
@@ -7922,7 +7973,7 @@ export default function FinancePage() {
           />
 
           <TextInput
-            label="Client / site name"
+            label="Customer"
             value={fieldRunForm.clientName}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, clientName: e.currentTarget.value })}
           />
@@ -7992,7 +8043,7 @@ export default function FinancePage() {
           </details>
 
           <TextInput
-            label="Location"
+            label="Address"
             placeholder="e.g. 123 Samora Machel Ave"
             value={fieldRunForm.location}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, location: e.currentTarget.value })}
@@ -8418,13 +8469,20 @@ export default function FinancePage() {
         position="bottom"
         size="auto"
         title={(() => {
-          const heading = jobHeading(selectedFieldRun?.output?.workflowInput || selectedFieldRun?.input)
+          const sheetInput = selectedFieldRun?.output?.workflowInput || selectedFieldRun?.input
+          const heading = jobHeading(sheetInput)
+          const work = jobWorkLine(sheetInput)
           if (!selectedFieldRun) return 'Job details'
           return (
             <Stack gap={0}>
-              <Text fw={700} size="sm" lineClamp={2}>
-                {heading.title}
+              <Text fw={700} size="sm" lineClamp={3}>
+                {work || heading.title}
               </Text>
+              {work ? (
+                <Text size="xs" c="dimmed" lineClamp={2}>
+                  {heading.title}
+                </Text>
+              ) : null}
               {heading.detail ? (
                 <Text size="xs" c="dimmed" lineClamp={1}>
                   {heading.detail}
@@ -8906,7 +8964,7 @@ export default function FinancePage() {
                           <Stack gap="sm">
                             <Box>
                               <Text size="sm" c="dimmed">
-                                Client
+                                Customer
                               </Text>
                               <Text size="sm">{input.clientName || 'N/A'}</Text>
                             </Box>
@@ -8943,9 +9001,9 @@ export default function FinancePage() {
                             )}
                             <Box>
                               <Text size="sm" c="dimmed">
-                                What needs doing
+                                Special instructions
                               </Text>
-                              <Text size="sm">{input.description || 'N/A'}</Text>
+                              <Text size="sm">{jobSpecialInstructions(input) || 'N/A'}</Text>
                             </Box>
                             <Box>
                               <Text size="sm" c="dimmed">
@@ -8986,7 +9044,7 @@ export default function FinancePage() {
                             {runRef && runRef !== String(run.id || '') && (
                               <Box>
                                 <Text size="sm" c="dimmed">
-                                  {input.poNumber ? 'Client PO' : 'Reference'}
+                                  {input.poNumber ? 'PO No' : 'Job number'}
                                 </Text>
                                 <Text size="sm">{runRef}</Text>
                               </Box>

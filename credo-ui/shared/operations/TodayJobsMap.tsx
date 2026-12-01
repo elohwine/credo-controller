@@ -9,9 +9,9 @@ const HEIGHT = 380
 const TILE = 256
 const PADDING = 48
 const MAX_FIT_ZOOM = 15
-const CONSENT_KEY = 'ldkJobMapConsent'
+export const JOB_MAP_CONSENT_KEY = 'ldkJobMapConsent'
 
-function project(latitude: number, longitude: number, zoom: number): { x: number; y: number } {
+export function project(latitude: number, longitude: number, zoom: number): { x: number; y: number } {
   const scale = 2 ** zoom
   const sin = Math.sin((Math.max(-85, Math.min(85, latitude)) * Math.PI) / 180)
   return {
@@ -321,7 +321,7 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
   useEffect(() => {
     if (started.current) return
     started.current = true
-    const agreed = typeof window !== 'undefined' && window.localStorage.getItem(CONSENT_KEY) === '1'
+    const agreed = typeof window !== 'undefined' && window.localStorage.getItem(JOB_MAP_CONSENT_KEY) === '1'
     setConsented(agreed)
     setLoading(true)
     api
@@ -336,7 +336,7 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
   }, [])
 
   const giveConsent = async () => {
-    window.localStorage.setItem(CONSENT_KEY, '1')
+    window.localStorage.setItem(JOB_MAP_CONSENT_KEY, '1')
     setConsented(true)
     await findLocations()
   }

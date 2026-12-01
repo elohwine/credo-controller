@@ -170,6 +170,17 @@ export interface JobLinksInput {
   scheduledTime?: string | null
 }
 
+/** The words and numbers on a job, corrected after the email was read. Empty or null clears that one. */
+export interface JobDetailsInput {
+  storeNumber?: string | null
+  poNumber?: string | null
+  clientName?: string | null
+  clientPhone?: string | null
+  location?: string | null
+  description?: string | null
+  scheduledDate?: string | null
+}
+
 export const DEFAULT_PROBLEM_TYPES = ['Plumbing', 'Electrical', 'Painting', 'HVAC', 'General maintenance', 'Other']
 
 export interface StoreFile {
@@ -734,6 +745,9 @@ export class OperationsRegisterService {
       .get(jobId, orgTenantId) as { payload?: string } | undefined
     if (!intake) throw new Error('Job not found')
     const payload = apply(parse(intake.payload) || {})
+    if (changes.storeNumber !== undefined || changes.location !== undefined || changes.scheduledDate !== undefined) {
+      payload.detailsEdited = true
+    }
     this.db
       .prepare(
         `UPDATE job_intakes SET payload_json = ?, dedupe_key = ?, updated_at = CURRENT_TIMESTAMP

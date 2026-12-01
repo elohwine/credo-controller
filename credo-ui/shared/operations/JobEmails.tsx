@@ -236,7 +236,7 @@ export function JobEmails({
       <Group justify="space-between" mb="xs" wrap="nowrap">
         <Group gap={6} wrap="nowrap">
           <IconMail size={18} />
-          <Text fw={500}>Emails about this job</Text>
+          <Text fw={500}>Email trail</Text>
         </Group>
         {canReply && intakeId && thread.length > 0 && !(surface === 'portal' && replyOpen) && (
           <Button
@@ -251,6 +251,9 @@ export function JobEmails({
           </Button>
         )}
       </Group>
+      <Text size="xs" c="dimmed" mb="xs">
+        Replies to this job stay here, in the order they were sent.
+      </Text>
       <Stack gap="xs">
         {(thread.length ? thread : kept ? [kept] : []).map((message) => (
           <EmailCard key={message.id} message={message} surface={surface} clock={clock} />

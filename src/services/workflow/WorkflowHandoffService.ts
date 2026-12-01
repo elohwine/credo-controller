@@ -239,6 +239,7 @@ const TYPE_LABELS: Record<string, string> = {
   'finance.payment_request': 'Payment',
   'finance.expense_claim': 'Expense claim',
   'hr.salary_advance': 'Salary advance',
+  'hr.details': 'Change of details',
   quote: 'Quote',
   invoice: 'Invoice',
   'field.site_access': 'Site access',

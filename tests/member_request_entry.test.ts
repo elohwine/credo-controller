@@ -1,6 +1,8 @@
 import 'reflect-metadata'
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals'
+import { DatabaseManager } from '../src/persistence/DatabaseManager'
 import { orgSetupProfileService } from '../src/services/OrgSetupProfileService'
+import { payrollService } from '../src/services/PayrollService'
 import { platformRequestService } from '../src/services/PlatformRequestService'
 import { requestKindsFor as mobileKinds } from '../credo-ui/mobile/lib/requestCatalog'
 import { requestKindsFor as portalKinds } from '../credo-ui/portal/lib/requestCatalog'
@@ -135,6 +137,94 @@ describe('contextual request entry on both clients', () => {
         }),
       ).toThrow(/positive estimated amount/)
     }
+  })
+
+  test('a member asks to change the name and email the organisation holds, and approval updates that record', async () => {
+    const org = organization(['people_payroll'])
+    const person = 'detail-requester'
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: person, role: 'member' })
+    const beforeEmployee = platformRequestService.optionsForSubject(person)
+    expect(beforeEmployee.memberships[0].kinds).toContain('hr.leave')
+    expect(beforeEmployee.memberships[0].kinds).not.toContain('hr.details')
+
+    await payrollService.saveEmployee({
+      tenantId: org.orgTenantId,
+      userId: person,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      baseSalary: 0,
+    })
+    const options = platformRequestService.optionsForSubject(person)
+    expect(options.memberships[0].held).toMatchObject({ name: 'Ada Lovelace', email: 'ada@example.com' })
+    expect(options.memberships[0].kinds).toContain('hr.details')
+    for (const kinds of [mobileKinds, portalKinds]) {
+      expect(kinds(options, { contextMode: 'personal' })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'hr.details',
+            label: 'Change my details',
+            held: expect.objectContaining({ name: 'Ada Lovelace' }),
+          }),
+        ]),
+      )
+    }
+    expect(() =>
+      platformRequestService.raiseForSubject({
+        orgTenantId: org.orgTenantId,
+        subjectRef: person,
+        requestType: 'hr.details',
+        title: 'Change of details',
+        context: { displayName: 'Ada Lovelace', email: 'ada@example.com' },
+      }),
+    ).toThrow(/Change your name or email/)
+    expect(() =>
+      platformRequestService.raiseForSubject({
+        orgTenantId: org.orgTenantId,
+        subjectRef: person,
+        requestType: 'hr.details',
+        title: 'Change of details',
+        context: { displayName: 'Ada Lovelace', email: 'not-an-email' },
+      }),
+    ).toThrow(/valid email/)
+
+    const raised = platformRequestService.raiseForSubject({
+      orgTenantId: org.orgTenantId,
+      subjectRef: person,
+      requestType: 'hr.details',
+      title: 'Change of details',
+      context: { displayName: 'Grace Hopper', email: 'grace@example.com', reasonCode: 'Married name' },
+    }) as { id: string; status?: string; title?: string }
+    expect(raised.status).toBe('submitted')
+    expect(raised.title).toBe('Change of details · Grace Hopper')
+    expect(() =>
+      platformRequestService.raiseForSubject({
+        orgTenantId: org.orgTenantId,
+        subjectRef: person,
+        requestType: 'hr.details',
+        title: 'Change of details',
+        context: { displayName: 'Grace Hopper', email: 'other@example.com' },
+      }),
+    ).toThrow(/already asked/)
+
+    DatabaseManager.getDatabase().prepare(`UPDATE requests SET status = 'approved' WHERE id = ?`).run(raised.id)
+    await platformRequestService.applyApprovedDetails(raised.id)
+    const saved = await payrollService.getEmployee(
+      (
+        DatabaseManager.getDatabase()
+          .prepare(`SELECT id FROM employees WHERE tenant_id = ? AND user_id = ?`)
+          .get(org.orgTenantId, person) as { id: string }
+      ).id,
+    )
+    expect(saved).toMatchObject({ firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' })
+    await platformRequestService.applyApprovedDetails(raised.id)
+    expect(
+      (
+        DatabaseManager.getDatabase()
+          .prepare(`SELECT first_name, last_name, email FROM employees WHERE tenant_id = ? AND user_id = ?`)
+          .get(org.orgTenantId, person) as { first_name: string; last_name: string; email: string }
+      ),
+    ).toMatchObject({ first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.com' })
   })
 
   test('organisation operations are not invented when no workflow applicability is available', () => {

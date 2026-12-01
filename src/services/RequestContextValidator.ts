@@ -124,6 +124,8 @@ const CONTEXT_SCHEMAS = new Map<string, ReadonlySet<string>>([
   // Sent from the clock-in card: one week of clocked hours, counted on the server.
   ['hr.timesheet', new Set(['weekStart', 'weekEnd', 'minutes', 'overtimeMinutes', 'periodRef'])],
   ['hr.salary_advance', new Set(['repaymentMonths', 'periodRef', 'reasonCode'])],
+  // A member asks to change the name or email the organisation holds on their staff card.
+  ['hr.details', new Set(['displayName', 'email', 'reasonCode'])],
   // A worker's nudge for a signed-off job whose payout has not been released yet.
   ['finance.payout_request', new Set(['workflowRunId', 'jobReference', 'periodRef'])],
   [

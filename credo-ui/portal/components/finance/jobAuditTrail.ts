@@ -1032,6 +1032,22 @@ export function jobHeading(
   return { title, detail }
 }
 
+/** The email's own sentence about the work, when the heading is still the subject or a reference. */
+export function jobWorkLine(input?: Parameters<typeof jobHeading>[0]): string {
+  const description = String(input?.description || '').trim()
+  if (!description || description === jobHeading(input).title) return ''
+  return description
+}
+
+/**
+ * What the job's Special instructions say. An emailed job shows the email's words about the work,
+ * and nothing when the email only repeated its subject (a PO whose work is in the attached file).
+ */
+export function jobSpecialInstructions(input?: Parameters<typeof jobHeading>[0]): string {
+  if (input?.sourceType === 'email') return jobWorkLine(input)
+  return String(input?.description || '').trim()
+}
+
 function mediaLines(step: AuditStep | undefined, extra: string[] = []): string[] {
   const seen = new Set<string>()
   const lines: string[] = []
@@ -1134,6 +1150,8 @@ export interface JobSheetPhoto {
   deviceAt?: string
   capturedAt?: string
   location?: string
+  latitude?: number
+  longitude?: number
   notes?: string
 }
 
@@ -1236,6 +1254,9 @@ function sheetPhoto(ev: any, index: number): JobSheetPhoto {
       lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)
         ? `${lat.toFixed(5)}, ${lng.toFixed(5)}`
         : undefined,
+    ...(lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)
+      ? { latitude: lat, longitude: lng }
+      : {}),
     notes: ev?.notes ? String(ev.notes) : undefined,
   }
 }

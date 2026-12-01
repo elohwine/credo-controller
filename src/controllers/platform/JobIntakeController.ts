@@ -78,8 +78,8 @@ function validateInput(body: JobIntakeInput): void {
     }
   }
   if (body.attachments !== undefined) {
-    if (!Array.isArray(body.attachments) || body.attachments.length > 6) {
-      throw new StatusException('A job can have at most 6 source attachments', 400)
+    if (!Array.isArray(body.attachments) || body.attachments.length > 20) {
+      throw new StatusException('A job can have at most 20 source attachments', 400)
     }
     for (const attachment of body.attachments) {
       if (
@@ -87,9 +87,9 @@ function validateInput(body: JobIntakeInput): void {
         typeof attachment.filename !== 'string' ||
         typeof attachment.mediaType !== 'string' ||
         typeof attachment.contentBase64 !== 'string' ||
-        attachment.contentBase64.length > 7_000_000
+        attachment.contentBase64.length > 21_000_000
       ) {
-        throw new StatusException('Each attachment needs a filename, supported type, and file content under 5 MB.', 400)
+        throw new StatusException('Each attachment needs a filename, a file type, and file content under 15 MB.', 400)
       }
     }
   }

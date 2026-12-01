@@ -113,3 +113,19 @@ export function formatMailTime(value?: string | null, zone?: MailClock | null): 
   const there = partsIn(date, clock.timeZone)
   return `${words(there.day, there.month, there.year, there.hour, there.minute)} (${clock.label})`
 }
+
+/**
+ * The same instant on the UK clock. A value with no zone is the stored UTC time
+ * (the form `created_at` uses). The viewer's own zone is not used.
+ */
+export function formatUkTime(value?: string | null): string {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  const bare = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text)
+  const normalized = bare
+    ? `${bare[1]}T${bare[2] || '12'}:${bare[3] || '00'}:${bare[4] || '00'}Z`
+    : text
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return ''
+  return formatMailTime(date.toISOString(), { timeZone: 'Europe/London', label: 'UK time' })
+}

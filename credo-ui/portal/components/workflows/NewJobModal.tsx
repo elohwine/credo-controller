@@ -273,13 +273,13 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           </Alert>
         )}
         <TextInput
-          label="Client PO (if provided)"
+          label="PO No (if provided)"
           placeholder="e.g. PO-2026-004"
           value={form.poNumber}
           onChange={(e) => setForm({ ...form, poNumber: e.currentTarget.value })}
         />
         <Textarea
-          label="What needs to be done"
+          label="Special instructions"
           placeholder="e.g. Fix window leak, Block B"
           required
           minRows={2}
@@ -336,12 +336,12 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         />
         <Group grow>
           <TextInput
-            label="Client / site name"
+            label="Customer"
             value={form.clientName}
             onChange={(e) => setForm({ ...form, clientName: e.currentTarget.value })}
           />
           <TextInput
-            label="Location"
+            label="Address"
             value={form.location}
             onChange={(e) => setForm({ ...form, location: e.currentTarget.value })}
           />

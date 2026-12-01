@@ -15,7 +15,7 @@ import { getPersonalToken } from '@/utils/organizationContext'
 import { PhoneField } from '../../../shared/PhoneField'
 import { LeaveDaysSummary } from '../../../shared/leaveDays'
 import {
-  EXPENSE_CATEGORIES, LEAVE_TYPES, REQUEST_GROUP_WORDS, dayWord, leaveTypeLabel, requestGroupsIn, requestKindsFor, resendStatusWords,
+  EXPENSE_CATEGORIES, LEAVE_TYPES, REQUEST_GROUP_WORDS, dayWord, detailChangeForm, leaveTypeLabel, requestGroupsIn, requestKindsFor, resendStatusWords,
   type RequestContext, type RequestKind, type RequestKindIcon, type RequestOptions, type RequestRouteKey,
 } from '@/lib/requestCatalog'
 
@@ -219,7 +219,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
       await resend(kind)
       return
     }
-    setForm({})
+    setForm(detailChangeForm(kind))
     setActive(kind)
   }
 
@@ -342,6 +342,24 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
         finish('Your manager has your leave request.', ROUTES.my_requests)
         return
       }
+      if (active.id === 'hr.details') {
+        const name = (form.name || '').replace(/\s+/g, ' ').trim()
+        const email = (form.email || '').trim()
+        if (name.length < 2) throw new Error('Enter your full name.')
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email, or leave it blank.')
+        const heldName = (active.held?.name || '').replace(/\s+/g, ' ').trim()
+        const heldEmail = (active.held?.email || '').trim().toLowerCase()
+        if (name.toLowerCase() === heldName.toLowerCase() && email.toLowerCase() === heldEmail) {
+          throw new Error('Change your name or email before sending.')
+        }
+        await raise(active, {
+          title: `Change of details · ${name}`.slice(0, 120),
+          description: form.reason?.trim() || undefined,
+          context: { displayName: name, email, reasonCode: form.reason?.trim() || undefined },
+        })
+        finish('Your manager has your request to change your details.', ROUTES.my_requests)
+        return
+      }
       if (active.id === 'finance.expense_claim') {
         const amount = Number(form.amount)
         if (!form.description?.trim()) throw new Error('Say what the money was for.')
@@ -455,7 +473,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
             />
           )}
           <Textarea
-            label={bookingJob ? 'What needs doing' : 'What you need'}
+            label={bookingJob ? 'Special instructions' : 'What you need'}
             placeholder={bookingJob ? 'For example: kitchen tap leaking, needs a new washer.' : 'A sentence or two: what, how many, by when.'}
             minRows={3}
             value={form.text || ''}
@@ -516,6 +534,22 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
           />
           <TextInput label="Who covers for you (optional)" value={form.cover || ''} onChange={(e) => setForm({ ...form, cover: e.currentTarget.value })} />
           <Textarea label="Reason (optional)" minRows={2} value={form.reason || ''} onChange={(e) => setForm({ ...form, reason: e.currentTarget.value })} />
+        </Stack>
+      )
+    }
+    if (active.id === 'hr.details') {
+      return (
+        <Stack gap="sm">
+          {to && <Text size="sm" c="dimmed">{to}. Your manager decides. These are the details on your staff card.</Text>}
+          {active.held?.staffNumber && (
+            <Text size="sm">Staff number {active.held.staffNumber}. Only the organisation changes that.</Text>
+          )}
+          <TextInput label="Full name" value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} required />
+          <TextInput type="email" label="Email" description="Leave blank if you have none." value={form.email || ''} onChange={(e) => setForm({ ...form, email: e.currentTarget.value })} />
+          <Textarea label="Why it should change (optional)" minRows={2} value={form.reason || ''} onChange={(e) => setForm({ ...form, reason: e.currentTarget.value })} />
+          <Text size="xs" c="dimmed">
+            You do not edit their copy yourself. When they approve, their record and your staff card update together. Who holds your card is listed under Activity.
+          </Text>
         </Stack>
       )
     }

@@ -1455,8 +1455,9 @@ function PersonPanel({
             />
             {editDetails && employee.userId && (
               <Text size="xs" c="dimmed">
-                Their name and email are on their staff card. Changing them sends a new card to their app inbox, which
-                they accept to replace the old one.
+                Their name and email are on their staff card. They can ask to change them from their own app, the same
+                way they ask for leave. Changing them here, or approving that request, sends a new card to their app
+                inbox, which they accept to replace the old one.
               </Text>
             )}
             {editDetails &&

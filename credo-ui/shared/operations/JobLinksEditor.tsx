@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Alert, Anchor, Autocomplete, Button, Group, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Anchor, Autocomplete, Button, Group, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { IconAlertTriangle, IconBuildingStore, IconCalendar, IconMapPin, IconPencil, IconRoute, IconTruck } from '@tabler/icons-react'
 
 import { JobScheduleFields, useJobChoices } from './JobScheduleFields'
@@ -8,6 +8,11 @@ import { readableDate, storeSite, type JobLinksInput, type OperationsApi } from 
 
 export interface JobLinks {
   storeNumber?: string
+  poNumber?: string
+  clientName?: string
+  clientPhone?: string
+  customerMsisdn?: string
+  description?: string
   branch?: string
   vanId?: string
   vehicleReference?: string
@@ -54,6 +59,10 @@ export function JobLinksEditor({
   const [error, setError] = useState('')
   const [draft, setDraft] = useState({
     storeNumber: '',
+    poNumber: '',
+    clientName: '',
+    clientPhone: '',
+    description: '',
     branch: '',
     vanId: '',
     vehicleReference: '',
@@ -73,6 +82,10 @@ export function JobLinksEditor({
     if (editing) return
     setDraft({
       storeNumber: text(links.storeNumber),
+      poNumber: text(links.poNumber),
+      clientName: text(links.clientName),
+      clientPhone: text(links.clientPhone || links.customerMsisdn),
+      description: text(links.description),
       branch: shownBranch,
       vanId: text(links.vanId),
       vehicleReference: text(links.vehicleReference),
@@ -80,7 +93,21 @@ export function JobLinksEditor({
       scheduledDate: bookedDate,
       scheduledTime: bookedTime,
     })
-  }, [editing, links.storeNumber, shownBranch, links.vanId, links.vehicleReference, links.location, bookedDate, bookedTime])
+  }, [
+    editing,
+    links.storeNumber,
+    links.poNumber,
+    links.clientName,
+    links.clientPhone,
+    links.customerMsisdn,
+    links.description,
+    shownBranch,
+    links.vanId,
+    links.vehicleReference,
+    links.location,
+    bookedDate,
+    bookedTime,
+  ])
 
   const save = async () => {
     if (!api) return
@@ -91,14 +118,25 @@ export function JobLinksEditor({
     if (draft.location.trim() !== text(links.location)) changes.location = draft.location.trim()
     if (draft.scheduledDate !== bookedDate) changes.scheduledDate = draft.scheduledDate
     if (draft.scheduledTime !== bookedTime) changes.scheduledTime = draft.scheduledDate ? draft.scheduledTime : ''
-    if (!Object.keys(changes).length) {
+    const details: {
+      poNumber?: string
+      clientName?: string
+      clientPhone?: string
+      description?: string
+    } = {}
+    if (draft.poNumber.trim() !== text(links.poNumber)) details.poNumber = draft.poNumber.trim()
+    if (draft.clientName.trim() !== text(links.clientName)) details.clientName = draft.clientName.trim()
+    if (draft.clientPhone.trim() !== text(links.clientPhone || links.customerMsisdn)) details.clientPhone = draft.clientPhone.trim()
+    if (draft.description.trim() !== text(links.description)) details.description = draft.description.trim()
+    if (!Object.keys(changes).length && !Object.keys(details).length) {
       setEditing(false)
       return
     }
     setSaving(true)
     setError('')
     try {
-      await api.linkJob(jobId, changes)
+      if (Object.keys(changes).length) await api.linkJob(jobId, changes)
+      if (Object.keys(details).length) await api.saveJobDetails(jobId, details)
       setEditing(false)
       await onSaved?.()
     } catch (err) {
@@ -161,9 +199,10 @@ export function JobLinksEditor({
               variant="default"
               radius={phone ? 'xl' : 'sm'}
               leftSection={<IconPencil size={16} />}
+              style={phone ? { minHeight: 48 } : undefined}
               onClick={() => setEditing(true)}
             >
-              Change the day, store, branch or van
+              Edit details
             </Button>
           </Group>
         )}
@@ -231,6 +270,48 @@ export function JobLinksEditor({
         data={choices.branches}
         value={draft.branch}
         onChange={(branch) => setDraft((prev) => ({ ...prev, branch }))}
+      />
+      <TextInput
+        size={size}
+        label="Customer"
+        value={draft.clientName}
+        onChange={(event) => {
+          const clientName = event.currentTarget.value
+          setDraft((prev) => ({ ...prev, clientName }))
+        }}
+      />
+      <SimpleGrid cols={2} spacing="sm">
+        <TextInput
+          size={size}
+          label="Phone"
+          value={draft.clientPhone}
+          onChange={(event) => {
+            const clientPhone = event.currentTarget.value
+            setDraft((prev) => ({ ...prev, clientPhone }))
+          }}
+        />
+        <TextInput
+          size={size}
+          label="PO No"
+          value={draft.poNumber}
+          onChange={(event) => {
+            const poNumber = event.currentTarget.value
+            setDraft((prev) => ({ ...prev, poNumber }))
+          }}
+        />
+      </SimpleGrid>
+      <Textarea
+        size={size}
+        label="Special instructions"
+        autosize
+        minRows={2}
+        maxRows={8}
+        maxLength={4000}
+        value={draft.description}
+        onChange={(event) => {
+          const description = event.currentTarget.value
+          setDraft((prev) => ({ ...prev, description }))
+        }}
       />
       <TextInput
         size={size}
