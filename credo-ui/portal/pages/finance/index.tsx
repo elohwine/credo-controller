@@ -41,9 +41,12 @@ import { familyLinks } from '../../../shared/relatedWork'
 import { FamilyStrip, useRelatedWorkNavigation } from '@/components/workflows/JobHandoffsPanel'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { StageActorTimeline } from '@/components/finance/StageActorTimeline'
+import { usePortalOperations } from '@/lib/operations'
+import { intakeFilePreview } from '../../../shared/operations/openIntakeFile'
 import {
   buildJobAuditTrail,
   jobHeading,
+  jobNumberOf,
   stageMedia,
   stageTimes,
   whoDidStages,
@@ -110,6 +113,7 @@ export default function FinanceModulesPage() {
   useRequireOrgContext('/inbox')
 
   const env = useContext(EnvContext)
+  const { api: operations } = usePortalOperations()
   const router = useRouter()
   const openRelatedWork = useRelatedWorkNavigation()
   const [inboxTask, setInboxTask] = useState(false)
@@ -615,7 +619,7 @@ export default function FinanceModulesPage() {
         const stage = String(run.output?.workflowStage || run.output?.stage || run.status || 'RUNNING')
         return {
           id: String(run.id),
-          title: jobHeading(input).title,
+          title: jobNumberOf(input) || 'Job',
           flowLabel: FINANCE_FLOW_WORDS.job.label,
           flowColor: FINANCE_FLOW_WORDS.job.color,
           status: jobStatusLabel(String(run.status || ''), stage, String(run.output?.pauseReason || ''), run.output),
@@ -1336,6 +1340,7 @@ export default function FinanceModulesPage() {
                     assigneeName={detail.assigneeName}
                     whoDid={detail.whoDid}
                     media={detail.media}
+                    previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                   />
                 ),
               },

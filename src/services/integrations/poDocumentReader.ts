@@ -115,7 +115,11 @@ export function readLidlPurchaseOrder(text: string, source: string): PoDocument 
   const type = blockAfter(lines, ['type'], LID_STOPS.filter((stop) => stop !== 'type '))
   const model = blockAfter(lines, ['model'], LID_STOPS.filter((stop) => stop !== 'model '))
   const problem = blockAfter(lines, ['problem type'], LID_STOPS.filter((stop) => stop !== 'problem type'))
-  const info = blockAfter(lines, ['order info'], LID_STOPS.filter((stop) => stop !== 'order info'))
+  // "Lidl hereby order your services..." is the standard terms, not the fault.
+  const info = blockAfter(lines, ['order info'], [
+    ...LID_STOPS.filter((stop) => stop !== 'order info'),
+    'lidl hereby',
+  ])
   const contact = /Contact:\s*([A-Z][A-Za-z.'\-]+(?:\s+[A-Z][A-Za-z.'\-]+){0,3})(?=\s+Phone\b|\s+Mail\b|$)/.exec(flat)
   const phone = /Phone:\s*([\d ]{8,16})/.exec(flat)
   const delivery = blockAfter(lines, ['delivery address'], LID_STOPS.filter((stop) => stop !== 'delivery address'))

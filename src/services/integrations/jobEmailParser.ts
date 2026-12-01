@@ -140,6 +140,8 @@ function workLines(lines: string[]): string | undefined {
       continue
     }
     if (!picked.length && (line.length <= 15 || /^date\s*:/i.test(line))) continue
+    // "ETA 1: scissor lift" is when someone will arrive, not what the work is.
+    if (/^(eta|e\.t\.a\.?)\b/i.test(line)) continue
     picked.push(line)
     if (picked.join(' ').length >= 600) break
   }
@@ -252,8 +254,10 @@ export function storeFromFileNames(names: Array<string | undefined>): string | u
 
 /** "1173 - External Decoration", "2153 Ashby": a subject that starts with the store number and a place or the work. */
 function subjectStore(subject: string): string | undefined {
-  const match = /^\s*(\d{3,4})\s*[-_–]?\s*[A-Z][a-z]/.exec(emailSubjectLine(subject))
-  if (!match || /^\s*\d{3,4}\s*[-_–]?\s*(price|budget|calendar|report|annual|holiday|update|plan)\b/i.test(emailSubjectLine(subject))) return undefined
+  const line = emailSubjectLine(subject)
+  // "1173 - External Decoration" and "1456 - additional PPM visit" name the store. "2026 price list" does not.
+  const match = /^\s*(\d{3,4})\s*(?:[-_–]\s*|\s+)[A-Za-z]/.exec(line)
+  if (!match || /^\s*\d{3,4}\s*[-_–]?\s*(price|budget|calendar|report|annual|holiday|update|plan)\b/i.test(line)) return undefined
   return match[1]
 }
 

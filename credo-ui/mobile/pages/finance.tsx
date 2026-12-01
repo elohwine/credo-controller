@@ -97,7 +97,7 @@ import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
 import { fieldJobCategory, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
-import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
+import { fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
 import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel'
@@ -128,6 +128,7 @@ import {
   holdIsLive,
   holdWaitsForOrganisation,
   jobHeading,
+  jobNumberOf,
   jobWorkLine,
   jobSpecialInstructions,
   jobSourceWords,
@@ -246,7 +247,7 @@ import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../shared/operations/EmailJobFiles'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
-import { openIntakeFile } from '../../shared/operations/openIntakeFile'
+import { intakeFilePreview, openIntakeFile } from '../../shared/operations/openIntakeFile'
 import {
   ATTENTION_WORDS,
   JOB_CATEGORY_WORDS,
@@ -759,6 +760,7 @@ function JobEvidenceTabs({
                 whoDid={whoDidStages(auditTrail)}
                 media={stageMedia(auditTrail)}
                 onOpenIntakeFile={operations && notify ? (file) => openIntakeFile(operations, file, notify) : undefined}
+                previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
                   RECEIPTS: run?.id ? (
@@ -5391,7 +5393,7 @@ export default function FinancePage() {
     const closed = !wait && ['completed', 'reconciled', 'cancelled'].includes(String(run.status || '').toLowerCase())
     return {
       id: String(run.id),
-      title: jobHeading(input).title,
+      title: jobNumberOf(input) || 'Job',
       flowLabel: FINANCE_FLOW_WORDS.job.label,
       flowColor: FINANCE_FLOW_WORDS.job.color,
       status: wait ? fieldJobStatusLabel(run.status, stage, run.output?.pauseReason, run.output) : words.label,
@@ -5410,19 +5412,8 @@ export default function FinancePage() {
         const received = formatUkTime(run.createdAt || run.created_at)
         return received ? `Received ${received}` : undefined
       })(),
-      note:
-        [
-          jobSpecialInstructions(input) && jobSpecialInstructions(input) !== jobHeading(input).title
-            ? jobSpecialInstructions(input)
-            : '',
-          fieldJobSourceLabel(fieldJobSourceOf(input)),
-          input.storeNumber ? `Store ${input.storeNumber}` : '',
-          input.reference || input.poNumber,
-          input.callOut ? 'Call-out' : '',
-          input.location,
-        ]
-          .filter(Boolean)
-          .join(' · ') || undefined,
+      note: jobSpecialInstructions(input) || undefined,
+      financeLine: [input.storeNumber ? `Store ${input.storeNumber}` : '', input.location].filter(Boolean).join(' · ') || undefined,
       amountLabel: input.amount ? fmt(Number(input.amount), input.currency || 'USD') : undefined,
       trailing: (
         <Badge size="xs" color={closed ? 'gray' : 'teal'} variant="dot">

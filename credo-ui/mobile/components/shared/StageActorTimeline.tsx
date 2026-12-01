@@ -1,10 +1,11 @@
 import React, { useState } from 'react'
-import { Badge, Button, Group, Image, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
 
 import { StepHelp } from '@/components/help/StepHelp'
 import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
 
 import type { StageMediaItem } from '@/lib/jobAuditTrail'
+import { IntakePhoto } from '../../../shared/operations/IntakePhoto'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { RelatedWorkLinks } from './JobHandoffsPanel'
 import type { RelatedWorkLink } from '../../../shared/relatedWork'
@@ -90,6 +91,7 @@ export function StageActorTimeline({
   links,
   stageExtra,
   onOpenIntakeFile,
+  previewIntakeFile,
   title = 'Progress',
   caption,
   help,
@@ -114,6 +116,8 @@ export function StageActorTimeline({
   stageExtra?: Record<string, React.ReactNode>
   /** Opens a file that came with an emailed job. Without it the file is listed but cannot be opened here. */
   onOpenIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<void>
+  /** Loads an emailed photo so the step can show the picture. */
+  previewIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string | undefined>
 }) {
   const active = stages.reduce((last, stage, index) => (stage.status === 'pending' ? last : index), -1)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
@@ -185,8 +189,17 @@ export function StageActorTimeline({
                   {items.map((item, index) => (
                     <UnstyledButton key={`${stage.key}-${index}`} onClick={() => setPreview(item)} aria-label={`Open ${item.label}`}>
                       <Stack gap={2} align="center" maw={72}>
-                        {item.src && !item.record ? (
-                          <Image src={item.src} w={48} h={48} radius="sm" fit="cover" alt={item.label} />
+                        {(item.src && !item.record) || item.photo ? (
+                          <IntakePhoto
+                            src={item.src}
+                            photo={item.photo}
+                            record={item.record}
+                            intakeFile={item.intakeFile}
+                            load={previewIntakeFile}
+                            alt={item.label}
+                            w={48}
+                            h={48}
+                          />
                         ) : (
                           <Paper withBorder radius="sm" w={48} h={48} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             <IconFileText size={20} />
@@ -204,7 +217,18 @@ export function StageActorTimeline({
       </Timeline>
       <Modal opened={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.label} size="lg" centered>
         <Stack gap="sm">
-          {preview?.src && <Image src={preview.src} alt={preview.label} fit="contain" mah="70vh" />}
+          {((preview?.src && !preview.record) || preview?.photo) && (
+            <IntakePhoto
+              src={preview.src}
+              photo={preview.photo || Boolean(preview.src)}
+              record={preview.record}
+              intakeFile={preview.intakeFile}
+              load={previewIntakeFile}
+              alt={preview.label}
+              mah="70vh"
+              fit="contain"
+            />
+          )}
           {preview?.lines?.map((line) => <Text key={line} size="sm">{line}</Text>)}
           {preview?.href && (
             <Button component="a" href={preview.href} target="_blank" rel="noopener" variant="light" radius="xl" mih={48}>

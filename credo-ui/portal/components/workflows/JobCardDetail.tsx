@@ -89,7 +89,7 @@ import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../../shared/operations/EmailJobFiles'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../../shared/operations/JobActivityMap'
-import { openIntakeFile } from '../../../shared/operations/openIntakeFile'
+import { intakeFilePreview, openIntakeFile } from '../../../shared/operations/openIntakeFile'
 
 const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
   details: <IconFileText size={16} />,
@@ -998,6 +998,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 whoDid={whoDid}
                 media={mediaByStage}
                 onOpenIntakeFile={operations ? (file) => openIntakeFile(operations, file, notify) : undefined}
+                previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
                   RECEIPTS: job?.id ? (

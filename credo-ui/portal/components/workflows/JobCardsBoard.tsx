@@ -53,7 +53,7 @@ import { EnvContext } from '@/pages/_app'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
 import { readActiveOrganization } from '@/utils/organizationContext'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
-import { jobHeading, jobSpecialInstructions } from '../finance/jobAuditTrail'
+import { jobNumberOf, jobSpecialInstructions } from '../finance/jobAuditTrail'
 import { endPortalTask, getPortalTask } from '@/lib/portalContext'
 import { usePortalOperations } from '@/lib/operations'
 import {
@@ -103,7 +103,8 @@ const branchOf = (job: JobCard) => {
   return String(input.branch || input.importedDetails?.branch || '').trim()
 }
 const JOB_SORTS: Record<string, SortValue<JobCard>> = {
-    job: (job) => jobHeading(fieldJobInput(job)).title,
+    job: (job) => jobNumberOf(fieldJobInput(job)),
+    store: (job) => fieldJobInput(job).storeNumber || '',
     priority: (job) => priorityWords(job),
     customer: (job) => fieldJobInput(job).clientName,
     address: (job) => fieldJobInput(job).location,
@@ -640,27 +641,43 @@ export default function JobCardsBoard() {
       key: 'job',
       title: 'Job number',
       sortable: true,
+      nowrap: true,
       render: (job) => {
-                const input = jobInput(job)
-                const name = jobHeading(input).title
+                const number = jobNumberOf(jobInput(job))
                 return (
-                    <>
             <Text size="sm" fw={600}>
-              {name}
+              {number || '—'}
             </Text>
-            <Text size="xs" c="dimmed">
-              {[
-                input.reference && input.reference !== name ? input.reference : '',
-                input.storeNumber ? `Store ${input.storeNumber}` : '',
-                input.poNumber ? `PO No ${input.poNumber}` : '',
-                input.callOut ? 'Call-out' : '',
-              ]
-                .filter(Boolean)
-                .join(' · ') || 'No store or PO'}
-            </Text>
-                    </>
                 )
             },
+        },
+        {
+          key: 'description',
+          title: 'Special instructions',
+          minWidth: 220,
+          render: (job) => (
+            <EditableJobCell
+              value={jobSpecialInstructions(jobInput(job))}
+              label="Special instructions"
+              canEdit={jobEditable(job)}
+              multiline
+              onSave={(next) => saveJobCell(job, { description: next })}
+            />
+          ),
+        },
+        {
+          key: 'store',
+          title: 'Store',
+          sortable: true,
+          nowrap: true,
+          render: (job) => (
+            <EditableJobCell
+              value={String(jobInput(job).storeNumber || '')}
+              label="Store"
+              canEdit={jobEditable(job)}
+              onSave={(next) => saveJobCell(job, { storeNumber: next })}
+            />
+          ),
         },
         {
           key: 'received',
@@ -681,19 +698,6 @@ export default function JobCardsBoard() {
               label="Customer"
               canEdit={jobEditable(job)}
               onSave={(next) => saveJobCell(job, { clientName: next })}
-            />
-          ),
-        },
-        {
-          key: 'description',
-          title: 'Special instructions',
-          render: (job) => (
-            <EditableJobCell
-              value={jobSpecialInstructions(jobInput(job))}
-              label="Special instructions"
-              canEdit={jobEditable(job)}
-              multiline
-              onSave={(next) => saveJobCell(job, { description: next })}
             />
           ),
         },
@@ -933,7 +937,8 @@ export default function JobCardsBoard() {
             {filteredJobs.map((job) => {
               const state = job.output || {}
               const input = jobInput(job)
-              const heading = jobHeading(input)
+              const number = jobNumberOf(input) || 'Job'
+              const instructions = jobSpecialInstructions(input)
               const client = input.clientName || 'Unknown Client'
               const location = input.location || 'Pending Location'
               const assigneeId = jobAssigneeId(job)
@@ -971,24 +976,17 @@ export default function JobCardsBoard() {
                                             <IconBriefcase size={16} />
                                         </div>
                                         <div>
-                          <Text fw={600} size="md" lineClamp={2}>
-                            {heading.title}
+                          <Text fw={600} size="md">
+                            {number}
                           </Text>
-                          {jobSpecialInstructions(input) && jobSpecialInstructions(input) !== heading.title && (
-                            <Text size="sm" lineClamp={2}>
-                              {jobSpecialInstructions(input)}
+                          <Text size="sm">Store {input.storeNumber || '—'}</Text>
+                          {instructions && (
+                            <Text size="sm" c="dimmed" lineClamp={2}>
+                              {instructions}
                             </Text>
                           )}
                           <Text size="xs" c="dimmed">
-                            {[
-                              client,
-                              input.storeNumber ? `Store ${input.storeNumber}` : '',
-                              input.poNumber,
-                              input.reference,
-                              input.callOut ? 'Call-out' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
+                            {client}
                           </Text>
                                         </div>
                                     </Group>

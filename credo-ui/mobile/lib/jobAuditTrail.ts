@@ -440,11 +440,14 @@ function emailFileItems(input: Record<string, any>): AuditAddedFile[] {
     .filter((file: any) => file && typeof file.id === 'string')
     .map((file: any) => {
       const kb = Math.max(1, Math.ceil(Number(file.sizeBytes || 0) / 1024))
+      const photo = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'].includes(
+        String(file.mediaType || '').toLowerCase(),
+      )
       return {
         stage: 'REQUEST_CREATED',
         item: {
-          label: String(file.filename || 'Attachment from the email'),
-          record: true,
+          label: String(file.filename || (photo ? 'Photo from the email' : 'Attachment from the email')),
+          ...(photo ? { photo: true } : { record: true }),
           intakeFile: { intakeId, attachmentId: String(file.id) },
           lines: ['Came with the email', from ? `From ${from}` : '', Number(file.sizeBytes) > 0 ? `${kb} KB` : ''].filter(Boolean),
         },
@@ -1036,6 +1039,15 @@ export interface StageMediaItem {
   href?: string
   /** A file that came with an emailed job. It is fetched on open, because the bytes stay with the intake. */
   intakeFile?: { intakeId: string; attachmentId: string }
+  /** A picture from the email. The timeline loads it. A purchase order stays a file. */
+  photo?: boolean
+}
+
+/** The short job number. A purchase order's order number when there is one, otherwise the job's own reference. Never the email subject. */
+export function jobNumberOf(input?: { reference?: string; poNumber?: string } | null): string {
+  const order = String(input?.poNumber || '').trim()
+  const reference = String(input?.reference || '').trim()
+  return order || reference
 }
 
 /** Heading for a job: the work itself, with client, site and reference underneath. */

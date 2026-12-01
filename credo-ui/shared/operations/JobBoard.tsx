@@ -99,9 +99,9 @@ function sortValue(sort: ListSort | null): string {
   return sort ? `${sort.key}:${sort.dir}` : 'received:desc'
 }
 
-/** What the job is: an emailed job reads as its email's subject, others as their description. */
+/** The work itself. The email subject is not the job number and is not this line. */
 function rowTitle(row: JobRegisterRow): string {
-  return row.emailSubject || row.description || 'No description'
+  return row.description || 'No description'
 }
 
 /** Booked jobs on a day, earliest first; jobs with no start time go after the timed ones. */
@@ -418,19 +418,24 @@ export function JobBoard({
   const columns: Array<DataColumn<JobRegisterRow>> = [
     {
       key: 'reference',
-      title: 'Job',
+      title: 'Job number',
       sortable: true,
       sticky: true,
-      maxWidth: 260,
+      nowrap: true,
       render: (row) => (
-        <Stack gap={0}>
-          <Text size="sm" fw={600} truncate>
-            {row.reference}
-          </Text>
-          <Text size="xs" c="dimmed" lineClamp={2}>
-            {rowTitle(row)}
-          </Text>
-        </Stack>
+        <Text size="sm" fw={600}>
+          {row.reference}
+        </Text>
+      ),
+    },
+    {
+      key: 'instructions',
+      title: 'Special instructions',
+      minWidth: 220,
+      render: (row) => (
+        <Text size="sm" lineClamp={2}>
+          {row.description || '—'}
+        </Text>
       ),
     },
     { key: 'status', title: 'Status', sortable: true, minWidth: 180, render: badges },
@@ -471,12 +476,15 @@ export function JobBoard({
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
           {badges(row)}
-          <Text fw={500} lineClamp={2}>
-            {row.reference} · {rowTitle(row)}
-          </Text>
+          <Text fw={500}>{row.reference}</Text>
+          <Text size="sm">Store {row.storeNumber || '—'}</Text>
+          {row.description && (
+            <Text size="sm" c="dimmed" lineClamp={2}>
+              {row.description}
+            </Text>
+          )}
           <Text size="sm" c="dimmed" lineClamp={2}>
             {[
-              row.storeNumber ? `Store ${row.storeNumber}` : '',
               row.clientName,
               row.location,
               row.scheduledDate ? `${readableDate(row.scheduledDate)}${row.scheduledTime ? ` ${row.scheduledTime}` : ''}` : 'No date',
@@ -1069,15 +1077,10 @@ function BookingSheet({
               {fieldJobSourceLabel(row.source)}
             </Badge>
           </Group>
-          <Text fw={500}>{rowTitle(row)}</Text>
-          {row.emailSubject && row.description && (
-            <Text size="sm" c="dimmed" lineClamp={4} style={{ whiteSpace: 'pre-wrap' }}>
-              {row.description}
-            </Text>
-          )}
-          <Text size="sm">
-            {[row.storeNumber ? `Store ${row.storeNumber}` : '', row.clientName, row.location].filter(Boolean).join(' · ') ||
-              'No store or site yet'}
+          <Text size="sm">Store {row.storeNumber || '—'}</Text>
+          <Text fw={500}>{row.description || 'No description'}</Text>
+          <Text size="sm" c="dimmed">
+            {[row.clientName, row.location].filter(Boolean).join(' · ') || 'No site yet'}
           </Text>
           <Text size="sm" c="dimmed">
             Worker: {workerName || 'Nobody yet'}

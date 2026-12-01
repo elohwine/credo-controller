@@ -192,9 +192,9 @@ export function assertGraphUrl(value: string): string {
 /** Hire-desk notices, security mail and promotions. A store writing about a job is not in this list. */
 const NOT_A_JOB_HOST = /(^|\.)(hss\.com|microsoft\.com|netgiant\.com|thehireservicecompany\.com)$/i
 /** Remittances, invoice queries and paperwork notices: money mail about work already done, not a new job. */
-const NOT_A_JOB_SENDER = /^(payment-?advice|paymentadvice|remittance|accounting|accounts-?payable|financial\.documents|invoices?)$/i
+const NOT_A_JOB_SENDER = /^(payment-?advice|paymentadvice|remittance|accounting|accounts|accounts-?payable|financial\.documents|invoices?)$/i
 const NOT_A_JOB_SUBJECT =
-  /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement of account|nationwide documents|action required: you have contracts ending)/i
+  /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement\b|nationwide documents|action required: you have contracts ending)|\boverages\b/i
 
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
@@ -400,6 +400,7 @@ export class MicrosoftGraphMailIntakeService {
             AND (
               json_extract(i.payload_json, '$.documentSource') IS NULL
               OR json_extract(i.payload_json, '$.description') = json_extract(i.payload_json, '$.sourceSubject')
+              OR instr(json_extract(i.payload_json, '$.description'), 'Lidl hereby order') > 0
             )
             AND (a.media_type = 'application/pdf' OR a.filename LIKE '%.pdf')
           ORDER BY datetime(i.created_at) DESC

@@ -795,15 +795,23 @@ describe('Stores, attendants and vans', () => {
         from: { emailAddress: { address: 'paymentadvice@lidl.co.uk' } },
       }
       const away = message('m9', 'Annual Leave Re: Store 1090 Till Gate Report', 'Please note I am currently on annual leave')
+      const statement = {
+        ...message('m10', 'Statement As of 30/11/2026', 'Please find attached your latest statement.'),
+        from: { emailAddress: { address: 'accounts@meonuk.com' } },
+      }
+      const overages = {
+        ...message('m11', 'SGK Construction - Overages', 'You went 2 users over your contracted amount.'),
+        from: { emailAddress: { address: 'billy.jones@asolvi.com' } },
+      }
       const service = new MicrosoftGraphMailIntakeService(
         () => config,
         graphFetch(
-          [{ value: [bounce, draft, security, hire, remittance, away, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }],
+          [{ value: [bounce, draft, security, hire, remittance, away, statement, overages, message('m5', 'Job PO 7', 'Description: Fix the door')], '@odata.deltaLink': `${GRAPH_DELTA}?token=3` }],
           calls,
         ),
       )
       const result = await service.syncNow()
-      expect(result).toMatchObject({ imported: 1, skipped: 6, failed: 0 })
+      expect(result).toMatchObject({ imported: 1, skipped: 8, failed: 0 })
     })
 
     it('keeps the zone written on the email, instead of the UTC time alone', async () => {
@@ -1022,8 +1030,16 @@ describe('parseJobEmail', () => {
     expect(parsed.description).toBe('PO Operational Costs - Store: GB0690 - Order No. - 624960234')
   })
 
+  it('uses the description line, and does not use an ETA line as the work', () => {
+    expect(parseJobEmail('Store 1090', 'Hi\nETA 1: tomorrow 09:00\nDescription: fix the lobby door\nThanks').description).toBe('fix the lobby door')
+    expect(
+      parseJobEmail('Store 1090', 'Hi\nETA: the engineer is due at 2pm\nThe lobby door will not lock.\nKind regards').description,
+    ).toBe('The lobby door will not lock.')
+  })
+
   it('reads the store from a subject that starts with it, as MMW names jobs', () => {
     expect(parseJobEmail('Fwd: 2153 Ashby', 'Hi\nThe drain by the loading bay is blocked again.\nThanks').storeNumber).toBe('2153')
+    expect(parseJobEmail('1456 - additional PPM visit', 'Please send a team tomorrow to clear the list.').storeNumber).toBe('1456')
     expect(parseJobEmail('1173 - External Decoration', 'Please quote for repainting the front.').storeNumber).toBe('1173')
     expect(parseJobEmail('2026 price list', 'Attached.').storeNumber).toBeUndefined()
   })
@@ -1206,6 +1222,24 @@ describe('job email files', () => {
     )
     expect(bare?.description).toBe('Furniture - 624957433. tap is dripping')
     expect(bare?.storeNumber).toBe('690')
+    // The standard terms after the fault are not part of the work.
+    const terms = readLidlPurchaseOrder(
+      [
+        'Order No.: 624913807 / 42575016',
+        'Warehouse No. GB0407',
+        'Type Checkout',
+        'Model itab/Harr Tandem (belt >3.3m & >2.4m)',
+        'Problem Type Description in BO required',
+        'Order Info Please attend the store and completely replace the RH till gate post on till 4.',
+        'Criminal Damage & Vandalism',
+        'Lidl hereby order your services at the below detailed store as per our agreed contracted rate.',
+      ].join('\n'),
+      '31232138_GB0407.pdf',
+    )
+    expect(terms?.description).toBe(
+      'Checkout - itab/Harr Tandem (belt >3.3m & >2.4m) - 624913807. Please attend the store and completely replace the RH till gate post on till 4. Criminal Damage & Vandalism',
+    )
+    expect(terms?.storeNumber).toBe('407')
   })
 
   it('reads an HSS invoice: the store from the customer order, the account and the goods', () => {
