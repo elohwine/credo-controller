@@ -114,6 +114,21 @@ function kilometresBetween(a: Point, b: Point): number {
 
 /** A street search further than this from the postcode area is a same-named street elsewhere. */
 const MAX_KM_FROM_POSTCODE_AREA = 25
+/** A postcode points at a street, not the shop door, so the least distance that counts as on site. */
+const SITE_MATCH_METERS = 250
+/** Added to the phone's own reported error before a distance counts as too far. */
+const SITE_MARGIN_METERS = 150
+
+export interface SiteCheck {
+  found: boolean
+  address: string
+  reason?: string
+  distanceMeters?: number
+  allowedMeters?: number
+  atSite?: boolean
+  approximate?: boolean
+  site?: { latitude: number; longitude: number }
+}
 
 function normalizedLocation(location: string): string {
   return location.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -374,6 +389,56 @@ export class JobDashboardSettingsService {
       }
     }
     return { places, ...(site ? { site } : {}) }
+  }
+
+  /**
+   * Whether a phone's reading is at the written site. The site is placed the same way the jobs map
+   * places it (postcode first, then OpenStreetMap, remembered per address). A match is allowed the
+   * phone's own error plus a margin, and a site known only to its postcode district is never a
+   * match: it is too rough to say.
+   */
+  public async checkSite(
+    orgTenantId: string,
+    input: { address?: string; latitude?: number; longitude?: number; accuracy?: number },
+  ): Promise<SiteCheck> {
+    const address = String(input.address || '').trim()
+    const phone = validPoint(input.latitude, input.longitude)
+    if (!address) throw new Error('Choose the site to check against.')
+    if (!phone) throw new Error('Your location is needed to check the site.')
+    const key = locationKey(address)
+    const read = () =>
+      this.db
+        .prepare(
+          `SELECT latitude, longitude, status, updated_at AS updatedAt FROM job_map_geocodes
+          WHERE org_tenant_id = ? AND location_key = ?`,
+        )
+        .get(orgTenantId, key) as { latitude?: number; longitude?: number; status: string; updatedAt?: string } | undefined
+    let cached = read()
+    const stale =
+      cached?.status === 'not_found' && Date.now() - Date.parse(`${cached.updatedAt}Z`) > RETRY_NOT_FOUND_MS
+    if (!cached || stale) {
+      try {
+        await this.geocodeOne(orgTenantId, key, address, { lookups: 6 })
+      } catch {
+        return { found: false, address, reason: 'The map service did not answer. Try again in a moment.' }
+      }
+      cached = read()
+    }
+    const site = cached && cached.status !== 'not_found' ? validPoint(cached.latitude, cached.longitude) : undefined
+    if (!site) return { found: false, address, reason: 'The map could not place this address.' }
+    const approximate = cached?.status === 'approximate'
+    const distanceMeters = Math.round(kilometresBetween(phone, site) * 1000)
+    const accuracy = Number.isFinite(Number(input.accuracy)) ? Math.max(0, Number(input.accuracy)) : 0
+    const allowedMeters = Math.round(Math.max(SITE_MATCH_METERS, accuracy + SITE_MARGIN_METERS))
+    return {
+      found: true,
+      address,
+      distanceMeters,
+      allowedMeters,
+      atSite: !approximate && distanceMeters <= allowedMeters,
+      ...(approximate ? { approximate: true } : {}),
+      site,
+    }
   }
 
   /** The street and town for one point. A UK reading comes from the postcode; any other from OpenStreetMap. */

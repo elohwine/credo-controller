@@ -141,6 +141,7 @@ import {
   trailFromSchoolFee,
   trailFromSupplierBill,
   peopleOnJob,
+  siteCheckWords,
   whoDidStages,
   type JobAuditTrail,
   type JobSheetPhoto,
@@ -253,6 +254,8 @@ import {
   storeSite,
   type AttentionItem,
   type OperationsApi,
+  type SiteCheckResult,
+  type StoreSummary,
 } from '../../shared/operations/operationsApi'
 import JobPriceSheet from '@/components/shared/JobPriceSheet'
 import { detailTabsFor, type DetailTabKey } from '../../shared/detailTabs'
@@ -862,7 +865,7 @@ function JobEvidenceTabs({
               {sheets.addedDocuments.length > 0 && (
                 <Stack gap="xs" mb="sm">
                   {sheets.addedDocuments.map((file) => (
-                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener" download={file.label}>
+                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener">
                       {file.label}
                     </Anchor>
                   ))}
@@ -1966,6 +1969,12 @@ export default function FinancePage() {
   // Who fixes the problem when the job is put on hold. The organisation by default.
   const [cpFixBy, setCpFixBy] = useState<SafetyHoldFixBy>('organisation')
   const [cpSiteCode, setCpSiteCode] = useState('')
+  // Arrival: which site the worker says they are at, and what the map said about the phone's position.
+  const [cpSite, setCpSite] = useState('')
+  const [cpSiteStores, setCpSiteStores] = useState<StoreSummary[]>([])
+  const [cpSiteResult, setCpSiteResult] = useState<SiteCheckResult | null>(null)
+  const [cpSiteFix, setCpSiteFix] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null)
+  const [cpSiteBusy, setCpSiteBusy] = useState(false)
   // The organisation's note when it marks a safety hold resolved.
   const [holdResolveNote, setHoldResolveNote] = useState('')
   const [fieldProofStage, setFieldProofStage] = useState<FieldProofStage | null>(null)
@@ -4495,7 +4504,73 @@ export default function FinancePage() {
     setCpWhatChanged('')
     setCpFixBy('organisation')
     setCpSiteCode('')
+    setCpSite('')
+    setCpSiteResult(null)
+    setCpSiteFix(null)
     setCheckpointRun(run)
+  }
+
+  const readPhoneLocation = () =>
+    new Promise<{ lat: number; lng: number; accuracy?: number } | undefined>((resolve) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined)
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+        () => resolve(undefined),
+        { enableHighAccuracy: true, timeout: 10000 },
+      )
+    })
+
+  // The job's own address first, then the stores that have one. The value is the address checked on the map.
+  const arrivalSites = useMemo(() => {
+    const jobInput = checkpointRun?.output?.workflowInput || checkpointRun?.input || {}
+    const jobAddress = String(jobInput.location || '').trim()
+    const sites: Array<{ value: string; label: string; name: string }> = []
+    if (jobAddress) sites.push({ value: jobAddress, label: `This job: ${jobAddress}`, name: jobAddress })
+    for (const store of cpSiteStores) {
+      const address = storeSite(store)
+      if (!address || sites.some((site) => site.value.toLowerCase() === address.toLowerCase())) continue
+      sites.push({ value: address, label: `${store.name || `Store ${store.storeNumber}`} · ${address}`, name: store.name || `Store ${store.storeNumber}` })
+    }
+    return sites
+  }, [checkpointRun, cpSiteStores])
+
+  useEffect(() => {
+    if (!checkpointRun || getFieldPauseReason(checkpointRun) !== 'await_arrival' || !phoneOperations) return
+    let live = true
+    phoneOperations
+      .stores()
+      .then((items) => live && setCpSiteStores(items))
+      .catch(() => live && setCpSiteStores([]))
+    return () => {
+      live = false
+    }
+  }, [checkpointRun, phoneOperations])
+
+  useEffect(() => {
+    if (cpSite || !arrivalSites.length || !checkpointRun) return
+    setCpSite(arrivalSites[0].value)
+  }, [arrivalSites, checkpointRun, cpSite])
+
+  const checkMyLocation = async () => {
+    const site = arrivalSites.find((item) => item.value === cpSite)
+    if (!site || !phoneOperations) return
+    setCpSiteBusy(true)
+    setCpSiteResult(null)
+    try {
+      const fix = await readPhoneLocation()
+      if (!fix) {
+        feedback.warn('Allow location access, then try again.', { title: 'Location needed' })
+        return
+      }
+      setCpSiteFix(fix)
+      setCpSiteResult(
+        await phoneOperations.siteCheck({ address: site.value, latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy }),
+      )
+    } catch (err: any) {
+      feedback.warn(friendlyRequestError(err), { title: 'Could not check the site' })
+    } finally {
+      setCpSiteBusy(false)
+    }
   }
 
   const handleTakeHoldPhoto = async () => {
@@ -4607,20 +4682,14 @@ export default function FinancePage() {
       } else {
         const siteCode = cpSiteCode.trim()
         let gps: { lat: number; lng: number; accuracy?: number } | undefined
-        if (!siteCode && typeof navigator !== 'undefined' && navigator.geolocation) {
-          gps = await new Promise((resolve) => {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-              () => resolve(undefined),
-              { enableHighAccuracy: true, timeout: 10000 },
-            )
-          })
-        }
+        if (!siteCode) gps = cpSiteFix || (await readPhoneLocation())
         if (!siteCode && !gps) {
           feedback.warn('Allow location access or enter the site code to prove arrival.', { title: 'Location Needed' })
           return
         }
-        payload = { arrival: siteCode ? { qrToken: siteCode } : { gps } }
+        const chosen = arrivalSites.find((item) => item.value === cpSite)
+        const site = chosen ? { name: chosen.name, address: chosen.value } : undefined
+        payload = { arrival: siteCode ? { qrToken: siteCode, site } : { gps, site } }
       }
 
       const { data } = await api.post(`/workflows/runs/${encodeURIComponent(normalizedRunId)}/resume`, payload, {
@@ -8314,8 +8383,49 @@ export default function FinancePage() {
                 {reason === 'await_arrival' && (
                   <>
                     <Text size="sm" c="dimmed">
-                      Share your location to confirm you are on site, or enter the site code.
+                      Choose the site, then check your location against it. Or enter the site code.
                     </Text>
+                    {arrivalSites.length > 0 && (
+                      <Select
+                        label="Site"
+                        searchable
+                        value={cpSite || null}
+                        onChange={(value) => {
+                          setCpSite(value || '')
+                          setCpSiteResult(null)
+                        }}
+                        data={arrivalSites.map((item) => ({ value: item.value, label: item.label }))}
+                        comboboxProps={{ withinPortal: true, zIndex: 2300 }}
+                      />
+                    )}
+                    {cpSite && (
+                      <Button
+                        variant="light"
+                        size="md"
+                        leftSection={<IconMapPin size={20} />}
+                        loading={cpSiteBusy}
+                        onClick={() => void checkMyLocation()}
+                        style={{ minHeight: 48 }}
+                      >
+                        Check my location
+                      </Button>
+                    )}
+                    {cpSiteResult && (
+                      <Alert
+                        color={!cpSiteResult.found ? 'gray' : cpSiteResult.atSite ? 'green' : 'orange'}
+                        variant="light"
+                      >
+                        {cpSiteResult.found
+                          ? `${siteCheckWords({
+                              name: arrivalSites.find((item) => item.value === cpSite)?.name,
+                              address: cpSiteResult.address,
+                              distanceMeters: cpSiteResult.distanceMeters,
+                              atSite: cpSiteResult.atSite,
+                              approximate: cpSiteResult.approximate,
+                            })} (checked on the map)`
+                          : `${cpSiteResult.reason || 'The map could not place this address.'} You can still confirm arrival.`}
+                      </Alert>
+                    )}
                     <TextInput
                       label="Site code (optional)"
                       value={cpSiteCode}
@@ -9004,6 +9114,11 @@ export default function FinancePage() {
                                 Special instructions
                               </Text>
                               <Text size="sm">{jobSpecialInstructions(input) || 'N/A'}</Text>
+                              {input.documentSource?.file && (
+                                <Text size="sm" c="dimmed">
+                                  {`Read from ${input.documentSource.kind === 'hss_invoice' ? 'the HSS invoice' : 'the purchase order'} ${input.documentSource.file}${input.documentSource.accountNumber ? ` · Account ${input.documentSource.accountNumber}` : ''}`}
+                                </Text>
+                              )}
                             </Box>
                             <Box>
                               <Text size="sm" c="dimmed">

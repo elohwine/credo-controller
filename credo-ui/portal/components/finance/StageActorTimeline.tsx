@@ -218,7 +218,7 @@ export function StageActorTimeline({
             <Text key={line} size="sm">{line}</Text>
           ))}
           {preview?.href && (
-            <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl">
+            <Button component="a" href={preview.href} target="_blank" rel="noopener" variant="light" radius="xl">
               Open file
             </Button>
           )}

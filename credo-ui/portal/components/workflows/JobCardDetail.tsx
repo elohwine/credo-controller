@@ -589,11 +589,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         const work = jobWorkLine(input)
         return (
           <Stack gap={2}>
-            <Group gap="sm" wrap="nowrap" align="flex-start">
-              <Text fw={700} size="lg" lineClamp={3}>
+            <Group gap="sm" wrap="wrap" align="flex-start">
+              <Text fw={700} size="lg" lineClamp={3} style={{ flex: '1 1 220px', minWidth: 0 }}>
                 {work || heading.title}
               </Text>
               <Badge
+                style={{ flexShrink: 0 }}
                 color={
                   isCompleted && !jobClientWait(state)
                     ? 'green'
@@ -1153,6 +1154,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               <Text size="md" mb="sm">
                 {jobSpecialInstructions(input) || 'N/A'}
               </Text>
+              {input.documentSource?.file && (
+                <Text size="sm" c="dimmed" mb="sm">
+                  {`Read from ${input.documentSource.kind === 'hss_invoice' ? 'the HSS invoice' : 'the purchase order'} ${input.documentSource.file}${input.documentSource.accountNumber ? ` · Account ${input.documentSource.accountNumber}` : ''}`}
+                </Text>
+              )}
               {input.problemType && (
                 <>
                   <Text size="sm" c="dimmed">
@@ -1335,7 +1341,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               {officeDocuments.length > 0 && (
                 <Stack gap="xs" mt="sm">
                   {officeDocuments.map((file) => (
-                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener" download={file.label}>
+                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener">
                       {file.label}
                     </Anchor>
                   ))}

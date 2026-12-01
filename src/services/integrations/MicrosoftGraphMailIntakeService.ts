@@ -38,6 +38,7 @@ import { jobIntakeRepository, type JobIntakeAttachmentInput, type JobMailMessage
 import { decideEmailFile, EMAIL_FILES_READING, readJobEmail } from './jobEmailContent'
 import { originalMailStamp } from './mailClock'
 import { isAwayReply, isMailReply, mailSubjectBare, parseJobEmail, storeFromFileNames } from './jobEmailParser'
+import { readPoDocument, type PoDocument } from './poDocumentReader'
 import { emailSubjectLine } from '../../config/fieldJobSource'
 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
@@ -88,6 +89,8 @@ export interface MailIntakeConfig {
   pollSeconds: number
   firstSyncDays: number
   readSent: boolean
+  /** Emails received before this instant are left unread. Empty means no extra limit. */
+  notBefore?: string
 }
 
 export interface GraphMessage {
@@ -138,6 +141,7 @@ const SETTING_KEYS = {
   pollSeconds: ['MICROSOFT_GRAPH_POLL_SECONDS', 'MS_GRAPH_POLL_SECONDS'],
   firstSyncDays: ['MICROSOFT_GRAPH_FIRST_SYNC_DAYS', 'MS_GRAPH_FIRST_SYNC_DAYS'],
   readSent: ['MICROSOFT_GRAPH_READ_SENT', 'MS_GRAPH_READ_SENT'],
+  notBefore: ['MICROSOFT_GRAPH_NOT_BEFORE', 'MS_GRAPH_NOT_BEFORE'],
 } as const
 
 const REQUIRED_SETTINGS = ['tenantId', 'clientId', 'clientSecret', 'mailbox', 'orgTenantId'] as const
@@ -159,6 +163,7 @@ export function readMailIntakeConfig(env: NodeJS.ProcessEnv = process.env): Mail
     pollSeconds: Math.max(30, Number(value('pollSeconds')) || 120),
     firstSyncDays: Math.max(1, Number(value('firstSyncDays')) || 14),
     readSent: !/^(false|0|no|off)$/i.test(value('readSent')),
+    notBefore: /^\d{4}-\d{2}-\d{2}/.test(value('notBefore')) ? value('notBefore') : undefined,
   }
   return missingMailIntakeSettings(env).length === 0 ? config : undefined
 }
@@ -371,7 +376,60 @@ export class MicrosoftGraphMailIntakeService {
     } catch {
       /* the token or Graph was unreachable; the jobs stay unchecked for the next read */
     }
+    try {
+      await this.fillFromStoredDocuments(config.orgTenantId)
+    } catch {
+      /* a document that cannot be read is left as it was; the next read tries the rest */
+    }
     return result
+  }
+
+  /**
+   * Jobs saved before their purchase order was read. A few per mailbox read, so a large backlog
+   * does not stall the read. A job the office has corrected is left as they corrected it.
+   */
+  public async fillFromStoredDocuments(orgTenantId: string, limit = 5): Promise<number> {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT a.intake_id AS intakeId, a.filename, a.media_type AS mediaType, a.content
+           FROM job_intake_attachments a
+           JOIN job_intakes i ON i.id = a.intake_id AND i.tenant_id = a.tenant_id
+          WHERE a.tenant_id = ?
+            AND json_extract(i.payload_json, '$.sourceType') = 'email'
+            AND IFNULL(json_extract(i.payload_json, '$.detailsEdited'), 0) = 0
+            AND (
+              json_extract(i.payload_json, '$.documentSource') IS NULL
+              OR json_extract(i.payload_json, '$.description') = json_extract(i.payload_json, '$.sourceSubject')
+            )
+            AND (a.media_type = 'application/pdf' OR a.filename LIKE '%.pdf')
+          ORDER BY datetime(i.created_at) DESC
+          LIMIT 40`,
+      )
+      .all(orgTenantId) as Array<{ intakeId: string; filename: string; mediaType: string; content: Buffer }>
+    const byIntake = new Map<string, typeof rows>()
+    for (const row of rows) {
+      const list = byIntake.get(row.intakeId) || []
+      list.push(row)
+      byIntake.set(row.intakeId, list)
+    }
+    let filled = 0
+    for (const [intakeId, files] of byIntake) {
+      if (filled >= limit) break
+      let invoice: PoDocument | undefined
+      let chosen: PoDocument | undefined
+      for (const file of files) {
+        const read = await readPoDocument(file.content, file.filename, file.mediaType).catch(() => undefined)
+        if (!read) continue
+        if (read.kind === 'lidl_po') {
+          chosen = read
+          break
+        }
+        invoice ||= read
+      }
+      chosen ||= invoice
+      if (chosen && jobIntakeRepository.applyDocument(orgTenantId, intakeId, chosen)) filled += 1
+    }
+    return filled
   }
 
   private async readFolder(
@@ -396,6 +454,11 @@ export class MicrosoftGraphMailIntakeService {
       }
       for (const message of page.value || []) {
         if (message['@removed']) continue
+        const received = message.receivedDateTime || message.sentDateTime || ''
+        if (config.notBefore && received && received < config.notBefore) {
+          result.skipped += 1
+          continue
+        }
         result[await handle(message)] += 1
       }
       if (result.failed > 0) {
@@ -482,12 +545,14 @@ export class MicrosoftGraphMailIntakeService {
       const read = readJobEmail(message)
       const parsed = read.fields
       const { attachments, left } = await this.attachments(config, message.id)
+      // A purchase order or an HSS invoice in the email says the job more precisely than the email does.
+      const fromDocument = await this.documentDetails(attachments)
       const links = operationsRegisterService.linkIntake(
         config.orgTenantId,
         {
-          storeNumber: parsed.storeNumber || storeFromFileNames(attachments.map((file) => file.filename)),
-          clientPhone: parsed.clientPhone,
-          location: parsed.location,
+          storeNumber: fromDocument?.storeNumber || parsed.storeNumber || storeFromFileNames(attachments.map((file) => file.filename)),
+          clientPhone: fromDocument?.siteContactPhone || parsed.clientPhone,
+          location: fromDocument?.siteAddress || parsed.location,
         },
         {
           subject: read.rawSubject,
@@ -499,11 +564,15 @@ export class MicrosoftGraphMailIntakeService {
       const input = {
         // The PO or work order number is the job's number, as the job number is for an MMW upload.
         // An email that names none gets an EM- reference.
-        reference: parsed.poNumber || `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
+        reference: fromDocument?.poNumber || parsed.poNumber || `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
         ...links,
-        poNumber: parsed.poNumber,
-        description: read.description,
-        clientName: links.clientName || message.from?.emailAddress?.name || undefined,
+        poNumber: fromDocument?.poNumber || parsed.poNumber,
+        description: fromDocument?.description || read.description,
+        clientName: fromDocument?.customerName || links.clientName || message.from?.emailAddress?.name || undefined,
+        // The file the description, store and address were read from, so the job can say so.
+        ...(fromDocument
+          ? { documentSource: { file: fromDocument.source, kind: fromDocument.kind, ...(fromDocument.accountNumber ? { accountNumber: fromDocument.accountNumber } : {}) } }
+          : {}),
         scheduledDate: parsed.scheduledDate,
         amount: parsed.amount || 0,
         currency: parsed.currency || 'USD',
@@ -756,6 +825,28 @@ export class MicrosoftGraphMailIntakeService {
       kept.push({ filename: decision.keep.filename, mediaType: decision.keep.mediaType, contentBase64: decision.keep.contentBase64 })
     }
     return { attachments: kept, left }
+  }
+
+  /**
+   * The purchase order or HSS invoice among a job's files. A Lidl purchase order is the job itself,
+   * so it wins over an invoice attached to the same email. A file that cannot be read is skipped.
+   */
+  private async documentDetails(attachments: JobIntakeAttachmentInput[]): Promise<PoDocument | undefined> {
+    const pdfs = attachments.filter((file) => file.mediaType === 'application/pdf' || /\.pdf$/i.test(file.filename))
+    let invoice: PoDocument | undefined
+    for (const file of pdfs) {
+      let bytes: Buffer
+      try {
+        bytes = Buffer.from(file.contentBase64, 'base64')
+      } catch {
+        continue
+      }
+      const read = await readPoDocument(bytes, file.filename, file.mediaType).catch(() => undefined)
+      if (!read) continue
+      if (read.kind === 'lidl_po') return read
+      invoice ||= read
+    }
+    return invoice
   }
 
   /**

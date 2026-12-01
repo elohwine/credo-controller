@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, Checkbox, FileInput, Group, Loader, Select, Stack, Text, TextInput, Textarea } from '@mantine/core'
 
 import { dayWord } from '../../../src/config/leave'
-import { openBase64File, readFileBase64 } from '../fileData'
+import { readFileBase64, reserveFileTab, showFileInTab } from '../fileData'
 import {
   ABSENCE_EVIDENCE_LABELS,
   ABSENCE_TYPE_LABELS,
@@ -238,9 +238,16 @@ export function StaffDocuments({
   }
 
   const open = async (doc: StaffDocument) => {
+    const tab = reserveFileTab()
     try {
-      if (api) openBase64File(await api.staffDocumentFile(doc.id))
+      if (api) showFileInTab(tab, await api.staffDocumentFile(doc.id))
+      else tab?.close()
     } catch (error) {
+      try {
+        tab?.close()
+      } catch {
+        /* a blocked tab cannot be closed */
+      }
       notify(message(error), 'error')
     }
   }

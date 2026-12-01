@@ -207,7 +207,7 @@ export function StageActorTimeline({
           {preview?.src && <Image src={preview.src} alt={preview.label} fit="contain" mah="70vh" />}
           {preview?.lines?.map((line) => <Text key={line} size="sm">{line}</Text>)}
           {preview?.href && (
-            <Button component="a" href={preview.href} target="_blank" rel="noopener" download={preview.label} variant="light" radius="xl" mih={48}>
+            <Button component="a" href={preview.href} target="_blank" rel="noopener" variant="light" radius="xl" mih={48}>
               Open file
             </Button>
           )}

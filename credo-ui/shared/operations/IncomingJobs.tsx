@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, Stac
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
 import { JobScheduleFields } from './JobScheduleFields'
-import { openBase64File } from '../fileData'
+import { reserveFileTab, showFileInTab } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
 import { readableDate, readableDateTime, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
 
@@ -161,9 +161,15 @@ export function IncomingJobs({
 
   const openAttachment = async (item: IntakeItem, attachmentId: string) => {
     if (!api) return
+    const tab = reserveFileTab()
     try {
-      openBase64File(await api.intakeAttachment(item.id, attachmentId))
+      showFileInTab(tab, await api.intakeAttachment(item.id, attachmentId))
     } catch (error) {
+      try {
+        tab?.close()
+      } catch {
+        /* a blocked tab cannot be closed */
+      }
       notify(error instanceof Error ? error.message : 'Could not open the document', 'error')
     }
   }
@@ -195,8 +201,8 @@ export function IncomingJobs({
 
   return (
     <Stack gap="sm">
-      {!focusId && <Group justify="space-between" wrap="nowrap" align="center">
-        <Stack gap={2} style={{ flex: 1 }}>
+      {!focusId && <Group justify="space-between" wrap="wrap" align="center">
+        <Stack gap={2} style={{ flex: '1 1 220px', minWidth: 0 }}>
           <Text size="sm" c="dimmed">
             {needsMailboxSignIn
               ? `Sign in as ${mail?.mailbox || 'the jobs mailbox'} so jobs sent by email come in.`
@@ -208,7 +214,7 @@ export function IncomingJobs({
             <Text size="sm">Last sync {readableDateTime(mail.lastReadAt, mail.mailbox)}</Text>
           )}
         </Stack>
-        <Group gap="xs" wrap="nowrap">
+        <Group gap="xs" wrap="wrap">
           {mail?.connected && (
             <Button size={size} variant={needsMailboxSignIn ? 'filled' : 'light'} leftSection={<IconMail size={18} />} loading={syncing} onClick={() => void (needsMailboxSignIn ? signInToMailbox() : readMailbox())}>
               {needsMailboxSignIn ? 'Sign in' : 'Read mailbox'}

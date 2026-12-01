@@ -159,7 +159,8 @@ export class JobIntakeOpeningService {
       }
       for (const [id, messages] of byJob) {
         const saved = jobIntakeRepository.getForTenant(id, orgTenantId)
-        if (saved?.payload.detailsEdited) continue
+        // A purchase order or HSS invoice already supplied the description. The email must not put it back.
+        if (saved?.payload.detailsEdited || saved?.payload.documentSource) continue
         const description = bestEmailDescription(messages.map((row) => ({ subject: row.subject, body: { content: row.body } })))
         if (description && jobIntakeRepository.replaceEmailDescription(orgTenantId, id, description)) changed += 1
       }

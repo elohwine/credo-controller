@@ -36,6 +36,23 @@ body {
   color: var(--mantine-color-text, rgb(var(--foreground-rgb)));
 }
 
+/* Keeps the page from shifting when a sheet locks scroll (the theme turns off the lock's own
+   scrollbar padding, which breaks phones). */
+html {
+  scrollbar-gutter: stable;
+}
+
+/* On a phone or tablet one wide row must not widen the whole page (the browser would zoom out
+   and clip sheets). Tab rows and tables keep their own overflow-x scroll inside this. */
+@media (max-width: 62em) {
+  html,
+  body,
+  #__next {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+}
+
 
 
 

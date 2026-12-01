@@ -72,6 +72,32 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     const dbPath = process.env.PERSISTENCE_DB_PATH || './data/persistence.db'
     DatabaseManager.initialize({ path: dbPath })
     agent?.config?.logger?.info?.(`Persistence initialized at ${dbPath}`)
+    // One organisation's jobs from before a day, once. Set only for that clear-out, then remove it.
+    const purgeBefore = String(process.env.PURGE_JOBS_BEFORE || '').trim()
+    const purgeOrg = String(process.env.PURGE_ORG_TENANT_ID || process.env.MICROSOFT_GRAPH_ORG_TENANT_ID || '').trim()
+    if (purgeBefore && purgeOrg) {
+      try {
+        const { copyFileSync, mkdirSync } = await import('fs')
+        const { dirname, join } = await import('path')
+        const backup = join(dirname(dbPath), 'backups', `persistence-before-jobs-purge-${purgeBefore}.db`)
+        mkdirSync(dirname(backup), { recursive: true })
+        copyFileSync(dbPath, backup)
+        const { purgeJobsBefore } = await import('./services/JobDataPurgeService')
+        const purged = purgeJobsBefore(DatabaseManager.getDatabase(), {
+          orgTenantId: purgeOrg,
+          before: purgeBefore,
+          apply: true,
+        })
+        agent?.config?.logger?.info?.(
+          purged.alreadyDone
+            ? `Jobs before ${purgeBefore} were already removed`
+            : `Removed jobs before ${purgeBefore}: ${JSON.stringify(purged.counts)}`,
+        )
+      } catch (purgeError) {
+        const purgeMessage = purgeError instanceof Error ? purgeError.message : String(purgeError)
+        agent?.config?.logger?.error?.(`Could not remove jobs before ${purgeBefore}: ${purgeMessage}`)
+      }
+    }
   } catch (e) {
     // If initialization fails, log and continue (server may still start for non-DB features)
     const msg = e instanceof Error ? e.message : String(e)

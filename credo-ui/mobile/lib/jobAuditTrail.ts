@@ -329,6 +329,19 @@ function gpsWords(gps: any): string | undefined {
   return `Location ${lat.toFixed(5)}, ${lng.toFixed(5)}${Number.isFinite(accuracy) ? ` (±${Math.round(accuracy)} m)` : ''}`
 }
 
+/** One line on how far a phone was from the site the worker chose. Same words on both apps. */
+export function siteCheckWords(site: any): string | undefined {
+  const where = String(site?.name || site?.address || '').trim()
+  if (!where) return undefined
+  const meters = Number(site?.distanceMeters)
+  if (!Number.isFinite(meters)) return `Site chosen: ${where}`
+  const distance = meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`
+  if (site?.approximate) return `${distance} from ${where} (the address is only known to its postcode area)`
+  return site?.atSite
+    ? `At ${where}: ${distance} from the site address`
+    : `${distance} from ${where}. Check this is the right site`
+}
+
 function photoList(evidence: any): string[] {
   const out: string[] = []
   if (evidence?.photoUri) out.push(String(evidence.photoUri))
@@ -626,6 +639,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     proof: arrival?.data?.method === 'qr' ? 'Site code scanned' : arrival?.data?.gps ? 'Phone location' : undefined,
     details: [
       gpsWords(arrival?.data?.gps) || '',
+      siteCheckWords(arrival?.data?.site) || '',
       arrival?.data?.qrToken ? `Site code: ${String(arrival.data.qrToken)}` : '',
       arrival?.status === 'waived' ? 'Not needed for this job' : '',
     ],

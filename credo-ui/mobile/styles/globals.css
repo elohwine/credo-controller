@@ -44,6 +44,12 @@ body,
   overflow-x: clip;
 }
 
+/* Keeps the page from shifting when a sheet locks scroll (the theme turns off the lock's own
+   scrollbar padding, which breaks phones). */
+html {
+  scrollbar-gutter: stable;
+}
+
 .mantine-Button-root {
   max-width: 100%;
 }

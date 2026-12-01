@@ -14,6 +14,9 @@
 
 import { createHash, randomUUID } from 'crypto'
 
+import { jobIntakeRepository } from '../persistence/JobIntakeRepository'
+import { readPoDocument } from './integrations/poDocumentReader'
+
 import {
   DEFAULT_JOB_SHEET,
   jobSheetItemsError,
@@ -283,6 +286,31 @@ export class FieldJobSheetService {
         addedBy: by,
         addedAt,
       })
+    }
+
+    if (purpose === 'po' && !input.detailsEdited) {
+      for (const file of fresh) {
+        if (file.mimeType !== 'application/pdf') continue
+        const read = await readPoDocument(
+          Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'),
+          file.fileName || 'purchase-order.pdf',
+          file.mimeType,
+        ).catch(() => undefined)
+        if (!read) continue
+        if (input.jobIntakeId) jobIntakeRepository.applyDocument(orgTenantId, String(input.jobIntakeId), read)
+        else {
+          const next = {
+            ...input,
+            description: read.description,
+            ...(read.poNumber ? { poNumber: read.poNumber } : {}),
+            ...(read.storeNumber ? { storeNumber: read.storeNumber } : {}),
+            ...(read.siteAddress ? { location: read.siteAddress } : {}),
+            documentSource: { file: read.source, kind: read.kind, ...(read.accountNumber ? { accountNumber: read.accountNumber } : {}) },
+          }
+          this.db.prepare(`UPDATE workflow_runs SET input = ? WHERE id = ?`).run(JSON.stringify(next), runId)
+        }
+        break
+      }
     }
 
     let finished = false

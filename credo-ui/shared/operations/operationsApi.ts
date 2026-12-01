@@ -511,6 +511,17 @@ export interface ActivityPlace {
   approximate?: boolean
 }
 
+/** How far a phone is from a written site, from the map. `found` is false when the address cannot be placed. */
+export interface SiteCheckResult {
+  found: boolean
+  address: string
+  reason?: string
+  distanceMeters?: number
+  allowedMeters?: number
+  atSite?: boolean
+  approximate?: boolean
+}
+
 export interface ActivityMapPlaces {
   places: ActivityPlace[]
   site?: ActivityPlace
@@ -884,6 +895,8 @@ export function operationsApi(backend: string, token: string | null | undefined)
       call<TodayJobsMap>(`${base}/map/today/geocode`, { method: 'POST', body: { confirmed: true, limit } }),
     activityPlaces: (input: { points: Array<{ latitude: number; longitude: number }>; address?: string }) =>
       call<ActivityMapPlaces>(`${base}/map/places`, { method: 'POST', body: { confirmed: true, ...input } }),
+    siteCheck: (input: { address: string; latitude: number; longitude: number; accuracy?: number }) =>
+      call<SiteCheckResult>(`${base}/map/site-check`, { method: 'POST', body: input }),
     intakes: () => call<{ items: IntakeItem[] }>('/api/platform/job-intake').then((data) => data.items),
     assignIntake: (
       intakeId: string,

@@ -3,6 +3,12 @@
  */
 import { createTheme, MantineColorsTuple } from '@mantine/core'
 
+// A sheet or dialog locks page scroll. Its scrollbar padding measures 100px+ on a phone (no
+// scrollbar, wider layout), which widens the page and clips the sheet, so it stays off;
+// `scrollbar-gutter: stable` in globals.css stops desktop pages shifting instead.
+// Pinch zoom must keep working while a sheet is open.
+const sheetScrollLock = { allowPinchZoom: true, removeScrollBar: false }
+
 const credentis: MantineColorsTuple = [
   '#e8f4fa',
   '#d0e6f3',
@@ -120,8 +126,8 @@ export const credentisTheme = createTheme({
     Card: { defaultProps: { radius: 'md', shadow: 'sm' } },
     // Material 3 shape scale: cards and list containers 12dp, dialogs 28dp.
     Paper: { defaultProps: { radius: 'md', shadow: 'xs' } },
-    Modal: { defaultProps: { radius: 'xl', centered: true, zIndex: 2200 } },
-    Drawer: { defaultProps: { zIndex: 2000 } },
+    Modal: { defaultProps: { radius: 'xl', centered: true, zIndex: 2200, removeScrollProps: sheetScrollLock } },
+    Drawer: { defaultProps: { zIndex: 2000, removeScrollProps: sheetScrollLock } },
     Notification: { defaultProps: { radius: 'sm' } },
     // Android TabLayout "auto" mode: tabs fill the bar when they fit and scroll sideways when
     // they do not (see .app-tabs-list in styles/globals.css and useActiveTabInView in lib/tabs.ts).

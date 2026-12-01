@@ -364,6 +364,22 @@ export class OperationsRegisterController {
     }
   }
 
+  /** How far a worker's phone is from a written site, for the arrival check. Any active member may ask. */
+  @Post('/map/site-check')
+  public async checkSite(
+    @Request() request: ExRequest,
+    @Body() body: { address: string; latitude: number; longitude: number; accuracy?: number },
+  ) {
+    const principal = principalOf(request, false)
+    try {
+      return await jobDashboardSettingsService.checkSite(principal.tenantId, body || ({} as any))
+    } catch (error) {
+      return asBadRequest(() => {
+        throw error
+      })
+    }
+  }
+
   @Post('/map/today/geocode')
   public async geocodeTodayJobs(@Request() request: ExRequest, @Body() body: { confirmed: boolean; limit?: number }) {
     const principal = principalOf(request, true)

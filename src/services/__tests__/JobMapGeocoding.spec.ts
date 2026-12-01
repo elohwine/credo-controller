@@ -131,5 +131,36 @@ describe('job map geocoding', () => {
         /Confirm sharing/,
       )
     })
+
+    it('says whether a phone is at the chosen site, and never calls a rough site a match', async () => {
+      const service = new JobDashboardSettingsService()
+      answers['/postcodes/DE731UD'] = { result: { latitude: 52.867, longitude: -1.438 } }
+      const address = '1606 - DER Chellaston, Swarkstone Road, Derby, DE73 1UD'
+
+      const near = await service.checkSite(ORG, { address, latitude: 52.8672, longitude: -1.4381, accuracy: 20 })
+      expect(near).toMatchObject({ found: true, atSite: true })
+      expect(near.distanceMeters).toBeLessThan(40)
+
+      const far = await service.checkSite(ORG, { address, latitude: 52.9, longitude: -1.5, accuracy: 20 })
+      expect(far).toMatchObject({ found: true, atSite: false })
+      expect(far.distanceMeters).toBeGreaterThan(5000)
+
+      // A weak reading (800 m error) widens what counts as on site.
+      const weak = await service.checkSite(ORG, { address, latitude: 52.872, longitude: -1.438, accuracy: 800 })
+      expect(weak.atSite).toBe(true)
+
+      answers['/outcodes/BH11'] = { result: { latitude: 50.76, longitude: -1.92 } }
+      const rough = await service.checkSite(ORG, {
+        address: '1712 - BOU - West Howe, Ringwood Road, BH11 9ZZ',
+        latitude: 50.76,
+        longitude: -1.92,
+      })
+      expect(rough).toMatchObject({ found: true, approximate: true, atSite: false })
+
+      const unknown = await service.checkSite(ORG, { address: 'Nowhere Lane', latitude: 52.8, longitude: -1.4 })
+      expect(unknown.found).toBe(false)
+      await expect(service.checkSite(ORG, { address: '', latitude: 52, longitude: -1 })).rejects.toThrow(/Choose the site/)
+      await expect(service.checkSite(ORG, { address, latitude: Number.NaN, longitude: -1 })).rejects.toThrow(/location/)
+    }, 20000)
   })
 })

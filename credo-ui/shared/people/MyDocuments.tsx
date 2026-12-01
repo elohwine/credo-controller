@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, Drawer, Group, Loader, Stack, Text, TextInput } from '@mantine/core'
 
-import { openBase64File } from '../fileData'
+import { reserveFileTab, showFileInTab } from '../fileData'
 import { STAFF_DOCUMENT_TYPE_LABELS, readableDate, type OperationsApi, type StaffDocument } from '../operations/operationsApi'
 import { Row } from '../operations/OperationsRegisters'
 import { SignaturePad, type SignaturePadHandle } from '../SignaturePad'
@@ -58,10 +58,17 @@ export function MyDocuments({
   useEffect(() => setName((current) => current || defaultName || ''), [defaultName])
 
   const open = async (doc: StaffDocument) => {
+    const tab = reserveFileTab()
     try {
-      if (api) openBase64File(await api.myDocumentFile(doc.id, doc.orgTenantId || orgTenantId))
+      if (api) showFileInTab(tab, await api.myDocumentFile(doc.id, doc.orgTenantId || orgTenantId))
+      else tab?.close()
       setOpened(true)
     } catch (error) {
+      try {
+        tab?.close()
+      } catch {
+        /* a blocked tab cannot be closed */
+      }
       notify(message(error), 'error')
     }
   }

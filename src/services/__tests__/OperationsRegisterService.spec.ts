@@ -13,6 +13,7 @@ import { OperationsRegisterService } from '../OperationsRegisterService'
 import { isAwayReply, parseJobEmail, storeFromFileNames } from '../integrations/jobEmailParser'
 import { jobIntakeOpeningService } from '../JobIntakeOpeningService'
 import { bestEmailDescription, decideEmailFile, jobFileType, readJobEmail } from '../integrations/jobEmailContent'
+import { readHssInvoice, readLidlPurchaseOrder, storeNumberOf } from '../integrations/poDocumentReader'
 import {
   MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
@@ -1166,6 +1167,75 @@ describe('job email files', () => {
     const skipped = decideEmailFile({ filename: 'logo.png', contentType: 'image/png', isInline: true, contentBase64: logo }, { files: 0, bytes: 0 })
     expect(skipped.keep).toBeUndefined()
     expect(skipped.skipped).toBeUndefined()
+  })
+
+  it('reads a Lidl purchase order into the job description and the site', () => {
+    // The text of a real Lidl PO, one field a line, as the file carries it.
+    const text = [
+      'Order No.:',
+      '624966223 / 42570008',
+      'Date: 01/12/2026',
+      'Contact: Carly Upton',
+      'Phone: 0121 502 7009',
+      'Mail address: carly.upton@lidl.co.uk',
+      'Delivery Address Lidl Store',
+      'Uttoxeter New Rd, DE22 3NL Derby',
+      'Warehouse No. GB2007',
+      'Fault No. 132808064',
+      'Type Entrance lobby mat',
+      'Model OTHER - Entrance Lobby Mat',
+      'Manufacturer',
+      'Problem Type Damaged',
+      'Order Info section of mat not going down and trip hazard',
+      'Operational Costs - Entrance Mat Repair Only',
+    ].join('\n')
+    const read = readLidlPurchaseOrder(text, '31341490_GB2007.pdf')
+    expect(read?.kind).toBe('lidl_po')
+    expect(read?.description).toBe(
+      'Entrance lobby mat - OTHER - Entrance Lobby Mat - Damaged - 624966223. section of mat not going down and trip hazard',
+    )
+    expect(read?.poNumber).toBe('624966223')
+    expect(read?.storeNumber).toBe('2007')
+    expect(read?.siteAddress).toBe('Uttoxeter New Rd, DE22 3NL Derby')
+    expect(read?.siteContactName).toBe('Carly Upton')
+    expect(read?.siteContactPhone).toBe('01215027009')
+    // A placeholder problem type and an empty model add nothing.
+    const bare = readLidlPurchaseOrder(
+      'Order No.: 624957433\nWarehouse No. GB0690\nType Furniture\nModel\nProblem Type Description in BO required\nOrder Info tap is dripping',
+      'po.pdf',
+    )
+    expect(bare?.description).toBe('Furniture - 624957433. tap is dripping')
+    expect(bare?.storeNumber).toBe('690')
+  })
+
+  it('reads an HSS invoice: the store from the customer order, the account and the goods', () => {
+    const text = [
+      '19086 SKIP 6 YARD CHARGE (MAX 2 WEEKS) 1 500.00 500.00 20.00',
+      'INVOICE NUMBER 64109025',
+      'CUSTOMER O/N ST00-1577',
+      'CUSTOMER REF SGK CONSTRUCTION SERVICES LTD',
+      'SITE ADDRESS',
+      'Lidl Great Britain',
+      'Axletree Way',
+      'INVOICE DATE 25/11/26',
+      'HSS ACCOUNT NUMBER SG0163',
+    ].join('\n')
+    const read = readHssInvoice(text, 'invoice_64109025.pdf')
+    expect(read?.kind).toBe('hss_invoice')
+    expect(read?.poNumber).toBe('ST00-1577')
+    expect(read?.storeNumber).toBe('1577')
+    expect(read?.customerName).toBe('SGK CONSTRUCTION SERVICES LTD')
+    expect(read?.accountNumber).toBe('SG0163')
+    expect(read?.siteAddress).toBe('Lidl Great Britain Axletree Way')
+    expect(read?.lines).toEqual([{ description: 'SKIP 6 YARD CHARGE (MAX 2 WEEKS)', quantity: '1', amount: '500.00' }])
+    expect(read?.description).toBe('HSS invoice 64109025. for store 1577. Supplying SKIP 6 YARD CHARGE (MAX 2 WEEKS)')
+  })
+
+  it('reads nothing from a document it does not recognise', () => {
+    expect(readLidlPurchaseOrder('TAX INVOICE\nInvoice Number INV-9543\nTo Attend Store 1929', 'inv.pdf')).toBeUndefined()
+    expect(readHssInvoice('Collection Note: TO02030703\nSite Contact: Luckson', 'note.pdf')).toBeUndefined()
+    expect(storeNumberOf('ST00-1084')).toBe('1084')
+    expect(storeNumberOf('no store here')).toBeUndefined()
   })
 
   it('keeps a file whose name has no extension, and stops at the job limit', () => {

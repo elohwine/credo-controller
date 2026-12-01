@@ -766,6 +766,36 @@ export class FieldExecutionActions {
   }
 
   /**
+   * Adds how far the phone was from the site the worker chose, so the timeline can say so.
+   * It is a record, never a gate: a slow or unreachable map service must not stop a worker arriving.
+   */
+  private static async measureArrival(tenantId: string | undefined, value: any) {
+    if (!tenantId || !value?.site?.address || !value.gps) return
+    try {
+      const { jobDashboardSettingsService } = await import('../../JobDashboardSettingsService')
+      const result = await Promise.race([
+        jobDashboardSettingsService.checkSite(tenantId, {
+          address: value.site.address,
+          latitude: value.gps.lat,
+          longitude: value.gps.lng,
+          accuracy: value.gps.accuracy,
+        }),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 15_000)),
+      ])
+      if (result?.found) {
+        value.site = {
+          ...value.site,
+          distanceMeters: result.distanceMeters,
+          atSite: result.atSite,
+          ...(result.approximate ? { approximate: true } : {}),
+        }
+      }
+    } catch (error) {
+      logger.debug({ err: error }, 'Arrival site check skipped')
+    }
+  }
+
+  /**
    * Record a pre-work checkpoint (site inspection, risk assessment, arrival proof).
    * Runs after the matching `field.pause`; the resume API has already validated the payload.
    */
@@ -789,6 +819,7 @@ export class FieldExecutionActions {
       riskAssessment: FieldExecutionActions.riskAssessmentOptions(context.state),
     })
     if (!check.ok) throw new Error(check.error)
+    if (name === 'arrival') await FieldExecutionActions.measureArrival(context.tenantId, check.value)
 
     const completedBy =
       context.input?.actedByUserId || context.state.assignment?.assigneeId || context.input?.assigneeId

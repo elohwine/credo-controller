@@ -281,12 +281,15 @@ function validateArrival(raw: any): CheckpointValidation {
     return { ok: false, error: 'Arrival proof needs a valid location or a scanned site code.' }
   }
   const accuracy = Number(raw.gps?.accuracy ?? raw.accuracy)
+  // The site the worker said they are at; the server adds how far the phone was from it.
+  const siteAddress = text(raw.site?.address, 300)
   return {
     ok: true,
     value: {
       method: qrToken && !hasGps ? 'qr' : 'gps',
       gps: hasGps ? { lat, lng, accuracy: Number.isFinite(accuracy) ? accuracy : undefined } : undefined,
       qrToken: qrToken || undefined,
+      site: siteAddress ? { name: text(raw.site?.name, 120) || undefined, address: siteAddress } : undefined,
       arrivedAt: new Date().toISOString(),
     },
   }

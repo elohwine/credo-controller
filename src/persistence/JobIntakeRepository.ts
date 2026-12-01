@@ -51,6 +51,8 @@ export interface JobIntakeInput {
   sourceConversationId?: string
   /** Someone corrected this job by hand. The mailbox read stops rewriting its store, PO, address and description. */
   detailsEdited?: boolean
+  /** The purchase order or invoice the description and site were read from. Absent when no document could be read. */
+  documentSource?: { file: string; kind: 'lidl_po' | 'hss_invoice'; accountNumber?: string }
   /** Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out. */
   sourceAttachmentsSkipped?: number
   /** The mailbox has already been asked again for this job's files. */
@@ -446,6 +448,59 @@ export class JobIntakeRepository {
       input.sourceAttachments = [...files, ...added]
     })
     return added.length
+  }
+
+  /**
+   * What a purchase order or HSS invoice on the job said. A job the office has corrected by hand
+   * is left as they corrected it. The job list reads the same fields off the run.
+   */
+  public applyDocument(
+    tenantId: string,
+    intakeId: string,
+    doc: {
+      description: string
+      poNumber?: string
+      storeNumber?: string
+      siteAddress?: string
+      siteContactPhone?: string
+      customerName?: string
+      source: string
+      kind: 'lidl_po' | 'hss_invoice'
+      accountNumber?: string
+    },
+  ): boolean {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current || current.payload.detailsEdited) return false
+    const payload: Record<string, any> = {
+      ...current.payload,
+      description: doc.description.slice(0, 4000),
+      documentSource: {
+        file: doc.source,
+        kind: doc.kind,
+        ...(doc.accountNumber ? { accountNumber: doc.accountNumber } : {}),
+      },
+    }
+    if (doc.poNumber) payload.poNumber = doc.poNumber
+    if (doc.storeNumber) payload.storeNumber = doc.storeNumber
+    if (doc.siteAddress) payload.location = doc.siteAddress
+    if (doc.siteContactPhone) payload.clientPhone = doc.siteContactPhone
+    if (doc.customerName) payload.clientName = doc.customerName
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+    this.patchRunInput(
+      current.workflowRunId,
+      (input) => {
+        input.description = payload.description
+        input.documentSource = payload.documentSource
+        for (const key of ['poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName'] as const) {
+          if (payload[key]) input[key] = payload[key]
+        }
+        if (payload.clientPhone) input.customerMsisdn = payload.clientPhone
+      },
+      ['documentSource', 'poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName', 'customerMsisdn'],
+    )
+    return true
   }
 
   /** The email's own description, on the intake and on the job the list reads. */

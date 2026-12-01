@@ -1,4 +1,4 @@
-import { openBase64File } from '../fileData'
+import { reserveFileTab, showFileInTab } from '../fileData'
 import type { OperationsApi } from './operationsApi'
 
 /**
@@ -10,9 +10,15 @@ export async function openIntakeFile(
   file: { intakeId: string; attachmentId: string },
   notify: (message: string, tone: 'success' | 'error' | 'info') => void,
 ): Promise<void> {
+  const tab = reserveFileTab()
   try {
-    openBase64File(await api.intakeAttachment(file.intakeId, file.attachmentId))
+    showFileInTab(tab, await api.intakeAttachment(file.intakeId, file.attachmentId))
   } catch (error: any) {
+    try {
+      tab?.close()
+    } catch {
+      /* a blocked tab cannot be closed */
+    }
     notify(error?.message || 'The file could not be opened. Try again.', 'error')
   }
 }
