@@ -40,6 +40,23 @@ describe('WhatsApp inbox landing', () => {
     expect((await request(app).get('/wa/..%2Fpackage.json')).status).toBe(404)
   })
 
+  it('sends an invite opened without the app to the join page on the website', async () => {
+    const code = 'Ab_-0123456789abcdefghijKLMNOPQRST'
+    const previous = process.env.INVITE_JOIN_URL
+    process.env.INVITE_JOIN_URL = 'https://portal.example/auth/join'
+    try {
+      const app = express()
+      registerWhatsAppInboxLanding(app)
+      const res = await request(app).get(`/login/join?code=${code}`)
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(`https://portal.example/auth/join?code=${code}`)
+      expect((await request(app).get('/login/join?code=bad')).status).toBe(200)
+    } finally {
+      if (previous === undefined) delete process.env.INVITE_JOIN_URL
+      else process.env.INVITE_JOIN_URL = previous
+    }
+  })
+
   it('lets the Meta webhook verify handshake reach the route registered after it', async () => {
     const app = express()
     registerWhatsAppInboxLanding(app)

@@ -10,7 +10,6 @@ import {
   Badge,
   Button,
   Stack,
-  Select,
   Grid,
   SimpleGrid,
   Card,
@@ -44,7 +43,7 @@ import {
   IconMail,
   IconInbox,
 } from '@tabler/icons-react'
-import { fieldJobSourceLabel, fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
+import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceLabel, fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { formatUkTime } from '../../../../src/services/integrations/mailClock'
 import { StatTile } from '../../../shared/StatTile'
 import JobCardDetail from './JobCardDetail'
@@ -61,16 +60,28 @@ import {
   fieldJobAssigneeId,
   fieldJobCategory,
   fieldJobInput,
+  fieldJobOnWorkingList,
   fieldJobPriority,
   fieldJobUrgent,
   isFieldJobRun,
   type FieldJobCategory as JobCategory,
 } from '../../../../src/config/fieldJobCategory'
 import { IncomingJobs } from '../../../shared/operations/IncomingJobs'
-import { ATTENTION_WORDS, JOB_CATEGORY_WORDS, type AttentionItem, type JobDetailsInput, type JobReport } from '../../../shared/operations/operationsApi'
+import { JobMarkBadges } from '../../../shared/operations/JobMarkBadges'
+import {
+  ATTENTION_WORDS,
+  JOB_CATEGORY_WORDS,
+  JOB_MARKS,
+  type AttentionItem,
+  type JobDetailsInput,
+  type JobMark,
+  type JobReport,
+} from '../../../shared/operations/operationsApi'
 import { JobBoard } from '../../../shared/operations/JobBoard'
 import { jobClientWait } from '../../../shared/fieldJobOutcomes'
 import { DataTable, useClientList, useListState, type DataColumn } from '../../../shared/DataTable'
+import { inDateRange, ListFilters } from '../../../shared/ListFilters'
+import { enrolledJobMembers } from '../../../shared/jobPeople'
 import type { SortValue } from '../../../../src/config/listPage'
 
 const PAGE = 50
@@ -238,6 +249,13 @@ export default function JobCardsBoard() {
   const [loading, setLoading] = useState(true)
   const [jobsLoadError, setJobsLoadError] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<string | null>('all')
+  const [query, setQuery] = useState('')
+  const [sourceFilter, setSourceFilter] = useState<string | null>('all')
+  const [storeFilter, setStoreFilter] = useState<string | null>('all')
+  const [workerFilter, setWorkerFilter] = useState<string | null>('all')
+  const [fromDay, setFromDay] = useState('')
+  const [toDay, setToDay] = useState('')
+  const [storeChoices, setStoreChoices] = useState<Array<{ value: string; label: string }>>([])
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list')
   const [selectedJob, setSelectedJob] = useState<JobCard | null>(null)
   const [showNewJob, setShowNewJob] = useState(false)
@@ -255,6 +273,7 @@ export default function JobCardsBoard() {
   const [attention, setAttention] = useState<Map<string, AttentionItem>>(new Map())
     // Counts for every job, not only the newest ones loaded into the list.
   const [totals, setTotals] = useState<JobReport['counts'] | null>(null)
+  const [marks, setMarks] = useState<Record<string, JobMark[]>>({})
 
     useEffect(() => {
     const role = String(readActiveOrganization()?.role || '').toLowerCase()
@@ -309,6 +328,23 @@ export default function JobCardsBoard() {
         /* names stay as fallbacks */
       })
   }, [env.NEXT_PUBLIC_VC_REPO])
+
+  useEffect(() => {
+    if (!operations) return
+    operations
+      .stores()
+      .then((items) =>
+        setStoreChoices(
+          items
+            .filter((store) => store.storeNumber)
+            .map((store) => ({
+              value: store.storeNumber,
+              label: store.name ? `${store.storeNumber} · ${store.name}` : `Store ${store.storeNumber}`,
+            })),
+        ),
+      )
+      .catch(() => setStoreChoices([]))
+  }, [operations])
 
     // The backend address can change while a load is still running; only the newest load may fill the list.
   const fetchSeq = useRef(0)
@@ -507,7 +543,9 @@ export default function JobCardsBoard() {
       operations
         .jobReport()
         .then((report) => {
-          if (!cancelled) setTotals(report.counts)
+          if (cancelled) return
+          setTotals(report.counts)
+          setMarks(report.marksById || {})
         })
         .catch(() => {
           /* the tiles count the loaded jobs */
@@ -521,12 +559,43 @@ export default function JobCardsBoard() {
   const attentionOf = (job: JobCard) => attention.get(String(job.id))
   const needsAttention = (job: JobCard) => Boolean(attentionOf(job)) || jobCategory(job) === 'failed'
     const filteredJobs = jobs.filter((job) => {
-        if (statusFilter === 'all') return true
-        if (statusFilter === 'urgent') return fieldJobUrgent(job) && OPEN_FIELD_JOB_CATEGORIES.has(fieldJobCategory(job))
-        if (statusFilter === 'waiting') return isWaitingOverWeek(job)
-        if (statusFilter === 'pending') return jobCategory(job) === 'pending'
-        if (statusFilter === 'failed') return needsAttention(job)
-        return jobCategory(job) === statusFilter
+        if (statusFilter === 'urgent') {
+          if (!(fieldJobUrgent(job) && OPEN_FIELD_JOB_CATEGORIES.has(fieldJobCategory(job)))) return false
+        } else if (statusFilter === 'waiting') {
+          if (!isWaitingOverWeek(job)) return false
+        } else if (statusFilter === 'pending') {
+          if (jobCategory(job) !== 'pending') return false
+        } else if (statusFilter === 'failed') {
+          if (!needsAttention(job)) return false
+        } else if (statusFilter && statusFilter !== 'all' && jobCategory(job) !== statusFilter) {
+          return false
+        } else if ((!statusFilter || statusFilter === 'all') && !fieldJobOnWorkingList(job)) {
+          return false
+        }
+        const input = jobInput(job)
+        if (sourceFilter && sourceFilter !== 'all' && fieldJobSourceOf(input) !== sourceFilter) return false
+        if (storeFilter && storeFilter !== 'all' && String(input.storeNumber || '') !== storeFilter) return false
+        if (workerFilter && workerFilter !== 'all' && jobAssigneeId(job) !== workerFilter) return false
+        const booked = String(input.scheduledDate || '').slice(0, 10)
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(booked) ? booked : jobReceivedAt(job)
+        if (!inDateRange(day, fromDay, toDay)) return false
+        const words = query.trim().toLowerCase()
+        if (!words) return true
+        const who = jobAssigneeId(job)
+        const hay = [
+          jobNumberOf(input),
+          input.storeNumber,
+          input.clientName,
+          input.location,
+          input.description,
+          input.poNumber,
+          input.reference,
+          who ? memberNames[who] : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(words)
     })
   const categoryCounts = jobs.reduce<Record<BoardCategory, number>>(
     (counts, job) => {
@@ -556,7 +625,9 @@ export default function JobCardsBoard() {
   const workloadRows = Object.entries(teamWorkload).sort(
     (a, b) => b[1].active - a[1].active || a[0].localeCompare(b[0]),
   )
-  const listState = useListState({ resetKey: statusFilter })
+  const listState = useListState({
+    resetKey: JSON.stringify({ statusFilter, query, sourceFilter, storeFilter, workerFilter, fromDay, toDay }),
+  })
   const { items: listItems, paging: listPaging } = useClientList(filteredJobs, JOB_SORTS, listState)
     const assigneeName = (job: JobCard) => {
         const assigneeId = jobAssigneeId(job)
@@ -579,11 +650,12 @@ export default function JobCardsBoard() {
             Urgent
           </Badge>
         ) : null}
-        {priority === 'out_of_hours' && (
-          <Badge color="violet" variant="light">
+        {priority === 'out_of_hours' && !marks[String(job.id)]?.includes('out_of_hours') && (
+          <Badge color="indigo" variant="light">
             Out of hours
           </Badge>
         )}
+        <JobMarkBadges marks={marks[String(job.id)]?.filter((mark) => !(overdue && mark === 'waiting_week'))} />
                 {stuck && stuckWords && (
                     <Tooltip label={stuck.detail || stuck.headline} withArrow multiline maw={280}>
                         <Badge color={stuckWords.color} variant="outline">
@@ -598,7 +670,7 @@ export default function JobCardsBoard() {
           multiline
           maw={280}
         >
-          <Badge color={wait ? getStatusColor(job.status, state.workflowStage, state) : overdue ? 'grape' : words.color} variant="light">
+          <Badge color={wait ? getStatusColor(job.status, state.workflowStage, state) : overdue ? JOB_MARKS.waiting_week.color : words.color} variant="light">
             {wait ? wait.label : overdue ? 'Waiting over a week' : words.label}
           </Badge>
         </Tooltip>
@@ -768,24 +840,6 @@ export default function JobCardsBoard() {
             </Text>
                 </div>
                 <Group>
-                    <Select
-                        data-tour="jobs-filters"
-                        placeholder="Filter by status"
-                        value={statusFilter}
-                        onChange={setStatusFilter}
-                        data={[
-                            { value: 'all', label: 'All jobs' },
-                            { value: 'urgent', label: 'Urgent (open)' },
-                            { value: 'pending', label: 'Pending / unassigned' },
-                            { value: 'waiting', label: 'Waiting over a week' },
-                            { value: 'assigned', label: 'Assigned' },
-                            { value: 'active', label: 'In progress' },
-                            { value: 'on_hold', label: 'On hold' },
-                            { value: 'failed', label: 'Needs attention' },
-                            { value: 'completed', label: 'Completed' },
-                            { value: 'reconciled', label: 'Closed' },
-                        ]}
-                    />
                     <SegmentedControl
                         data-tour="jobs-display"
                         aria-label="Job list display"
@@ -820,6 +874,72 @@ export default function JobCardsBoard() {
                     )}
                 </Group>
             </Group>
+
+            <Box data-tour="jobs-filters" mb="md">
+              <ListFilters
+                surface="portal"
+                search={{ value: query, onChange: setQuery, placeholder: 'Job, store, client or place' }}
+                selects={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    data: [
+                      { value: 'all', label: 'All jobs' },
+                      { value: 'urgent', label: 'Urgent (open)' },
+                      { value: 'pending', label: 'Pending / unassigned' },
+                      { value: 'waiting', label: 'Waiting over a week' },
+                      { value: 'assigned', label: 'Assigned' },
+                      { value: 'active', label: 'In progress' },
+                      { value: 'on_hold', label: 'On hold' },
+                      { value: 'failed', label: 'Needs attention' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'reconciled', label: 'Closed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ],
+                    value: statusFilter,
+                    onChange: setStatusFilter,
+                  },
+                  {
+                    key: 'source',
+                    label: 'Source',
+                    data: FIELD_JOB_SOURCE_OPTIONS,
+                    value: sourceFilter,
+                    onChange: setSourceFilter,
+                  },
+                  {
+                    key: 'store',
+                    label: 'Store',
+                    data: [{ value: 'all', label: 'All stores' }, ...storeChoices],
+                    value: storeFilter,
+                    onChange: setStoreFilter,
+                    searchable: true,
+                  },
+                  {
+                    key: 'worker',
+                    label: 'Worker',
+                    data: [
+                      { value: 'all', label: 'Everyone' },
+                      ...enrolledJobMembers(teamMembers).map((member) => ({
+                        value: member.userId,
+                        label: member.displayName || memberNames[member.userId] || 'Team member',
+                      })),
+                    ],
+                    value: workerFilter,
+                    onChange: setWorkerFilter,
+                    searchable: true,
+                  },
+                ]}
+                dates={{
+                  from: fromDay,
+                  to: toDay,
+                  label: 'Booked day, or the day it came in',
+                  onChange: (nextFrom, nextTo) => {
+                    setFromDay(nextFrom)
+                    setToDay(nextTo)
+                  },
+                }}
+              />
+            </Box>
 
             <NewJobModal
                 opened={showNewJob}
@@ -1051,8 +1171,8 @@ export default function JobCardsBoard() {
             {!loading && !jobsLoadError && filteredJobs.length === 0 && (
                 <Paper p="xl" mt="md" radius="md" withBorder ta="center" style={{ backgroundColor: 'var(--mantine-color-default-hover)' }}>
                     <Text c="dimmed">
-                      {statusFilter !== 'all'
-                        ? 'No jobs match this filter. Choose another status to see more jobs.'
+                      {statusFilter !== 'all' || query.trim() || sourceFilter !== 'all' || storeFilter !== 'all' || workerFilter !== 'all' || fromDay || toDay
+                        ? 'No jobs match these filters. Clear them to see more jobs.'
                         : `No jobs here yet.${canCreate ? ' Use “New job” to create one.' : ''}`}
                     </Text>
                 </Paper>

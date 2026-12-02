@@ -6,6 +6,8 @@
   "server": {
     "allowNavigation": [
       "credentis.fly.dev",
+      "ldk-ifacilities-api.onrender.com",
+      "ldk-ifacilities-portal.onrender.com",
       "*.credentis.app",
       "*.credentis.co.zw",
       "*.ngrok-free.app",

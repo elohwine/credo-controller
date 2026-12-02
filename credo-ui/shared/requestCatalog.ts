@@ -452,8 +452,26 @@ export function requestKindLine(requestType: unknown, context?: Record<string, u
   return ''
 }
 
+/** An HSS (or the same) invoice already received for materials. It was not raised as a request to send. */
+export function receivedSupplierInvoice(row?: { context_json?: string; context?: Record<string, unknown> } | null): boolean {
+  if (!row) return false
+  const direct = row.context && String(row.context.justificationRef || '')
+  if (direct && direct.startsWith('hss-invoice:')) return true
+  if (!row.context_json) return false
+  try {
+    const parsed = JSON.parse(row.context_json) as { justificationRef?: string }
+    return String(parsed?.justificationRef || '').startsWith('hss-invoice:')
+  } catch {
+    return false
+  }
+}
+
 /** Status words and colour for a request a person raised, as both apps show them. */
-export function requestStatusWords(status: unknown): { label: string; color: string } {
+export function requestStatusWords(
+  status: unknown,
+  row?: { context_json?: string; context?: Record<string, unknown> } | null,
+): { label: string; color: string } {
+  if (receivedSupplierInvoice(row)) return { label: 'Invoice received', color: 'teal' }
   switch (normalize(status)) {
     case 'draft':
       return { label: 'Not sent yet', color: 'gray' }

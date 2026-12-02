@@ -1342,4 +1342,4 @@ export function moneyInKindWord(link: { sector?: string } | undefined): string {
 export { xeroBooksLine } from '../../../shared/connected/xeroBooksLine'
 
 /** Words for requests a person raises from Home live with the shared Request catalogue. */
-export { requestKindLabel, requestKindLine, requestStatusWords, resendStatusWords } from '../../lib/requestCatalog'
+export { receivedSupplierInvoice, requestKindLabel, requestKindLine, requestStatusWords, resendStatusWords } from '../../lib/requestCatalog'

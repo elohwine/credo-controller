@@ -73,7 +73,7 @@ export function bestEmailDescription(messages: JobEmailInput[]): string | undefi
  * The reading of an email's files the jobs currently hold. Raise it when the rules change (a format
  * that was skipped, a limit that was too small) and the next mailbox read checks every job again.
  */
-export const EMAIL_FILES_READING = 5
+export const EMAIL_FILES_READING = 7
 
 export const JOB_FILE_LIMITS = {
   /** One file. A phone photo or a scanned PO fits; a long video does not. */
@@ -88,6 +88,7 @@ const BY_EXTENSION: Record<string, string> = {
   pdf: 'application/pdf',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  jpe: 'image/jpeg',
   jfif: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
@@ -209,7 +210,8 @@ export function decideEmailFile(file: EmailFileCandidate, kept: { files: number;
   const filename = (String(file.filename || '').trim() || 'attachment').slice(0, 255)
   const mediaType = jobFileType(filename, file.contentType || undefined, bytes)
   if (!mediaType) return { skipped: 'type' }
-  if (file.isInline && mediaType.startsWith('image/') && (bytes.length < 30_000 || /logo|signature|icon|banner|exclaimer/i.test(filename))) {
+  // A signature is named like a logo, or is only a few kilobytes. A photo pasted into the mail is larger and is kept.
+  if (file.isInline && mediaType.startsWith('image/') && (/logo|signature|icon|banner|exclaimer/i.test(filename) || bytes.length < 8_000)) {
     return {}
   }
   if (bytes.length > JOB_FILE_LIMITS.fileBytes) return { skipped: 'size' }

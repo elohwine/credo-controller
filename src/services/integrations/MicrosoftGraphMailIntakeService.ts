@@ -37,8 +37,8 @@ import { operationsRegisterService } from '../OperationsRegisterService'
 import { jobIntakeRepository, type JobIntakeAttachmentInput, type JobMailMessage } from '../../persistence/JobIntakeRepository'
 import { decideEmailFile, EMAIL_FILES_READING, readJobEmail } from './jobEmailContent'
 import { originalMailStamp } from './mailClock'
-import { isAwayReply, isMailReply, mailSubjectBare, parseJobEmail, storeFromFileNames } from './jobEmailParser'
-import { readPoDocument, type PoDocument } from './poDocumentReader'
+import { isAwayReply, isMailReply, labelledWorkDescription, mailSubjectBare, parseJobEmail, storeFromFileNames } from './jobEmailParser'
+import { pdfText, readPoDocument, type PoDocument } from './poDocumentReader'
 import { emailSubjectLine } from '../../config/fieldJobSource'
 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
@@ -194,22 +194,48 @@ const NOT_A_JOB_HOST = /(^|\.)(hss\.com|microsoft\.com|netgiant\.com|thehireserv
 /** Remittances, invoice queries and paperwork notices: money mail about work already done, not a new job. */
 const NOT_A_JOB_SENDER = /^(payment-?advice|paymentadvice|remittance|accounting|accounts|accounts-?payable|financial\.documents|invoices?)$/i
 const NOT_A_JOB_SUBJECT =
-  /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement\b|nationwide documents|action required: you have contracts ending)|\boverages\b/i
+  /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement\b|nationwide documents|action required: you have contracts ending|quote\b|quotation\b|ppm$)|\boverages\b|security alert|unusual sign-in|sign-in activity/i
 
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
   const name = sender.split('@')[0] || ''
   const host = sender.split('@')[1] || ''
+  const display = String(message.from?.emailAddress?.name || '')
   const subject = String(message.subject || '')
   return (
     Boolean(message.isDraft) ||
     /(^|[._+-])(no-?reply|do-?not-?reply|postmaster|mailer-daemon)([._+-]|$)/.test(name) ||
     NOT_A_JOB_HOST.test(host) ||
     NOT_A_JOB_SENDER.test(name) ||
+    /hss proservice|microsoft security|microsoft account team/i.test(display) ||
     NOT_A_JOB_SUBJECT.test(emailSubjectLine(subject)) ||
     /^\[do not reply\]/i.test(subject) ||
     /\b(up to \d+% off|price adjustment)\b/i.test(subject)
   )
+}
+
+/**
+ * Mail that is not a job to book: the machine mail above, a quote sent for review, a PPM
+ * "completed tasks / not executed" report, or an office note asking someone to check invoices.
+ * A store email that names an order number is still a job.
+ */
+/** Hire-desk mail. An invoice from here is a materials purchase, never a field job. */
+export function isHssSender(message: Pick<GraphMessage, 'from'>): boolean {
+  const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
+  const host = sender.split('@')[1] || ''
+  const display = String(message.from?.emailAddress?.name || '')
+  return /(^|\.)(hss\.com|thehireservicecompany\.com)$/i.test(host) || /hss proservice/i.test(display)
+}
+
+export function emailIsNotAJob(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject' | 'body'>): boolean {
+  if (isAutomatedMessage(message)) return true
+  const subject = emailSubjectLine(String(message.subject || ''))
+  const body = String(message.body?.content || '')
+  if (/please find attached (your latest statement|quote\b)/i.test(body) && !/\d{6,}/.test(subject)) return true
+  if (/completed tasks/i.test(body) && /not executed/i.test(body) && !/\d{6,}/.test(subject)) return true
+  // "Could you please review the below queries" about invoices is paperwork, not a job to book.
+  if (/review the below queries/i.test(body) && /\binvoices?\b/i.test(body) && !/\d{6,}/.test(subject)) return true
+  return false
 }
 
 /** Only a link that opens the email in Outlook on the web is kept (LDK's rule). */
@@ -355,6 +381,7 @@ export class MicrosoftGraphMailIntakeService {
       const { jobIntakeOpeningService } = await import('../JobIntakeOpeningService')
       jobIntakeOpeningService.keepEmailDescriptions(config.orgTenantId)
       jobIntakeOpeningService.keepEmailFields(config.orgTenantId)
+      jobIntakeOpeningService.keepEmailPriorities(config.orgTenantId)
       await jobIntakeOpeningService.closeMailThatIsNotAJob(config.orgTenantId)
       await this.readFolder(config, config.folder, config.mailbox, result, (message) => this.importMessage(config, message))
       if (config.readSent) {
@@ -371,6 +398,14 @@ export class MicrosoftGraphMailIntakeService {
       result.error = message
     }
     // Files are checked even when the inbox read failed, so a photo is not stuck behind a bad page.
+    try {
+      // Purchases recorded before their job existed go under it now; then new invoices are read.
+      const { workflowHandoffService } = await import('../workflow/WorkflowHandoffService')
+      workflowHandoffService.linkMaterialsInvoices(config.orgTenantId)
+      await this.catchUpHssInvoices(config)
+    } catch {
+      /* an invoice already in the mailbox is tried again on the next read */
+    }
     try {
       await this.catchUpFiles(config)
     } catch {
@@ -521,7 +556,12 @@ export class MicrosoftGraphMailIntakeService {
     config: MailIntakeConfig,
     message: GraphMessage,
   ): Promise<'imported' | 'repeats' | 'replies' | 'alreadySaved' | 'skipped' | 'failed'> {
-    if (isAutomatedMessage(message)) return 'skipped'
+    // An HSS invoice is a purchase of materials for the job at that store, not a job of its own.
+    if (isHssSender(message)) {
+      await this.recordHssMaterials(config, message).catch(() => undefined)
+      return 'skipped'
+    }
+    if (emailIsNotAJob(message)) return 'skipped'
     const sourceMessageId = String(message.internetMessageId || message.id).slice(0, 500)
     const db = DatabaseManager.getDatabase()
     const known = db
@@ -568,7 +608,8 @@ export class MicrosoftGraphMailIntakeService {
         reference: fromDocument?.poNumber || parsed.poNumber || `EM-${Date.now()}-${randomUUID().slice(0, 6)}`,
         ...links,
         poNumber: fromDocument?.poNumber || parsed.poNumber,
-        description: fromDocument?.description || read.description,
+        // A "Description:" line the sender wrote wins. Otherwise the purchase order's fault, then the email's own words.
+        description: labelledWorkDescription(read.bodyText) || fromDocument?.description || read.description,
         clientName: fromDocument?.customerName || links.clientName || message.from?.emailAddress?.name || undefined,
         // The file the description, store and address were read from, so the job can say so.
         ...(fromDocument
@@ -578,6 +619,7 @@ export class MicrosoftGraphMailIntakeService {
         amount: parsed.amount || 0,
         currency: parsed.currency || 'USD',
         callOut: parsed.callOut,
+        ...(parsed.priority ? { priority: parsed.priority } : {}),
         sourceType: 'email' as const,
         sourceMessageId,
         sourceSender: read.sender || undefined,
@@ -781,18 +823,38 @@ export class MicrosoftGraphMailIntakeService {
       let item = listed
       const isFile = item['@odata.type'] === '#microsoft.graph.fileAttachment'
       const isItem = item['@odata.type'] === '#microsoft.graph.itemAttachment'
-      if (isFile && !item.contentBytes && item.id) {
+      if (isFile && item.id) {
         const fileUrl = `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(item.id)}`
-        try {
-          item = (await this.graph(config, fileUrl)) as typeof item
-        } catch {
-          item = listed
+        // The message's attachment list stops a file at 128KB. The file's own address has the rest,
+        // and a file over 3 MB is only available as the raw bytes.
+        const held = (value?: string) => {
+          if (!value) return 0
+          try {
+            return Buffer.from(value, 'base64').length
+          } catch {
+            return 0
+          }
         }
-        // Graph will not put a file over 3 MB in the JSON. The same address with /$value is the file itself.
-        if (!item.contentBytes) {
+        const short = (value?: string, size?: number) => {
+          const have = held(value)
+          const full = Number(size || 0)
+          // The list also reports 128KB for a longer file, so that exact length is read again in full.
+          return !have || full > have || have === 131072
+        }
+        if (short(item.contentBytes, item.size)) {
+          try {
+            const full = (await this.graph(config, fileUrl)) as typeof item
+            if (held(full.contentBytes) > held(item.contentBytes)) item = { ...item, ...full }
+          } catch {
+            item = listed
+          }
+        }
+        if (short(item.contentBytes, item.size)) {
           const bytes = await this.graphBytes(config, `${fileUrl}/$value`)
-          if (!bytes?.length) throw new Error(`The file ${String(item.name || 'attachment')} could not be read.`)
-          item = { ...item, contentBytes: bytes.toString('base64'), isInline: false }
+          if (!bytes?.length && !item.contentBytes) throw new Error(`The file ${String(item.name || 'attachment')} could not be read.`)
+          if (bytes && bytes.length > held(item.contentBytes)) {
+            item = { ...item, contentBytes: bytes.toString('base64'), isInline: false }
+          }
         }
       }
       if (isItem && item.id) {
@@ -826,6 +888,66 @@ export class MicrosoftGraphMailIntakeService {
       kept.push({ filename: decision.keep.filename, mediaType: decision.keep.mediaType, contentBase64: decision.keep.contentBase64 })
     }
     return { attachments: kept, left }
+  }
+
+  /**
+   * Invoices the mailbox already passed are not in the next delta. A short search picks them up.
+   * Each invoice is recorded once, so running this on every read does not raise a second purchase.
+   */
+  private async catchUpHssInvoices(config: MailIntakeConfig): Promise<void> {
+    const token = await this.accessToken(config)
+    const me = this.userPath(config, token.delegated)
+    const page = (await this.graph(
+      config,
+      `${GRAPH}/${me}/messages?$search=${encodeURIComponent('"from:hss.com"')}&$select=${SELECT}&$top=25`,
+    )) as { value?: GraphMessage[] }
+    for (const message of page.value || []) {
+      if (!message.id || !isHssSender(message)) continue
+      await this.recordHssMaterials(config, message)
+    }
+  }
+
+  /**
+   * Read HSS paper from the hire desk. An invoice is recorded as materials for the job at that store, with
+   * the invoice kept among the job's files. A delivery or collection note has no price: it is kept among the
+   * files of the job at the store whose postcode is the site's. Never opens a job.
+   */
+  private async recordHssMaterials(config: MailIntakeConfig, message: GraphMessage): Promise<void> {
+    const { attachments } = await this.attachments(config, message.id)
+    const { workflowHandoffService } = await import('../workflow/WorkflowHandoffService')
+    const invoice = await this.documentDetails(attachments)
+    if (invoice?.kind === 'hss_invoice' && invoice.amount) {
+      const result = workflowHandoffService.recordMaterialsInvoice({
+        orgTenantId: config.orgTenantId,
+        invoiceNumber: invoice.invoiceNumber,
+        storeNumber: invoice.storeNumber,
+        customerOrder: invoice.poNumber,
+        customerName: invoice.customerName,
+        accountNumber: invoice.accountNumber,
+        description: invoice.description,
+        amount: invoice.amount,
+        currency: 'GBP',
+        supplier: 'HSS',
+        siteAddress: invoice.siteAddress,
+        lines: invoice.lines,
+        files: attachments.map((item) => ({
+          filename: item.filename,
+          mediaType: item.mediaType,
+          contentBase64: item.contentBase64,
+        })),
+      })
+      if (result.intakeId && attachments.length) {
+        jobIntakeRepository.addAttachments(config.orgTenantId, result.intakeId, attachments)
+      }
+      return
+    }
+    for (const file of attachments.filter((item) => item.mediaType === 'application/pdf' || /\.pdf$/i.test(item.filename))) {
+      const text = await pdfText(Buffer.from(file.contentBase64, 'base64')).catch(() => '')
+      if (!/\b(collection|delivery) note\b/i.test(text)) continue
+      const store = operationsRegisterService.matchStore(config.orgTenantId, { text })
+      const job = store ? workflowHandoffService.jobAtStore(config.orgTenantId, store.storeNumber) : undefined
+      if (job?.intakeId) jobIntakeRepository.addAttachments(config.orgTenantId, job.intakeId, [file])
+    }
   }
 
   /**

@@ -16,6 +16,20 @@ export interface ParsedJobEmail {
   amount?: number
   currency?: string
   callOut: boolean
+  /** Set when the sender wrote that the work is outside normal hours ("(OOH)", "out of hours"). */
+  priority?: 'out_of_hours'
+}
+
+const OUT_OF_HOURS = /\b(?:out[\s_-]?of[\s_-]?hours|ooh)\b/i
+
+/**
+ * An email that says the work is out of hours, in its subject or in what the sender wrote
+ * (not the quoted mail below it). The time the email arrived says nothing about it.
+ */
+export function emailIsOutOfHours(subject: string | undefined, body: string | undefined, contentType?: string): boolean {
+  if (OUT_OF_HOURS.test(String(subject || ''))) return true
+  const text = emailBodyText(body || '', contentType)
+  return OUT_OF_HOURS.test(readRequest(text).part)
 }
 
 const PROBLEM_TYPES: Array<[RegExp, string]> = [
@@ -155,6 +169,16 @@ function workLines(lines: string[]): string | undefined {
  * When the sender wrote nothing above the forward, the forwarded email's words are used.
  * Undefined when the email is only a greeting and a signature.
  */
+const LABELLED_WORK =
+  /(?:^|\n)\s*(?:description|fault|problem|work required|details|scope|special instructions)\s*[:\-]\s*([^\n]+)/i
+
+/** A "Description:" or "Fault:" line the sender wrote. A sentence with no label is not this. */
+export function labelledWorkDescription(body: string, contentType?: string): string | undefined {
+  const labelled = LABELLED_WORK.exec(emailBodyText(body || '', contentType))?.[1]?.trim()
+  if (!labelled || isSignatureLine(labelled)) return undefined
+  return labelled.slice(0, 4000)
+}
+
 export function emailBodyDescription(body: string, contentType?: string): string | undefined {
   return readRequest(emailBodyText(body || '', contentType)).description
 }
@@ -165,8 +189,7 @@ export function emailBodyDescription(body: string, contentType?: string): string
  */
 function readRequest(text: string): { description?: string; part: string } {
   const parts = emailParts(text)
-  const labeled = /(?:^|\n)\s*(?:description|fault|problem|work required|details|scope|special instructions)\s*[:\-]\s*([^\n]+)/i.exec(text)
-  const labelled = labeled?.[1]?.trim()
+  const labelled = LABELLED_WORK.exec(text)?.[1]?.trim()
   if (labelled && !isSignatureLine(labelled)) {
     const part = parts.find((lines) => lines.some((line) => line.includes(labelled))) || parts[0]
     return { description: labelled.slice(0, 4000), part: aboveSignOff(part) }
@@ -290,5 +313,6 @@ export function parseJobEmail(subject: string, body: string, contentType?: strin
     amount: amountMatch ? Number(amountMatch[2].replace(/,/g, '')) || undefined : undefined,
     currency: currencyCode === 'R' ? 'ZAR' : currencyCode === '$' ? 'USD' : currencyCode,
     callOut: /\b(call[\s-]?out|urgent|emergency|asap)\b/i.test(all),
+    ...(emailIsOutOfHours(subject, body, contentType) ? { priority: 'out_of_hours' as const } : {}),
   }
 }

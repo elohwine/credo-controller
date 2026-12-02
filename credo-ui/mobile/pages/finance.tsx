@@ -96,8 +96,9 @@ import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
-import { fieldJobCategory, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
-import { fieldJobSourceOf } from '../../../src/config/fieldJobSource'
+import { FIELD_JOB_CATEGORY_LABELS, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
+import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
+import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
 import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel'
@@ -242,9 +243,10 @@ import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
+import { JobActivityLog } from '../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
+import { canAddFilesForOthers, seesJobOffice, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../shared/operations/EmailJobFiles'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../shared/operations/openIntakeFile'
@@ -583,6 +585,7 @@ function JobEvidenceTabs({
   onRefresh,
   details,
   canAttach,
+  detailsOnly,
   operations,
   notify,
   emails,
@@ -596,6 +599,8 @@ function JobEvidenceTabs({
   onRefresh: () => Promise<void>
   details: React.ReactNode
   canAttach?: boolean
+  /** A worker sees the details timeline only, so they can carry out the step. */
+  detailsOnly?: boolean
   operations?: OperationsApi | null
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
   /** An emailed job: the original email under Details, the whole conversation under History. */
@@ -613,6 +618,9 @@ function JobEvidenceTabs({
   const auditTrail = buildJobAuditTrail(run, orgMembers)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
   const [replacing, setReplacing] = useState(false)
+  useEffect(() => {
+    if (detailsOnly && tab !== 'details') onTab('details')
+  }, [detailsOnly, tab, onTab])
   const openPhoto = (photo: JobSheetPhoto) => {
     const lines = [
       photo.deviceAt || photo.capturedAt
@@ -734,6 +742,7 @@ function JobEvidenceTabs({
             receipts: sheets.receiptCount + sheets.addedDocuments.length,
             documents: sheets.records.length + emailJobDocuments(emailFiles).length,
             documentsLabel: 'Documents',
+            panels: detailsOnly ? ['details'] : undefined,
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={MOBILE_DETAIL_TAB_ICONS[item.key]}>
               {item.label}
@@ -970,7 +979,8 @@ function JobEvidenceTabs({
                 notify={notify}
               />
             )}
-            <JobAuditTrailPanel trail={buildJobAuditTrail(run, orgMembers)} compact embedded />
+            <JobActivityLog api={operations || null} jobId={run?.id ? String(run.id) : undefined} surface="phone" refreshKey={run} />
+            <JobAuditTrailPanel trail={auditTrail} compact embedded showSteps={false} />
           </Stack>
         </Tabs.Panel>
       </Tabs>
@@ -2626,6 +2636,13 @@ export default function FinancePage() {
   const [fieldAttention, setFieldAttention] = useState<Map<string, AttentionItem>>(new Map())
   const [fieldAttentionOnly, setFieldAttentionOnly] = useState(false)
   const [fieldUrgentOnly, setFieldUrgentOnly] = useState(false)
+  const [fieldQuery, setFieldQuery] = useState('')
+  const [fieldSource, setFieldSource] = useState<string | null>('all')
+  const [fieldStatus, setFieldStatus] = useState<string | null>('all')
+  const [fieldStore, setFieldStore] = useState<string | null>('all')
+  const [fieldWorker, setFieldWorker] = useState<string | null>('all')
+  const [fieldFrom, setFieldFrom] = useState('')
+  const [fieldTo, setFieldTo] = useState('')
   useEffect(() => {
     if (!router.isReady) return
     if (router.query.attention === '1') setFieldAttentionOnly(true)
@@ -3433,6 +3450,16 @@ export default function FinancePage() {
     ensureOrgContextForRequisition,
     canLoadFinance,
   ])
+
+  // A worker opens the one job they were sent. The jobs board, money and the other jobs stay closed.
+  useEffect(() => {
+    if (typeof window === 'undefined' || seesJobOffice(getOrgRoleClaim())) return
+    const onField = String(router.query.tab || '').toLowerCase() === 'field'
+    const runId = onField
+      ? normalizeRunId(typeof router.query.runId === 'string' ? router.query.runId : null)
+      : null
+    if (!runId) void router.replace('/inbox')
+  }, [router, router.query.tab, router.query.runId])
 
   // The inbox's "Opening the job…" screen hands over to this screen's own one as soon as it draws.
   const unblockScreen = useUiStore((state) => state.unblock)
@@ -5364,8 +5391,8 @@ export default function FinancePage() {
       title: row.title || 'Purchase request',
       flowLabel: FINANCE_FLOW_WORDS.purchase.label,
       flowColor: FINANCE_FLOW_WORDS.purchase.color,
-      status: requestStatusWords(row.status).label,
-      statusColor: requestStatusWords(row.status).color,
+      status: requestStatusWords(row.status, row).label,
+      statusColor: requestStatusWords(row.status, row).color,
       dateLabel: formatTxnTime(row.updated_at || row.updatedAt || row.created_at || row.createdAt) || undefined,
       note: relatedWorkLine(row.family),
       amountLabel: row.amount != null ? fmt(Number(row.amount), row.currency || 'USD') : undefined,
@@ -5382,9 +5409,46 @@ export default function FinancePage() {
     return priority === 'urgent' || (!priority && fieldJobUrgent(run))
   }
   const fieldUrgentCount = fieldRuns.filter(fieldRunIsUrgent).length
+  const fieldStoreChoices = Array.from(
+    fieldRuns.reduce((choices: Map<string, { value: string; label: string }>, run: any) => {
+      const number = String((run.output?.workflowInput || run.input || {}).storeNumber || '').trim()
+      if (number && !choices.has(number)) choices.set(number, { value: number, label: `Store ${number}` })
+      return choices
+    }, new Map()),
+    ([, choice]) => choice,
+  ).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
+  const fieldFiltersOn = Boolean(
+    fieldQuery.trim() ||
+      (fieldSource && fieldSource !== 'all') ||
+      (fieldStatus && fieldStatus !== 'all') ||
+      (fieldStore && fieldStore !== 'all') ||
+      (fieldWorker && fieldWorker !== 'all') ||
+      fieldFrom ||
+      fieldTo ||
+      fieldAttentionOnly ||
+      fieldUrgentOnly,
+  )
   const fieldListRows: FinanceListRow[] = fieldRuns
     .filter((run: any) => !fieldAttentionOnly || fieldRunNeedsAttention(run))
     .filter((run: any) => !fieldUrgentOnly || fieldRunIsUrgent(run))
+    .filter((run: any) => {
+      const input = run.output?.workflowInput || run.input || {}
+      if (fieldStatus && fieldStatus !== 'all' && fieldJobCategory(run) !== fieldStatus) return false
+      if ((!fieldStatus || fieldStatus === 'all') && !fieldJobOnWorkingList(run)) return false
+      if (fieldSource && fieldSource !== 'all' && fieldJobSourceOf(input) !== fieldSource) return false
+      if (fieldStore && fieldStore !== 'all' && String(input.storeNumber || '') !== fieldStore) return false
+      if (fieldWorker && fieldWorker !== 'all' && fieldJobAssigneeId(run) !== fieldWorker) return false
+      const booked = String(input.scheduledDate || '').slice(0, 10)
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(booked) ? booked : String(run.createdAt || run.created_at || '')
+      if (!inDateRange(day, fieldFrom, fieldTo)) return false
+      const words = fieldQuery.trim().toLowerCase()
+      if (!words) return true
+      return [jobNumberOf(input), input.storeNumber, input.clientName, input.location, input.description, input.poNumber, input.reference]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(words)
+    })
     .map((run: any) => {
     const stage = String(run.output?.workflowStage || run.output?.stage || run.status || '').toUpperCase()
     const words = JOB_CATEGORY_WORDS[fieldJobCategory(run)]
@@ -5402,7 +5466,7 @@ export default function FinancePage() {
         const priority = fieldJobPriority(run)
         if (!closed && (priority === 'urgent' || (!priority && fieldJobUrgent(run))))
           return { label: 'Urgent', color: 'red' }
-        if (!closed && priority === 'out_of_hours') return { label: 'Out of hours', color: 'violet' }
+        if (!closed && priority === 'out_of_hours') return { label: 'Out of hours', color: 'indigo' }
         const stuck = fieldAttention.get(String(run.id))
         if (!stuck) return undefined
         const words = ATTENTION_WORDS[stuck.kind]
@@ -5574,7 +5638,16 @@ export default function FinancePage() {
           </Stack>
         </Alert>
       )}
-      <Stack gap="md" px="md" pt="md" style={inboxTask ? { display: 'none' } : undefined}>
+      <Stack
+        gap="md"
+        px="md"
+        pt="md"
+        style={
+          inboxTask || (typeof window !== 'undefined' && !seesJobOffice(getOrgRoleClaim()))
+            ? { display: 'none' }
+            : undefined
+        }
+      >
         {/* Header */}
         <Group justify="space-between" align="center">
           <Box>
@@ -6044,6 +6117,62 @@ export default function FinancePage() {
               )}
 
               <Box style={fieldView === 'jobs' ? undefined : { display: 'none' }} data-tour="job-list">
+              <Box mb="sm" data-tour="jobs-filters">
+                <ListFilters
+                  surface="phone"
+                  search={{ value: fieldQuery, onChange: setFieldQuery, placeholder: 'Job, store, client or place' }}
+                  selects={[
+                    {
+                      key: 'status',
+                      label: 'Status',
+                      data: [
+                        { value: 'all', label: 'All jobs' },
+                        ...Object.entries(FIELD_JOB_CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+                      ],
+                      value: fieldStatus,
+                      onChange: setFieldStatus,
+                    },
+                    {
+                      key: 'source',
+                      label: 'Source',
+                      data: FIELD_JOB_SOURCE_OPTIONS,
+                      value: fieldSource,
+                      onChange: setFieldSource,
+                    },
+                    {
+                      key: 'store',
+                      label: 'Store',
+                      data: [{ value: 'all', label: 'All stores' }, ...fieldStoreChoices],
+                      value: fieldStore,
+                      onChange: setFieldStore,
+                      searchable: true,
+                    },
+                    {
+                      key: 'worker',
+                      label: 'Worker',
+                      data: [
+                        { value: 'all', label: 'Everyone' },
+                        ...enrolledJobMembers(orgMembers).map((member) => ({
+                          value: member.userId,
+                          label: member.displayName || member.phone || 'Team member',
+                        })),
+                      ],
+                      value: fieldWorker,
+                      onChange: setFieldWorker,
+                      searchable: true,
+                    },
+                  ]}
+                  dates={{
+                    from: fieldFrom,
+                    to: fieldTo,
+                    label: 'Booked day, or the day it came in',
+                    onChange: (nextFrom, nextTo) => {
+                      setFieldFrom(nextFrom)
+                      setFieldTo(nextTo)
+                    },
+                  }}
+                />
+              </Box>
               {(fieldAttention.size > 0 || fieldUrgentCount > 0) && (
                 <Group mb="sm" gap="xs" data-tour="jobs-filters">
                   {fieldAttention.size > 0 && (
@@ -6110,11 +6239,11 @@ export default function FinancePage() {
                         <IconReceipt size={28} />
                       </ThemeIcon>
                       <Text fw={600} c="dimmed">
-                        {fieldAttentionOnly || fieldUrgentOnly ? 'No jobs match this filter' : 'No jobs yet'}
+                        {fieldFiltersOn ? 'No jobs match these filters' : 'No jobs yet'}
                       </Text>
                       <Text size="sm" c="dimmed" ta="center">
-                        {fieldAttentionOnly || fieldUrgentOnly
-                          ? 'Choose “Show all jobs” to return to the full list.'
+                        {fieldFiltersOn
+                          ? 'Clear the filters to see the full list.'
                           : 'Jobs assigned to you, or created by your organization, will show up here.'}
                       </Text>
                     </Stack>
@@ -8558,6 +8687,10 @@ export default function FinancePage() {
         onClose={() => {
           if (feptActionLoading || fieldStepSavedRunId) return
           if (returnToInbox()) return
+          if (!seesJobOffice(getOrgRoleClaim())) {
+            void router.replace('/inbox')
+            return
+          }
           setSelectedFieldRun(null)
           setFieldJobTab('details')
           if (window.history.state?.credentisSheet) return
@@ -8675,7 +8808,7 @@ export default function FinancePage() {
                     footer={
                       !['completed', 'reconciled', 'cancelled'].includes(String(run.status || '').toLowerCase()) ? (
                         fieldJobPriority(run) === 'out_of_hours' ? (
-                          <Badge color="violet" variant="light" mt="xs">
+                          <Badge color="indigo" variant="light" mt="xs">
                             Out of hours
                           </Badge>
                         ) : fieldJobUrgent(run) ? (
@@ -9040,6 +9173,7 @@ export default function FinancePage() {
                           !['CANCELLED', 'REVOKED'].includes(stage) &&
                           String(run.status || '').toLowerCase() !== 'cancelled'
                         }
+                        detailsOnly={!seesJobOffice(myRole)}
                         operations={phoneOperations}
                         notify={phoneNotify}
                         emails={
@@ -9137,8 +9271,10 @@ export default function FinancePage() {
                               names={Object.fromEntries(
                                 orgMembers.map((m) => [m.userId, m.displayName || m.phone || 'Team member']),
                               )}
-                              onOpenStore={(storeNumber) =>
-                                void router.push(`/registers?store=${encodeURIComponent(storeNumber)}`)
+                              onOpenStore={
+                                seesJobOffice(myRole)
+                                  ? (storeNumber) => void router.push(`/registers?store=${encodeURIComponent(storeNumber)}`)
+                                  : undefined
                               }
                               onSaved={async () => {
                                 phoneNotify('Saved on this job.', 'success')
@@ -9155,7 +9291,7 @@ export default function FinancePage() {
                                 <Text size="sm">{runRef}</Text>
                               </Box>
                             )}
-                            {priceState.canSet && (
+                            {seesJobOffice(myRole) && priceState.canSet && (
                               <Box>
                                 <Text size="sm" c="dimmed">
                                   Price and payment
@@ -9175,7 +9311,7 @@ export default function FinancePage() {
                                 )}
                               </Box>
                             )}
-                            {(run.output?.ack || run.output?.payment?.status === 'triggered') && (
+                            {seesJobOffice(myRole) && (run.output?.ack || run.output?.payment?.status === 'triggered') && (
                               <Box>
                                 <Text size="sm" fw={600}>
                                   Sign-off and payment
@@ -9293,7 +9429,7 @@ export default function FinancePage() {
           <Stack gap="md">
           {chainRequest && (
             <DetailStatusCard
-              status={requestStatusWords(chainRequest.status).label}
+              status={requestStatusWords(chainRequest.status, chainRequest).label}
               amount={chainRequest.amount}
               currency={chainRequest.currency}
               lines={chainRequest.description ? [{ text: chainRequest.description }] : []}

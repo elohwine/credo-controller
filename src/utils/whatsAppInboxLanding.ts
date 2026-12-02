@@ -64,7 +64,7 @@ const JOIN_COPY: LandingCopy = {
   title: `Join on ${PRODUCT_NAME}`,
   heading: 'You were invited',
   body: `Open the ${PRODUCT_NAME} app to confirm your name and choose your own PIN.`,
-  hint: `If nothing happens, install the ${PRODUCT_NAME} app and tap this link again. The link works once and expires after 7 days.`,
+  hint: `This link stays open for 7 days. If you already have a PIN, sign in with it.`,
 }
 
 function landingHtml(params: URLSearchParams, packageName: string, copy: LandingCopy = INBOX_COPY): string {
@@ -117,6 +117,25 @@ export function registerWhatsAppInboxLanding(app: Express): void {
     res.type('html').send(landingHtml(params, packageName, copy))
   }
   app.get('/inbox', (req: Request, res: Response) => send(res, inboxQuery(req.query), INBOX_COPY))
-  // Member invite links from WhatsApp/SMS land here and hand the one-time code to the app's join page.
-  app.get('/login/join', (req: Request, res: Response) => send(res, inviteQuery(req.query), JOIN_COPY))
+  // Member invite links from WhatsApp land here. When the join page lives on the organisation's
+  // own site, send the person there so the 7-day link is read where the invite was saved.
+  app.get('/login/join', (req: Request, res: Response) => {
+    const params = inviteQuery(req.query)
+    const join = process.env.INVITE_JOIN_URL
+    if (join && params.get('code')) {
+      try {
+        const target = new URL(join)
+        if (target.protocol === 'https:') {
+          target.searchParams.set('code', params.get('code') as string)
+          res.setHeader('Cache-Control', 'no-store')
+          res.setHeader('Referrer-Policy', 'no-referrer')
+          res.redirect(302, target.toString())
+          return
+        }
+      } catch {
+        // Fall through to the page below when the join address is not a usable URL.
+      }
+    }
+    send(res, params, JOIN_COPY)
+  })
 }

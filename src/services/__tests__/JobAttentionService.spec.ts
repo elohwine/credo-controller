@@ -389,4 +389,23 @@ describe('Stuck job alerts', () => {
       'Job PO-MAIL is late',
     )
   })
+
+  it('tells the worker already at a store, and the office, once, when another job comes in for that store', () => {
+    restores.push(jest.spyOn(Date, 'now').mockReturnValue(TUESDAY.getTime()))
+    addJob('RUN-ON', { poNumber: 'PO-ON', storeNumber: '536', assigneeId: 'u-farai' }, 'paused', ago(TUESDAY, 3 * HOUR), {
+      assignment: { assigneeId: 'u-farai' },
+      workflowStage: 'IN_PROGRESS',
+    })
+    step('RUN-ON', ago(TUESDAY, HOUR))
+    addJob('RUN-NEW', { poNumber: 'PO-NEW', storeNumber: '536', sourceType: 'email' }, 'paused', ago(TUESDAY, HOUR))
+
+    service.sweepOrganisation(ORG, TUESDAY)
+    for (const wallet of [OWNER_WALLET, WORKER_WALLET]) {
+      const card = cardsFor(wallet).find((entry) => entry.title === 'Another job at store 536')
+      expect(card?.body).toMatch(/Job PO-NEW came in for store 536\..*already on job PO-ON there/)
+      expect(JSON.parse(card!.metadata)).toMatchObject({ outcome: 'same_store', attention: true })
+    }
+    service.sweepOrganisation(ORG, new Date(TUESDAY.getTime() + HOUR))
+    expect(cardsFor(WORKER_WALLET).filter((entry) => entry.title === 'Another job at store 536')).toHaveLength(1)
+  })
 })

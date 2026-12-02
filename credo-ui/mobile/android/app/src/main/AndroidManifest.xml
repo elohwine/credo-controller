@@ -44,6 +44,8 @@
                 <data android:scheme="https" android:host="credentis.fly.dev" android:path="/inbox" />
                 <data android:scheme="https" android:host="credentis.fly.dev" android:path="/login/join" />
                 <data android:scheme="https" android:host="credentis.fly.dev" android:pathPrefix="/app/pay/" />
+                <data android:scheme="https" android:host="ldk-ifacilities-api.onrender.com" android:path="/inbox" />
+                <data android:scheme="https" android:host="ldk-ifacilities-api.onrender.com" android:path="/login/join" />
             </intent-filter>
         </activity>
 

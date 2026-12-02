@@ -290,6 +290,80 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(register.report(ORG, { from: '2026-11-20', to: '2026-11-20' }).today.overdue).toBe(1)
   })
 
+  it('marks a second job at a busy store, repeat visits and week-old waits, and counts today without history', () => {
+    restores.push(jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T12:00:00Z')))
+    db.prepare(
+      `INSERT INTO org_contacts (id, org_tenant_id, name, store_number) VALUES ('c1', ?, 'Lidl Plymouth', '536')`,
+    ).run(ORG)
+    // Farai is on a job at store 536; a second job there should go to him, not to someone new.
+    addJob('RUN-ON', { storeNumber: '536', scheduledDate: '2026-11-30', assigneeId: FARAI }, 'paused', {
+      workflowStage: 'ASSIGNED',
+      assignment: { assigneeId: FARAI },
+    })
+    addJob('RUN-NEW', { storeNumber: '536', poNumber: 'PO-9', description: 'Fridge seal' })
+    // The old system's "_1" on the job name means the store has had this job before.
+    addJob('RUN-REPEAT', { reference: '536 Plymouth__Painting_1', storeNumber: '777' })
+    addJob('RUN-FAILED', { storeNumber: '888', assigneeId: FARAI }, 'failed', {
+      workflowStage: 'FAILED',
+      assignment: { assigneeId: FARAI },
+    })
+    db.prepare(`UPDATE workflow_runs SET created_at = '2026-11-30T09:00:00Z' WHERE id IN ('RUN-ON', 'RUN-NEW')`).run()
+    db.prepare(`UPDATE workflow_runs SET created_at = '2026-11-28T09:00:00Z' WHERE id IN ('RUN-REPEAT', 'RUN-FAILED')`).run()
+    // RUN-OLD keeps the fixture day (2026-11-20): open, nobody on it, more than a week.
+    addJob('RUN-OLD', { storeNumber: '999' })
+    addJob('RUN-DONE', { assigneeId: FARAI }, 'completed', { assignment: { assigneeId: FARAI } }, '2026-11-30T10:00:00Z')
+
+    const rows = new Map(register.rows(ORG).map((row) => [row.id, row]))
+    expect(rows.get('RUN-NEW')?.marks).toEqual(['same_store'])
+    expect(rows.get('RUN-NEW')?.sameStoreWith).toMatchObject({ id: 'RUN-ON', assigneeId: FARAI })
+    expect(rows.get('RUN-ON')?.marks).toBeUndefined()
+    expect(rows.get('RUN-REPEAT')?.marks).toEqual(['repeat_visit'])
+    expect(rows.get('RUN-FAILED')?.marks).toEqual(['repeat_visit'])
+    expect(rows.get('RUN-OLD')?.marks).toEqual(['waiting_week'])
+    expect(rows.get('RUN-DONE')?.marks).toBeUndefined()
+
+    const report = register.report(ORG)
+    expect(report.periods.today).toMatchObject({ from: '2026-11-30', cameIn: 2, booked: 1, done: 1, failed: 0 })
+    expect(report.periods.week.from).toBe('2026-11-30')
+    const marked = report.marked.map((job) => job.id)
+    expect(marked.slice(0, 2).sort()).toEqual(['RUN-FAILED', 'RUN-REPEAT'])
+    expect(marked.slice(2)).toEqual(['RUN-NEW', 'RUN-OLD'])
+    expect(report.marked.find((job) => job.id === 'RUN-NEW')).toMatchObject({
+      storeNumber: '536',
+      storeName: 'Lidl Plymouth',
+      poNumber: 'PO-9',
+      sameStoreWith: { id: 'RUN-ON', workerName: 'Farai Ncube' },
+    })
+    expect(report.todayJobs.map((job) => job.id).sort()).toEqual(['RUN-NEW', 'RUN-ON'])
+    expect(report.workersNow).toEqual([
+      {
+        userId: FARAI,
+        name: 'Farai Ncube',
+        assigned: 1,
+        onSite: 0,
+        doneToday: 1,
+        doneThisWeek: 1,
+        failed: 1,
+        stores: ['536'],
+      },
+    ])
+  })
+
+  it('marks an open out-of-hours job and puts it first among the urgent jobs', () => {
+    restores.push(jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T12:00:00Z')))
+    addJob('RUN-NIGHT', { storeNumber: '412', priority: 'out_of_hours', scheduledDate: '2026-11-30' })
+    addJob('RUN-AGAIN', { reference: '412 Exeter__Painting_1', storeNumber: '413', scheduledDate: '2026-11-30' })
+    db.prepare(`UPDATE workflow_runs SET created_at = '2026-11-30T09:00:00Z' WHERE id IN ('RUN-NIGHT', 'RUN-AGAIN')`).run()
+    addJob('RUN-NIGHT-DONE', { storeNumber: '414', priority: 'out_of_hours' }, 'completed', {}, '2026-11-30T10:00:00Z')
+
+    const rows = new Map(register.rows(ORG).map((row) => [row.id, row]))
+    expect(rows.get('RUN-NIGHT')?.marks).toEqual(['out_of_hours'])
+    expect(rows.get('RUN-NIGHT-DONE')?.marks).toBeUndefined()
+    const marked = register.report(ORG).marked.map((job) => job.id)
+    expect(marked.indexOf('RUN-NIGHT')).toBeGreaterThanOrEqual(0)
+    expect(marked.indexOf('RUN-NIGHT')).toBeLessThan(marked.indexOf('RUN-AGAIN'))
+  })
+
   it('keeps branch and priority from finished imported job details', () => {
     db.prepare(
       `INSERT INTO job_history

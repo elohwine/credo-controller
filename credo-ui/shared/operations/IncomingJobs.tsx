@@ -51,6 +51,7 @@ export function IncomingJobs({
 }) {
   const [items, setItems] = useState<IntakeItem[]>([])
   const [mail, setMail] = useState<MailStatus | null>(null)
+  const [mailUnknown, setMailUnknown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [syncing, setSyncing] = useState(false)
@@ -93,9 +94,18 @@ export function IncomingJobs({
       if (!api) return
       if (!quiet) setLoading(true)
       try {
-        const [rows, status] = await Promise.all([api.intakes(), api.mailStatus().catch(() => null)])
+        const [rows, checked] = await Promise.all([
+          api.intakes(),
+          api.mailStatus().then(
+            (value) => ({ value }),
+            () => null,
+          ),
+        ])
         setItems(rows.filter((item) => item.status !== 'assigned'))
-        setMail(status)
+        // A status check that failed says nothing about the mailbox: keep what was known, never "not connected".
+        if (checked) setMail(checked.value)
+        setMailUnknown(!checked)
+        const status = checked ? checked.value : null
         setLoaded(true)
         // The server reads the mailbox on its own timer; when it has read again, the jobs list may have new jobs.
         const readAt = status?.connected ? status.lastReadAt || null : null
@@ -208,7 +218,9 @@ export function IncomingJobs({
               ? `Sign in as ${mail?.mailbox || 'the jobs mailbox'} so jobs sent by email come in.`
               : mail?.connected
                 ? `Jobs mailbox ${mail.mailbox}`
-                : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
+                : mailUnknown
+                  ? 'Could not check the jobs mailbox just now. Tap Refresh to try again.'
+                  : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
           </Text>
           {mail?.connected && !needsMailboxSignIn && (
             <Text size="sm">Last sync {readableDateTime(mail.lastReadAt, mail.mailbox)}</Text>

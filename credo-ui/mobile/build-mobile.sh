@@ -2,7 +2,8 @@
 # Build a signed release APK for the Credentis mobile app.
 #
 # Steps:
-#   1. Resolve the public API URL: explicit NEXT_PUBLIC_API_URL or the deployed Fly API.
+#   1. Resolve the public API URL: explicit NEXT_PUBLIC_API_URL, or the live SGK API on Render.
+#      The iFacilities release does not talk to Fly.
 #   2. Bump versionCode (+1) and versionName (patch) in android/app/build.gradle.
 #   3. next build (static export to out/) with NEXT_PUBLIC_API_URL baked in.
 #   4. npx cap sync android
@@ -25,7 +26,7 @@ log() { printf '\n\033[1;36m[build-mobile]\033[0m %s\n' "$*"; }
 die() { printf '\n\033[1;31m[build-mobile] %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ── 1. Resolve API URL ───────────────────────────────────────────────────────
-API_URL="${NEXT_PUBLIC_API_URL:-https://credentis.fly.dev}"
+API_URL="${NEXT_PUBLIC_API_URL:-https://ldk-ifacilities-api.onrender.com}"
 log "Using API: $API_URL"
 [[ "$API_URL" == https://* ]] || die "API URL must be https:// for the native build (got: $API_URL)"
 case "$API_URL" in

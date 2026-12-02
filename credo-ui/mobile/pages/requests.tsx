@@ -34,7 +34,10 @@ import { getOrgRoleClaim, getOrgToken } from '@/lib/auth'
 import { friendlyRequestError } from '@/lib/requestError'
 import { useSessionStore } from '@/lib/state/session'
 import { trailFromRequest } from '@/lib/jobAuditTrail'
-import { requestKindLabel, requestStatusWords } from '@/lib/requestCatalog'
+import { receivedSupplierInvoice, requestKindLabel, requestStatusWords } from '@/lib/requestCatalog'
+import { resolveMobileApiBaseUrl } from '@/lib/baseUrl'
+import { EmailJobFiles } from '../../shared/operations/EmailJobFiles'
+import { operationsApi } from '../../shared/operations/operationsApi'
 import { assertRequestDetail, requestExperienceForRow, requestStageNames } from '../../shared/requestExperience'
 import { actorsForWorkflow, type WorkflowActorReport } from '@/lib/uxCopy'
 import type { AuditPerson } from '@/lib/jobAuditTrail'
@@ -71,6 +74,10 @@ interface RequestRow {
   decision?: RequestDecisionView & { version?: string }
   nextStep?: { label?: string }
   parties?: { requesterName?: string; reviewName?: string; fulfilmentName?: string }
+  context_json?: string
+  context?: Record<string, unknown>
+  /** Files from the email that raised this purchase, such as the supplier invoice. */
+  files?: Array<{ id: string; filename?: string; mediaType?: string; sizeBytes?: number }>
 }
 
 interface PagePosition {
@@ -85,7 +92,7 @@ interface RequestPage {
 
 const REQUEST_TABLE_SORTERS: Record<string, (row: RequestRow) => string> = {
   request: (row) => (row.title || requestKindLabel(row.request_type || row.requestType)).toLowerCase(),
-  status: (row) => requestStatusWords(row.status).label,
+  status: (row) => requestStatusWords(row.status, row).label,
   received: (row) => row.created_at || row.createdAt || '',
 }
 
@@ -407,7 +414,7 @@ export default function OrganisationRequests() {
                     : requestKindLabel(row.request_type || row.requestType)}
                 </Text>
                 <Group>
-                  <Badge color={requestStatusWords(row.status).color}>{requestStatusWords(row.status).label}</Badge>
+                  <Badge color={requestStatusWords(row.status, row).color}>{requestStatusWords(row.status, row).label}</Badge>
                   <Text size="xs" c="dimmed">
                     {new Date(row.created_at || row.createdAt || '').toLocaleDateString(undefined, {
                       day: 'numeric',
@@ -453,7 +460,7 @@ export default function OrganisationRequests() {
                 nowrap: true,
                 title: 'Status',
                 sortable: true,
-                render: (row) => <Badge color={requestStatusWords(row.status).color}>{requestStatusWords(row.status).label}</Badge>,
+                render: (row) => <Badge color={requestStatusWords(row.status, row).color}>{requestStatusWords(row.status, row).label}</Badge>,
               },
               {
                 key: 'received',
@@ -493,7 +500,7 @@ export default function OrganisationRequests() {
                 <Text fw={700}>
                   {detail.data.title || requestKindLabel(detail.data.request_type || detail.data.requestType)}
                 </Text>
-                <Badge>{requestStatusWords(detail.data.status).label}</Badge>
+                <Badge color={requestStatusWords(detail.data.status, detail.data).color}>{requestStatusWords(detail.data.status, detail.data).label}</Badge>
                 {detail.data.rejectionReason && <Alert color="red">{detail.data.rejectionReason}</Alert>}
                 {activeSelection && activeSelection.source !== 'platform' && getOrgToken() ? (
                   <JobDepositPanel requestId={activeSelection.id} token={getOrgToken()!} audience="business" />
@@ -505,7 +512,7 @@ export default function OrganisationRequests() {
                   people={people}
                   whoDid={who}
                   actorsLoading={actors.isLoading}
-                  idleText="Nothing to do on this request right now."
+                  idleText={receivedSupplierInvoice(detail.data) ? 'The invoice is already in. Nothing to approve.' : 'Nothing to do on this request right now.'}
                 >
                   {activeSelection?.source === 'platform' && (() => {
                     const decision = detail.data.decision
@@ -573,7 +580,7 @@ export default function OrganisationRequests() {
                       </Stack>
                     )
                   })()}
-                  {detail.data.nextStep?.label && (
+                  {detail.data.nextStep?.label && !receivedSupplierInvoice(detail.data) && (
                     <Button
                       variant="light"
                       radius="xl"
@@ -610,6 +617,24 @@ export default function OrganisationRequests() {
                         <Text size="sm">Asked by {detail.data.parties.requesterName}</Text>
                       )}
                       {detail.data.description && <Text size="sm">{detail.data.description}</Text>}
+                      {detail.data.files && detail.data.files.length > 0 && activeSelection && (
+                        <>
+                          <EmailJobFiles
+                            files={detail.data.files}
+                            requestId={activeSelection.id}
+                            api={getOrgToken() ? operationsApi(resolveMobileApiBaseUrl(), getOrgToken()) : null}
+                            notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
+                            show="photos"
+                          />
+                          <EmailJobFiles
+                            files={detail.data.files}
+                            requestId={activeSelection.id}
+                            api={getOrgToken() ? operationsApi(resolveMobileApiBaseUrl(), getOrgToken()) : null}
+                            notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
+                            show="documents"
+                          />
+                        </>
+                      )}
                       {progress && (
                         <Paper withBorder radius="md" p="sm">
                           <StageActorTimeline

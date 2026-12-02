@@ -10,6 +10,7 @@ import { fieldDataImportService } from '../../services/FieldDataImportService'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
 import { jobAttentionService } from '../../services/JobAttentionService'
 import { jobDashboardSettingsService, type JobResponseTargets } from '../../services/JobDashboardSettingsService'
+import { jobAuditLogService, type JobAuditLog, type JobNoteInput } from '../../services/JobAuditLogService'
 import { jobHistoryPromotionService } from '../../services/JobHistoryPromotionService'
 import { jobIntakeOpeningService } from '../../services/JobIntakeOpeningService'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
@@ -95,10 +96,12 @@ export class OperationsRegisterController {
         throw new StatusException(`${field} must be text no longer than ${max} characters`, 400)
       }
     }
+    const before = jobAuditLogService.snapshot(principal.tenantId, jobId)
     const saved = asBadRequest(() => operationsRegisterService.linkJob(principal.tenantId, jobId, body || {}))
     if (body?.storeNumber !== undefined || body?.location !== undefined || body?.scheduledDate !== undefined) {
       jobIntakeRepository.keepOfficeEditsFromRun(principal.tenantId, jobId)
     }
+    jobAuditLogService.recordEdits(principal.tenantId, jobId, before, principal.subjectId)
     return saved
   }
 
@@ -109,10 +112,36 @@ export class OperationsRegisterController {
   @Put('/jobs/{jobId}/details')
   public saveJobDetails(@Request() request: ExRequest, @Path() jobId: string, @Body() body: JobDetailsInput) {
     const principal = principalOf(request, true)
+    const before = jobAuditLogService.snapshot(principal.tenantId, jobId)
     return asBadRequest(() => {
       jobIntakeRepository.saveJobDetails(principal.tenantId, jobId, body || {})
+      jobAuditLogService.recordEdits(principal.tenantId, jobId, before, principal.subjectId)
       return { saved: true }
     })
+  }
+
+  /**
+   * A note on this job. It shows in the history with who wrote it and when. Office staff only.
+   */
+  @Post('/jobs/{jobId}/notes')
+  public addJobNote(@Request() request: ExRequest, @Path() jobId: string, @Body() body: JobNoteInput): { saved: boolean } {
+    const principal = principalOf(request, true)
+    return asBadRequest(() => {
+      jobAuditLogService.addNote(principal.tenantId, jobId, body?.text, principal.subjectId)
+      return { saved: true }
+    })
+  }
+
+  /**
+   * What happened to the job, newest first: the email it came in on and replies, office edits with
+   * the old and new value, notes, steps handed out and done, photos, money and notices. Office staff only.
+   */
+  @Get('/jobs/{jobId}/history')
+  public jobHistory(@Request() request: ExRequest, @Path() jobId: string): JobAuditLog {
+    const principal = principalOf(request, true)
+    const log = jobAuditLogService.log(principal.tenantId, jobId)
+    if (!log) throw new StatusException('Job not found', 404)
+    return log
   }
 
   @Get('/stores/{storeNumber}')

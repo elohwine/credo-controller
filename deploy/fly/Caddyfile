@@ -17,10 +17,11 @@
 		reverse_proxy 127.0.0.1:3000
 	}
 
-	# Invite landing for WhatsApp/SMS links; served by the Credo API, ahead of the vclogin /login/* route.
+	# The approved WhatsApp button opens this address. The app is not required: the browser
+	# continues to the website join page, which is where the invite was saved.
 	@join path /login/join
 	handle @join {
-		reverse_proxy 127.0.0.1:3000
+		redir https://ldk-ifacilities-portal.onrender.com/auth/join?{http.request.uri.query} 302
 	}
 
 	# Web copy of the mobile app (pay links, browser checkout). Static export built with basePath /app.

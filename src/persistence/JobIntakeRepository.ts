@@ -38,6 +38,8 @@ export interface JobIntakeInput {
   vanId?: string
   /** Unplanned work the store called in. */
   callOut?: boolean
+  /** Work outside normal hours, so the office can put it first. Read from the email's own words. */
+  priority?: 'urgent' | 'out_of_hours' | 'normal'
   requireConcealedWorkPhoto?: boolean
   sourceType?: 'manual' | 'email' | 'import'
   /** Name of the worker in the old system, for a job brought in from a file. Not a team member. */
@@ -514,6 +516,20 @@ export class JobIntakeRepository {
       .run(JSON.stringify(payload), intakeId, tenantId)
     this.patchRunInput(current.workflowRunId, (input) => {
       input.description = next
+    })
+    return true
+  }
+
+  /** The email said the work is out of hours. A priority already on the job (urgent, normal) is left alone. */
+  public markOutOfHours(tenantId: string, intakeId: string): boolean {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current || current.payload.priority || (current.payload as Record<string, any>).detailsEdited) return false
+    const payload = { ...current.payload, priority: 'out_of_hours' as const }
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+    this.patchRunInput(current.workflowRunId, (input) => {
+      if (!input.priority) input.priority = 'out_of_hours'
     })
     return true
   }

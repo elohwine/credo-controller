@@ -516,6 +516,140 @@ describe('job hand-offs', () => {
     expect(run(start.runId).output.pauseReason).toBe('await_evidence_after')
   })
 
+  test('an HSS invoice is a purchase under the job at its store, and finds its job when it came first', async () => {
+    const { org, runId, workerUserId } = await startFieldJob('Hss', { storeNumber: '1577' })
+    const invoice = {
+      orgTenantId: org.orgTenantId,
+      supplier: 'HSS',
+      customerName: 'LIDL GB LTD',
+      accountNumber: 'SG0163',
+      amount: 616.8,
+      lines: [{ description: 'SKIP 6 YARD CHARGE', quantity: '1', amount: '500.00' }],
+    }
+    const first = workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109025',
+      storeNumber: '1577',
+      customerOrder: 'ST00-1577',
+      description: 'HSS invoice 64109025. for store 1577',
+      siteAddress: 'Resolution Rd, LE65 1HW',
+    })
+    expect(first).toMatchObject({ already: false, jobId: runId })
+    const link = workflowHandoffService.links(runId).find((item) => item.childId === first.requestId)
+    expect(link).toMatchObject({ key: 'field_buy_materials', childKind: 'request', status: 'completed' })
+    expect(link?.holdParent).toBeFalsy()
+    const read = (id?: string) =>
+      DatabaseManager.getDatabase().prepare('SELECT title, description, status, context_json AS context FROM requests WHERE id = ?').get(id) as any
+    expect(read(first.requestId).status).toBe('completed')
+    expect(read(first.requestId).title).toBe('Materials for JOB-Hss')
+    expect(JSON.parse(read(first.requestId).context)).toMatchObject({
+      categoryCode: 'materials',
+      supplierRef: 'HSS',
+      projectRef: 'JOB-Hss',
+      justificationRef: 'hss-invoice:64109025',
+    })
+    expect(read(first.requestId).description).toMatch(/Customer order ST00-1577.*HSS account SG0163.*Site Resolution Rd/)
+    const invoicePdf = Buffer.from('%PDF-1.4 invoice 64109025').toString('base64')
+    workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109025',
+      storeNumber: '1577',
+      description: 'x',
+      files: [{ filename: 'HSS-64109025.pdf', mediaType: 'application/pdf', contentBase64: invoicePdf }],
+    })
+    const storedFiles = DatabaseManager.getDatabase()
+      .prepare('SELECT filename FROM request_files WHERE request_id = ? ORDER BY filename')
+      .all(first.requestId) as Array<{ filename: string }>
+    expect(storedFiles.map((file) => file.filename)).toEqual(['HSS-64109025.pdf'])
+    workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109025',
+      storeNumber: '1577',
+      description: 'x',
+      files: [{ filename: 'HSS-64109025.pdf', mediaType: 'application/pdf', contentBase64: invoicePdf }],
+    })
+    expect(
+      DatabaseManager.getDatabase().prepare('SELECT COUNT(*) AS n FROM request_files WHERE request_id = ?').get(first.requestId),
+    ).toMatchObject({ n: 1 })
+    const fullPdf = Buffer.from('%PDF-1.4 invoice 64109025 and the rest of the pages')
+    const cutOff = Buffer.alloc(131072)
+    fullPdf.subarray(0, 8).copy(cutOff)
+    DatabaseManager.getDatabase()
+      .prepare('UPDATE request_files SET content = ?, size_bytes = ?, sha256 = ? WHERE request_id = ?')
+      .run(cutOff, cutOff.length, 'cut-off', first.requestId)
+    workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109025',
+      storeNumber: '1577',
+      description: 'x',
+      files: [{ filename: 'HSS-64109025.pdf', mediaType: 'application/pdf', contentBase64: fullPdf.toString('base64') }],
+    })
+    expect(
+      DatabaseManager.getDatabase().prepare('SELECT length(content) AS n FROM request_files WHERE request_id = ?').get(first.requestId),
+    ).toMatchObject({ n: fullPdf.length })
+
+    // The same invoice read again is not a second purchase, and is still under the same job.
+    const again = workflowHandoffService.recordMaterialsInvoice({ ...invoice, invoiceNumber: '64109025', storeNumber: '1577', description: 'x' })
+    expect(again).toMatchObject({ already: true, requestId: first.requestId, jobId: runId })
+    expect(workflowHandoffService.links(runId).filter((item) => item.childId === first.requestId)).toHaveLength(1)
+
+    // An invoice that comes before its job waits with the shop's own order, then goes under the job.
+    const early = workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109026',
+      storeNumber: '2222',
+      customerOrder: 'ST00-2222',
+      description: 'HSS invoice 64109026. for store 2222',
+    })
+    expect(early.jobId).toBeUndefined()
+    expect(read(early.requestId).title).toBe('HSS invoice 64109026 · store 2222')
+    expect(JSON.parse(read(early.requestId).context).projectRef).toBe('ST00-2222')
+    expect(workflowHandoffService.linkMaterialsInvoices(org.orgTenantId)).toBe(0)
+    const late = await workflowService.executeWorkflow(
+      run(runId).workflowId,
+      {
+        reference: 'JOB-LATE',
+        requestId: 'REQ-LATE',
+        amount: 50,
+        assigneeId: workerUserId,
+        storeNumber: '2222',
+        requireSiteInspection: false,
+        requireRiskAssessment: 'false',
+        requireArrivalProof: false,
+      },
+      org.orgTenantId,
+    )
+    expect(workflowHandoffService.linkMaterialsInvoices(org.orgTenantId)).toBe(1)
+    expect(workflowHandoffService.links(late.runId!).map((item) => item.childId)).toContain(early.requestId)
+    expect(read(early.requestId).title).toBe('Materials for JOB-LATE')
+    expect(workflowHandoffService.linkMaterialsInvoices(org.orgTenantId)).toBe(0)
+
+    // An invoice saved before its order and site were kept is filled in when the same invoice is read again.
+    const sparse = workflowHandoffService.recordMaterialsInvoice({
+      orgTenantId: org.orgTenantId,
+      supplier: 'HSS',
+      invoiceNumber: '64109027',
+      storeNumber: '3333',
+      description: 'HSS invoice 64109027. for store 3333',
+      amount: 19.49,
+    })
+    workflowHandoffService.recordMaterialsInvoice({
+      ...invoice,
+      invoiceNumber: '64109027',
+      storeNumber: '3333',
+      customerOrder: 'ST00-3333',
+      description: 'HSS invoice 64109027. for store 3333',
+      siteAddress: 'High St, LE1 1AA',
+      lines: [{ description: 'CEMENT BAG', quantity: '2', amount: '16.24' }],
+    })
+    expect(read(sparse.requestId).description).toMatch(/Customer order ST00-3333.*Site High St/)
+    expect(JSON.parse(read(sparse.requestId).context)).toMatchObject({ projectRef: 'ST00-3333', deliveryRef: 'High St, LE1 1AA' })
+    const item = DatabaseManager.getDatabase()
+      .prepare('SELECT description, quantity FROM request_items WHERE request_id = ?')
+      .get(sparse.requestId) as { description?: string; quantity?: number }
+    expect(item).toMatchObject({ description: 'CEMENT BAG', quantity: 2 })
+  })
+
   test('a switched-off hand-off is never offered', async () => {
     const { org, runId, workerUserId } = await startFieldJob('Off', { clientName: 'Acme' })
     workflowHandoffService.saveSetting(org.orgTenantId, 'field_buy_materials', { enabled: false })

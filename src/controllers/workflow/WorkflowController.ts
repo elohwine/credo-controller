@@ -53,9 +53,10 @@ import {
   type RunHandoffsView,
 } from '../../services/workflow/WorkflowHandoffService'
 import { FieldExecutionActions } from '../../services/workflow/actions/FieldExecutionActions'
-import type { FailedVisit } from '../../config/failedVisit'
+import { failedVisitReasonLabel, type FailedVisit } from '../../config/failedVisit'
 import type { JobSheetAnswer, JobSheetMaterial, JobSheetRecord, StoreSignature } from '../../config/jobSheet'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
+import { jobAuditLogService } from '../../services/JobAuditLogService'
 import { jobStatusLinkService } from '../../services/JobStatusLinkService'
 import { IdempotencyGuard } from '../../utils/IdempotencyGuard'
 import { requireDeviceTrust } from '../../services/deviceAssertion'
@@ -340,6 +341,14 @@ export class WorkflowController extends Controller {
       if (replay.duplicate) return replay.response
       const result = await workflowService.setJobBilling(runId, body || {}, String(user.id || '') || undefined)
       if (replay.key) IdempotencyGuard.record(db, replay.key, run.tenantId, action, result)
+      if (result.status !== 'failed') {
+        const price = body?.noCharge
+          ? 'No charge'
+          : body?.amount !== undefined
+            ? `${body.currency || ''} ${Number(body.amount).toFixed(2)}`.trim()
+            : undefined
+        jobAuditLogService.recordAction(run.tenantId, runId, 'priced', String(user.id || '') || undefined, price)
+      }
       return result
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
@@ -599,7 +608,10 @@ export class WorkflowController extends Controller {
         this.setStatus(403)
         return { error: 'Only an organization owner or admin can reassign a job.' }
       }
-      return await workflowService.reassignRun(runId, body?.assigneeUserId, actedByUserId)
+      const moved = await workflowService.reassignRun(runId, body?.assigneeUserId, actedByUserId)
+      const to = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
+      jobAuditLogService.recordAction(run.tenantId, runId, 'reassigned', actedByUserId, to ? `To ${to}` : undefined)
+      return moved
     } catch (error: any) {
       this.setStatus(error instanceof StatusException ? error.status : 400)
       return { error: error.message }
@@ -694,6 +706,7 @@ export class WorkflowController extends Controller {
       )
       if (idempotency.key) IdempotencyGuard.record(db, idempotency.key, run.tenantId, action, result)
       IdempotencyGuard.record(db, naturalKey, run.tenantId, action, result)
+      jobAuditLogService.recordAction(run.tenantId, runId, 'hold_resolved', callerUserId || undefined, body?.note)
       return result
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
@@ -732,11 +745,16 @@ export class WorkflowController extends Controller {
       if (!callerUserId || (assigneeId !== callerUserId && !this.mayBookJob(run, callerUserId))) {
         throw new StatusException('Only the worker on this job or the person who books jobs can report a failed visit.', 403)
       }
-      return workflowService.reportFailedVisit(
+      const reported = workflowService.reportFailedVisit(
         runId,
         { reason: String(body?.reason || ''), note: body?.note },
         callerUserId,
       )
+      if (reported.created) {
+        const why = [failedVisitReasonLabel(reported.visit?.reason), body?.note].filter(Boolean).join(' — ')
+        jobAuditLogService.recordAction(run.tenantId, runId, 'failed_visit', callerUserId, why)
+      }
+      return reported
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }
@@ -763,7 +781,7 @@ export class WorkflowController extends Controller {
       if (!callerUserId || !this.mayBookJob(run, callerUserId)) {
         throw new StatusException('Only the person who books jobs, or an organization admin, can re-book a job.', 403)
       }
-      return await workflowService.rebookFailedVisit(
+      const rebooked = await workflowService.rebookFailedVisit(
         runId,
         visitId,
         {
@@ -774,6 +792,15 @@ export class WorkflowController extends Controller {
         },
         callerUserId,
       )
+      const worker = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
+      jobAuditLogService.recordAction(
+        run.tenantId,
+        runId,
+        'rebooked',
+        callerUserId,
+        [`For ${rebooked.scheduledDate}`, worker && `with ${worker}`].filter(Boolean).join(' '),
+      )
+      return rebooked
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

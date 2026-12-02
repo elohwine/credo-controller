@@ -1,9 +1,11 @@
 /**
  * What a purchase order or an HSS invoice says, read from the document itself.
  *
- * Two layouts are known, both learned from the documents the jobs mailbox actually receives:
+ * Three layouts are known, each learned from the documents the jobs mailbox actually receives:
  *  - Lidl's purchase order, one field a line: "Order No.:", "Warehouse No.", "Type", "Model",
  *    "Problem Type", "Order Info", "Delivery Address", "Contact:", "Phone:".
+ *  - Lidl's later purchase order: "Order 2002839641 from 02.12.2026", the store on its own line
+ *    ("GB1357"), the execution address under that, and a "Description" line for the fault.
  *  - HSS ProService's invoice: "CUSTOMER O/N ST00-1577", "CUSTOMER REF", "HSS ACCOUNT NUMBER",
  *    "SITE ADDRESS", and a goods line of "code description quantity price".
  * A document in any other layout, or one with no text layer, is left unread. Nothing is guessed.
@@ -24,7 +26,7 @@ export interface PoLine {
 
 export interface PoDocument {
   kind: 'lidl_po' | 'hss_invoice'
-  /** "Type - Model - Problem Type - Order No", then the document's own words about the work. */
+  /** The Order Info: the fault in the sender's words. The type and model are used only when the order says nothing. */
   description: string
   poNumber?: string
   /** The store the document names: "GB2007" and "ST00-1577" are both store numbers. */
@@ -34,6 +36,10 @@ export interface PoDocument {
   siteContactPhone?: string
   customerName?: string
   accountNumber?: string
+  /** The supplier's own invoice number, when the document is an invoice. */
+  invoiceNumber?: string
+  /** What the invoice asks to be paid, when it prints a total. */
+  amount?: number
   /** What was supplied or hired, one line each. */
   lines?: PoLine[]
   /** The file the values were read from, so a field can say where it came from. */
@@ -74,7 +80,7 @@ export async function readPoDocument(bytes: Buffer, filename: string, mediaType?
   if (!mediaType && !/\.pdf$/i.test(filename) && bytes.slice(0, 5).toString() !== '%PDF-') return undefined
   const text = await pdfText(bytes)
   if (text.length < 40) return undefined
-  return readLidlPurchaseOrder(text, filename) || readHssInvoice(text, filename)
+  return readLidlPurchaseOrder(text, filename) || readLidlCommissionOrder(text, filename) || readHssInvoice(text, filename)
 }
 
 /** The words after the first label in the list, up to the line that carries the next known label. */
@@ -105,7 +111,7 @@ const LID_STOPS = [
   'operational costs', 'avoidable costs', 'page ',
 ]
 
-/** Lidl's purchase order. The description is "Type - Model - Problem Type - Order No", then the order's own words. */
+/** Lidl's purchase order. The description is the Order Info (the fault). The type and model are only a fallback. */
 export function readLidlPurchaseOrder(text: string, source: string): PoDocument | undefined {
   const flat = text.replace(/\s+/g, ' ')
   if (!/Order No\.?:/.test(flat) || !/Warehouse No\.?/.test(flat)) return undefined
@@ -127,7 +133,15 @@ export function readLidlPurchaseOrder(text: string, source: string): PoDocument 
   const parts = [type, model, problem].filter((part): part is string => Boolean(part && !/^(n\/?a|description in bo required)$/i.test(part)))
   const orderNo = order?.[1]
   const headline = [...parts, orderNo].filter(Boolean).join(' - ')
-  const description = [headline, info].filter(Boolean).join('. ')
+  const fault = info && !/^(n\/?a|none|description in bo required)$/i.test(info) ? info : ''
+  // "Order Info damage" with "Problem Type Kitchen cupboards damaged" is the longer line.
+  // A real short fault ("drains blocked") is kept: it is not one word inside the problem type.
+  const oneWord = Boolean(fault) && fault.split(/\s+/).length === 1
+  const clearer =
+    oneWord && problem && problem.length > fault.length + 8 && problem.toLowerCase().includes(fault.toLowerCase())
+      ? problem
+      : ''
+  const description = clearer || fault || headline
   if (!description) return undefined
 
   return {
@@ -142,6 +156,59 @@ export function readLidlPurchaseOrder(text: string, source: string): PoDocument 
   }
 }
 
+/**
+ * Older jobs stored "Type - Model - order number. the fault". The card shows the fault.
+ * Returns nothing when the stored words are already the fault, or too short to be one.
+ */
+export function poFaultDescription(stored: string | undefined): string | undefined {
+  const text = String(stored || '').replace(/\s+/g, ' ').trim()
+  const match = / - \d{6,}\.\s+(.+)$/.exec(text)
+  const fault = match?.[1]?.trim()
+  if (!fault || fault.length < 12 || fault === text) return undefined
+  return fault.slice(0, 4000)
+}
+
+/**
+ * Lidl's later purchase order. The fault is the Description line (and the lines under it).
+ * The cover letter ("We hereby commission you to carry out the repair") is not the fault.
+ * Learned from order 2002839641: the store is a line of its own ("GB1357") and the address
+ * follows it, up to the country.
+ */
+export function readLidlCommissionOrder(text: string, source: string): PoDocument | undefined {
+  if (!/purchase order/i.test(text)) return undefined
+  const order = /Order\s+(\d{6,})\s+from\s+\d{2}\.\d{2}\.\d{4}/i.exec(text.replace(/\s+/g, ' '))
+  if (!order) return undefined
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean)
+  const start = lines.findIndex((line) => /^description\b/i.test(line))
+  if (start < 0) return undefined
+  const fault: string[] = []
+  const first = lines[start].replace(/^description\s*[:\-]?\s*/i, '')
+  if (first) fault.push(first)
+  for (const line of lines.slice(start + 1)) {
+    if (/^(email sent\b|photos?\b|seite\b|page\b)/i.test(line) || /^\d{2}\.\d{2}\.\d{4}$/.test(line)) break
+    fault.push(line)
+  }
+  const description = tidy(fault.join('. '))
+  if (!description || description.length < 12) return undefined
+  const storeLine = lines.findIndex((line) => /^(?:GB|ST)\s*0*-?\s*\d{1,6}$/i.test(line))
+  const address: string[] = []
+  if (storeLine >= 0) {
+    for (const line of lines.slice(storeLine + 1)) {
+      if (/^\d{2}\.\d{2}\.\d{4}$/.test(line) || /^description\b/i.test(line)) break
+      if (/^united kingdom$/i.test(line)) break
+      address.push(line)
+    }
+  }
+  return {
+    kind: 'lidl_po',
+    description: description.slice(0, 4000),
+    poNumber: order[1],
+    storeNumber: storeNumberOf(storeLine >= 0 ? lines[storeLine] : undefined),
+    siteAddress: tidy(address.join(', ')),
+    source,
+  }
+}
+
 /** HSS ProService's invoice. "CUSTOMER O/N ST00-1577" names the store as 1577. */
 export function readHssInvoice(text: string, source: string): PoDocument | undefined {
   const flat = text.replace(/\s+/g, ' ')
@@ -150,6 +217,8 @@ export function readHssInvoice(text: string, source: string): PoDocument | undef
   const customerOrder = /CUSTOMER O\/N\s*((?:ST|GB)\s*0*-?\s*\d{1,6})/i.exec(flat)
   const account = /HSS ACCOUNT NUMBER\s*([A-Z]{2}\d{3,6})/i.exec(flat)
   const invoiceNo = /INVOICE\s*NUMBER\s*(\d{5,})/i.exec(flat)
+  const total = /TOTAL AMOUNT DUE\s*£?\s*([\d,]+\.\d{2})/i.exec(flat)
+  const amount = total ? Number(total[1].replace(/,/g, '')) : undefined
   const site = blockAfter(lines, ['site address'], ['invoice date', 'customer', 'period', 'hss '])
   const customer = blockAfter(lines, ['customer ref'], ['site address', 'invoice date', 'customer o'])
   const linesOfGoods = hssLines(lines)
@@ -170,19 +239,26 @@ export function readHssInvoice(text: string, source: string): PoDocument | undef
     siteAddress: site,
     customerName: customer,
     accountNumber: account?.[1]?.toUpperCase(),
+    invoiceNumber: invoiceNo?.[1],
+    ...(amount && amount > 0 ? { amount } : {}),
     ...(linesOfGoods.length ? { lines: linesOfGoods } : {}),
     source,
   }
 }
 
-/** A goods line is "code description quantity unit-price …", printed before the column headings. */
+/**
+ * A goods line leads with its code. A sale is "code description quantity price …".
+ * A hire is "code description quantity period rate Week …", with the size in the description.
+ */
 function hssLines(lines: string[]): PoLine[] {
   const linesOfGoods: PoLine[] = []
   for (const line of lines) {
-    if (/^invoice\b/i.test(line)) break
-    const found = /^(\d{3,8})\s+([A-Z][A-Z0-9 /(),.'\-]{3,80}?)\s+(\d+(?:\.\d+)?)\s+([\d,.]+)\s+[\d,.]+\s+[\d.]+$/.exec(line)
+    const hire = /^(\d{3,8})\s+(.+?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+([\d,]+\.\d{2})\s+(?:week|day|month|hour)s?\b/i.exec(line)
+    const sale = /^(\d{3,8})\s+(.+?)\s+(\d+(?:\.\d+)?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+[\d.]+$/.exec(line)
+    const found = hire || sale
     const description = tidy(found?.[2])
-    if (found && description) linesOfGoods.push({ description, quantity: found[3], amount: found[4] })
+    if (!found || !description || !/[A-Za-z]/.test(description)) continue
+    linesOfGoods.push({ description, quantity: found[3], amount: hire ? hire[5] : sale![4] })
   }
   return linesOfGoods.slice(0, 20)
 }

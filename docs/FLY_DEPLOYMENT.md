@@ -18,8 +18,10 @@ The Fly script builds the mobile web app at `/app`; it does not deploy the separ
 After it has staged `deploy/fly/mobile-web`, build the APK from `credo-ui/mobile`:
 
 ```sh
-NEXT_PUBLIC_API_URL=https://credentis.fly.dev bash ./build-mobile.sh
+NEXT_PUBLIC_API_URL=https://ldk-ifacilities-api.onrender.com bash ./build-mobile.sh
 ```
+
+2026-12-02 — The next LDK iFacilities APK talks to `https://ldk-ifacilities-api.onrender.com`. Copies already on phones still talk to Fly. An invite opened in that older app is not on Fly, so the app says the link has expired. The invite on the live site stays open for 7 days. This build has not been made yet.
 
 The script increments the Android version and writes the signed APK to `credo-ui/mobile/dist`.
 For an undistributed rebuild of the same version, set `SKIP_VERSION_BUMP=1`.

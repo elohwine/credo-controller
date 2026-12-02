@@ -36,6 +36,7 @@ interface MyRequestRow {
   createdAt: string
   declineReason?: string
   experience?: RequestExperience
+  context_json?: string
   /** Set when the request booked a job at the organisation. */
   job?: BookedJobProgress
 }
@@ -52,6 +53,7 @@ function toOrgRow(request: any): MyRequestRow {
     orgTenantId: request.org_tenant_id ? String(request.org_tenant_id) : undefined,
     status: String(request.status || 'submitted'),
     experience: request.experience,
+    context_json: typeof request.context_json === 'string' ? request.context_json : undefined,
     createdAt: String(request.created_at || request.createdAt || new Date().toISOString()),
   }
 }
@@ -76,7 +78,7 @@ function toBusinessRow(request: any): MyRequestRow {
 }
 
 function rowStatus(row: MyRequestRow): { label: string; color: string } {
-  return row.job ? bookedJobWords(row.job, row.orgName) : requestStatusWords(row.status)
+  return row.job ? bookedJobWords(row.job, row.orgName) : requestStatusWords(row.status, row)
 }
 
 function rowBucket(row: MyRequestRow): 'waiting' | 'done' | 'closed' {

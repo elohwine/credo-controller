@@ -27,6 +27,7 @@ import { DatabaseManager } from '../persistence/DatabaseManager'
 import { jobIntakeRepository } from '../persistence/JobIntakeRepository'
 import { rootLogger } from '../utils/pinoLogger'
 import { jobDashboardSettingsService, type JobResponseTargets } from './JobDashboardSettingsService'
+import { jobRegisterService } from './JobRegisterService'
 
 import { operationsRegisterService, type JobSummary } from './OperationsRegisterService'
 
@@ -435,7 +436,7 @@ export class JobAttentionService {
     }
     this.db
       .prepare(
-        `DELETE FROM job_attention_log WHERE scope IN ('day', 'week') AND datetime(notified_at) < datetime('now', '-120 days')`,
+        `DELETE FROM job_attention_log WHERE (scope IN ('day', 'week') OR kind = 'same_store') AND datetime(notified_at) < datetime('now', '-120 days')`,
       )
       .run()
     return totals
@@ -478,8 +479,54 @@ export class JobAttentionService {
       if (sent > 0) result.announced += 1
     }
 
+    result.announced += this.announceSameStore(orgTenantId, managers, now)
     result.summaries += this.summarise(orgTenantId, items, managers, now)
     return result
+  }
+
+  /**
+   * A new job at a store where someone is already on another job: tell that worker and the office once,
+   * so the same person covers both and nobody else is sent to the site. Mail jobs count here too,
+   * because the worker who is told is already working on the platform.
+   */
+  private announceSameStore(orgTenantId: string, managers: Recipient[], now: Date): number {
+    let rows
+    try {
+      rows = jobRegisterService.rows(orgTenantId)
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Could not check jobs at the same store')
+      return 0
+    }
+    const names = operationsRegisterService.memberNamesSafe(orgTenantId)
+    let announced = 0
+    for (const row of rows) {
+      const other = row.sameStoreWith
+      if (!row.marks?.includes('same_store') || !other?.assigneeId) continue
+      // Old news is listed on Home, not announced: the first check after an upgrade would flood the inbox.
+      if (now.getTime() - time(row.createdAt) > ATTENTION.announceWithinDays * DAY) continue
+      const scope = row.kind === 'job' ? 'run' : 'intake'
+      const fresh = this.db
+        .prepare(
+          `INSERT OR IGNORE INTO job_attention_log (org_tenant_id, scope, subject, kind, notified_at) VALUES (?, ?, ?, 'same_store', ?)`,
+        )
+        .run(orgTenantId, scope, row.id, now.toISOString())
+      if (fresh.changes === 0) continue
+      const recipients = [...managers]
+      const worker = this.recipient(other.assigneeId)
+      if (worker && !recipients.some((entry) => entry.walletTenantId === worker.walletTenantId)) recipients.push(worker)
+      const store = `store ${row.storeNumber}${row.clientName ? ` (${row.clientName})` : ''}`
+      const workerName = names.get(other.assigneeId) || 'Someone'
+      const otherJob = rows.find((candidate) => candidate.id === other.id) || other
+      const sent = this.send(orgTenantId, recipients, {
+        sourceId: `${scope}:${row.id}:attention:same_store:${now.toISOString()}`,
+        runId: row.kind === 'job' ? row.id : undefined,
+        title: `Another job at ${store}`,
+        body: `${sentence(jobLabel(row))} came in for ${store}. ${workerName} is already on ${jobLabel(otherJob)} there. Ask them to cover both rather than send someone else.`,
+        metadata: { outcome: 'same_store', reference: row.reference, attention: true },
+      })
+      if (sent > 0) announced += 1
+    }
+    return announced
   }
 
   /** The daily summary, or on Monday the weekly one. At most one per day. */
@@ -556,6 +603,8 @@ export class JobAttentionService {
       )
       .all(orgTenantId) as Array<{ scope: string; subject: string; kind: string }>
     for (const row of logged) {
+      // Said once per job, and stays said: a second job at the store is news, a stuck job is not.
+      if (row.kind === 'same_store') continue
       if (stuck.has(`${row.scope}|${row.subject}|${row.kind}`)) continue
       this.db
         .prepare(`DELETE FROM job_attention_log WHERE org_tenant_id = ? AND scope = ? AND subject = ? AND kind = ?`)

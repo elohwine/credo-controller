@@ -176,6 +176,65 @@ export interface JobRegisterRow {
   workerName?: string
   /** What the old system said about an imported job: status, branch, times, notes and checks. */
   details?: ImportedJobDetails
+  /** Why an open job is urgent beyond its priority. Missing from older servers. */
+  marks?: JobMark[]
+  sameStoreWith?: { id: string; reference: string; assigneeId?: string }
+}
+
+export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week'
+
+/** One colour per mark, the same on Home and the Jobs list, on both apps. Drawn filled, unlike the status badge. */
+export const JOB_MARKS: Record<JobMark, { label: string; color: string; hint: string }> = {
+  out_of_hours: {
+    label: 'Out of hours',
+    color: 'indigo',
+    hint: 'This job is out of hours. Put it first and book someone for it.',
+  },
+  repeat_visit: {
+    label: 'Failed / repeat',
+    color: 'red',
+    hint: 'The visit failed, needs another visit, or the job number ends in _1, _2 like a job sent again.',
+  },
+  same_store: {
+    label: 'Also at this store',
+    color: 'orange',
+    hint: 'Someone is already on another job at this store. Ask them to cover this one too.',
+  },
+  waiting_week: {
+    label: 'Waiting a week',
+    color: 'violet',
+    hint: 'Nobody has been put on this job and it came in more than a week ago.',
+  },
+}
+
+export const JOB_MARK_ORDER: JobMark[] = ['out_of_hours', 'repeat_visit', 'same_store', 'waiting_week']
+
+export interface NamedJob {
+  id: string
+  kind: JobRegisterRow['kind']
+  reference: string
+  storeNumber?: string
+  storeName?: string
+  poNumber?: string
+  location?: string
+  description: string
+  category: JobRegisterCategory
+  scheduledDate?: string
+  workerName?: string
+  receivedAt: string
+  marks: JobMark[]
+  sameStoreWith?: { id: string; reference: string; workerName?: string }
+}
+
+export interface PeriodFigures {
+  from: string
+  to: string
+  cameIn: number
+  booked: number
+  nobodyOnIt: number
+  onSite: number
+  done: number
+  failed: number
 }
 
 export interface JobReport {
@@ -235,6 +294,21 @@ export interface JobReport {
   }
   /** The last eight weeks, oldest first (Monday start). */
   weekly?: Array<{ weekStart: string; received: number; completed: number }>
+  /** Today and this week, from jobs here only (never brought-in history). Missing from older servers. */
+  periods?: { today: PeriodFigures; week: PeriodFigures }
+  marked?: NamedJob[]
+  marksById?: Record<string, JobMark[]>
+  todayJobs?: NamedJob[]
+  workersNow?: Array<{
+    userId: string
+    name: string
+    assigned: number
+    onSite: number
+    doneToday: number
+    doneThisWeek: number
+    failed: number
+    stores: string[]
+  }>
 }
 
 /** The same sentences on the website and the phone. Empty when the server has no event record yet. */
@@ -755,6 +829,18 @@ export interface StaffDocumentSignature {
   imageDataUrl?: string
 }
 
+export type JobAuditKind = 'email' | 'created' | 'edit' | 'note' | 'step' | 'evidence' | 'money' | 'books' | 'notice'
+
+/** One line in a job's history. Words come from the server so both apps read the same. */
+export interface JobAuditEntry {
+  id: string
+  at: string
+  kind: JobAuditKind
+  title: string
+  detail?: string
+  by?: string
+}
+
 export class OperationsApiError extends Error {
   constructor(
     message: string,
@@ -808,6 +894,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
         method: 'PUT',
         body: details,
       }),
+    /** What happened to the job, newest first. Office staff only. */
+    jobHistory: (jobId: string) =>
+      call<{ entries: JobAuditEntry[] }>(`${base}/jobs/${encodeURIComponent(jobId)}/history`).then((data) => data.entries || []),
+    /** A note on the job. It comes back in the history, with who wrote it. */
+    addJobNote: (jobId: string, text: string) =>
+      call<{ saved: boolean }>(`${base}/jobs/${encodeURIComponent(jobId)}/notes`, { method: 'POST', body: { text } }),
     storeFile: (storeNumber: string) => call<StoreFile>(`${base}/stores/${encodeURIComponent(storeNumber)}`),
     saveStore: (input: { contactId?: string; name: string; phone?: string; email?: string; storeNumber: string }) =>
       input.contactId
@@ -909,6 +1001,10 @@ export function operationsApi(backend: string, token: string | null | undefined)
     intakeAttachment: (intakeId: string, attachmentId: string) =>
       call<{ filename: string; mediaType: string; dataBase64: string }>(
         `/api/platform/job-intake/${encodeURIComponent(intakeId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      ),
+    requestFile: (requestId: string, fileId: string) =>
+      call<{ filename: string; mediaType: string; dataBase64: string }>(
+        `/api/platform/requests/${encodeURIComponent(requestId)}/files/${encodeURIComponent(fileId)}`,
       ),
     // ── People: the payroll employee is the one record; app access hangs off it ──
     employees: () => call<EmployeeRecord[]>('/api/payroll/employees'),

@@ -89,6 +89,16 @@ export function canAddFilesForOthers(role: unknown): boolean {
   return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager'].includes(String(role || '').toLowerCase())
 }
 
+/**
+ * Who may see the whole job: the other jobs, the price, photos, receipts, documents and history.
+ * A worker sees the details of the one job they are doing, so they can carry out the step.
+ */
+export function seesJobOffice(role: unknown): boolean {
+  return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager', 'finance_manager', 'accountant', 'approver'].includes(
+    String(role || '').toLowerCase(),
+  )
+}
+
 /** The stage of the photo or receipt step a paused job is waiting at, if any. */
 export function waitingEvidenceStage(pauseReason: unknown): string | undefined {
   const reason = String(pauseReason || '').toLowerCase()

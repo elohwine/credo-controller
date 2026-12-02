@@ -46,6 +46,7 @@ import {
 } from './HandoffConditions'
 import { getWorkflowTypeCandidates, normalizeWorkflowTypeAlias } from './initiation'
 import { ensureExecutableWorkflow } from './materialize'
+import { storeNumberOf } from '../integrations/poDocumentReader'
 
 const logger = rootLogger.child({ module: 'WorkflowHandoffService' })
 
@@ -829,6 +830,8 @@ export class WorkflowHandoffService {
     const have = new Set(rows.map((row) => row.requestType))
     const last = rows[rows.length - 1]
     if (!last || last.status === 'rejected' || last.status === 'cancelled') return undefined
+    // A supplier invoice already received does not go on to raise a purchase order.
+    if (String(context.justificationRef || '').startsWith('hss-invoice:')) return undefined
     const rule = DEFAULT_REQUEST_HANDOFFS.find(
       (entry) => entry.fromType === last.requestType && !have.has(entry.toType),
     )
@@ -1122,6 +1125,321 @@ export class WorkflowHandoffService {
       logger.warn({ error: error?.message, requestId: created.id }, 'Hand-off request stayed in draft')
     }
     return created.id
+  }
+
+  /**
+   * An HSS invoice is not a job. It is a purchase of materials for the job at that store, filled in
+   * the way the app's "Buy materials" fills one: titled for the job, the job's number as the project,
+   * the site as the delivery, and linked under that job's Related work. The job is not held: the
+   * invoice has already been issued. The same invoice is recorded once, and an invoice that comes
+   * before its job is linked when the job arrives (`linkMaterialsInvoices`).
+   */
+  public recordMaterialsInvoice(input: {
+    orgTenantId: string
+    invoiceNumber?: string
+    storeNumber?: string
+    /** The customer's order on the invoice ("ST00-1577"): the shop's own reference for the work. */
+    customerOrder?: string
+    customerName?: string
+    accountNumber?: string
+    description: string
+    amount?: number
+    currency?: string
+    supplier: string
+    siteAddress?: string
+    lines?: Array<{ description: string; quantity?: string; amount?: string }>
+    /** The invoice PDF and the other files on that email. Kept on the purchase. */
+    files?: Array<{ filename: string; mediaType?: string; contentBase64: string }>
+  }): { requestId?: string; jobId?: string; intakeId?: string; already: boolean } {
+    const marker = input.invoiceNumber ? `hss-invoice:${input.invoiceNumber}` : undefined
+    const owner = this.fallbackMember(input.orgTenantId)
+    if (marker) {
+      const existing = this.materialsInvoiceRequest(input.orgTenantId, marker)
+      if (existing) {
+        this.fillRecordedInvoice(existing, input)
+        if (owner) this.settleReceivedInvoice(input.orgTenantId, existing, owner)
+        const job = owner ? this.linkMaterialsRequest(input.orgTenantId, existing, input.storeNumber, owner) : undefined
+        if (input.files?.length) platformRequestService.keepRequestFiles(input.orgTenantId, existing, input.files)
+        return { already: true, requestId: existing, jobId: job?.id, intakeId: job?.intakeId }
+      }
+    }
+    const amount = input.amount && input.amount > 0 ? input.amount : undefined
+    if (!amount || !owner) return { already: false }
+    const job = input.storeNumber ? this.jobAtStore(input.orgTenantId, input.storeNumber) : undefined
+    const goods = input.lines?.filter((line) => line.description) || []
+    const items = (goods.length ? goods : [{ description: input.description, quantity: '1', amount: String(amount) }]).map((line) => ({
+      description: line.description,
+      quantity: Number(line.quantity) || 1,
+      unitPrice: Number(String(line.amount || '').replace(/,/g, '')) || amount,
+    }))
+    const description = [
+      input.description,
+      input.customerOrder ? `Customer order ${input.customerOrder}` : undefined,
+      input.customerName ? `Customer ${input.customerName}` : undefined,
+      input.accountNumber ? `${input.supplier} account ${input.accountNumber}` : undefined,
+      input.siteAddress ? `Site ${input.siteAddress}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('. ')
+    const created = platformRequestService.create({
+      tenantId: input.orgTenantId,
+      subjectRef: owner,
+      requestType: 'procurement.requisition',
+      title: this.materialsTitle(job?.reference, input),
+      description: description.slice(0, 2000),
+      amount,
+      currency: input.currency || 'GBP',
+      targetModule: 'procurement',
+      context: {
+        categoryCode: 'materials',
+        supplierRef: input.supplier,
+        paymentMethod: 'supplier',
+        itemType: 'goods',
+        receivingRequired: false,
+        // The job's number when we know the job; until then the shop's own order, so the invoice can find its job.
+        ...(job?.reference || input.customerOrder ? { projectRef: String(job?.reference || input.customerOrder).slice(0, 120) } : {}),
+        ...(input.siteAddress ? { deliveryRef: input.siteAddress.slice(0, 300) } : {}),
+        ...(marker ? { justificationRef: marker } : {}),
+      },
+      items,
+    }) as { id?: string }
+    if (!created?.id) return { already: false }
+    this.settleReceivedInvoice(input.orgTenantId, created.id, owner)
+    if (job) this.insertMaterialsLink(input.orgTenantId, job.id, created.id, owner)
+    if (input.files?.length) platformRequestService.keepRequestFiles(input.orgTenantId, created.id, input.files)
+    return { requestId: created.id, jobId: job?.id, intakeId: job?.intakeId, already: false }
+  }
+
+  /** The invoice is already in hand. Close the purchase and any approval card. Do not open a new order. */
+  private settleReceivedInvoice(orgTenantId: string, requestId: string, owner: string): void {
+    try {
+      platformRequestService.markReceivedInvoice(requestId, orgTenantId, owner)
+    } catch (error: any) {
+      logger.warn({ error: error?.message, requestId }, 'HSS invoice stayed open')
+    }
+    DatabaseManager.getDatabase()
+      .prepare(
+        `UPDATE workflow_handoff_links
+            SET status = 'completed', finished_at = COALESCE(finished_at, CURRENT_TIMESTAMP)
+          WHERE child_kind = 'request' AND child_id = ? AND status = 'running'`,
+      )
+      .run(requestId)
+  }
+
+  /**
+   * An invoice recorded before we kept the order, the customer and the site. A later read fills those
+   * in. A description that already names the customer order is left as it is.
+   */
+  private fillRecordedInvoice(
+    requestId: string,
+    input: {
+      customerOrder?: string
+      customerName?: string
+      accountNumber?: string
+      description: string
+      supplier: string
+      siteAddress?: string
+      lines?: Array<{ description: string; quantity?: string; amount?: string }>
+    },
+  ): void {
+    if (!input.customerOrder && !input.customerName && !input.accountNumber && !input.siteAddress) return
+    const db = DatabaseManager.getDatabase()
+    const row = db
+      .prepare(`SELECT description, context_json AS contextJson FROM requests WHERE id = ?`)
+      .get(requestId) as { description?: string; contextJson?: string } | undefined
+    if (!row) return
+    const stored = String(row.description || '')
+    let context: Record<string, any> = {}
+    try {
+      context = JSON.parse(row.contextJson || '{}')
+    } catch {
+      return
+    }
+    const supplied = (input.lines || [])
+      .map((line) => line.description)
+      .filter(Boolean)
+      .slice(0, 4)
+      .join('; ')
+    const description = [
+      /customer order/i.test(stored)
+        ? stored
+        : [
+            stored || input.description,
+            input.customerOrder ? `Customer order ${input.customerOrder}` : undefined,
+            input.customerName ? `Customer ${input.customerName}` : undefined,
+            input.accountNumber ? `${input.supplier} account ${input.accountNumber}` : undefined,
+            input.siteAddress ? `Site ${input.siteAddress}` : undefined,
+          ]
+            .filter(Boolean)
+            .join('. '),
+      supplied && !/supplying/i.test(stored) ? `Supplying ${supplied}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('. ')
+      .slice(0, 2000)
+    const linked = db
+      .prepare(`SELECT 1 AS yes FROM workflow_handoff_links WHERE child_kind = 'request' AND child_id = ?`)
+      .get(requestId) as { yes?: number } | undefined
+    const next = {
+      ...context,
+      ...(input.siteAddress && !context.deliveryRef ? { deliveryRef: input.siteAddress.slice(0, 300) } : {}),
+      ...(!linked && !context.projectRef && input.customerOrder ? { projectRef: input.customerOrder.slice(0, 120) } : {}),
+    }
+    if (description !== stored || JSON.stringify(next) !== JSON.stringify(context)) {
+      db.prepare(`UPDATE requests SET description = ?, context_json = ? WHERE id = ?`).run(description, JSON.stringify(next), requestId)
+    }
+    const goods = input.lines?.filter((line) => line.description) || []
+    if (goods.length === 0) return
+    const items = db.prepare(`SELECT id, description FROM request_items WHERE request_id = ?`).all(requestId) as Array<{
+      id: string
+      description?: string
+    }>
+    const generic = items.length > 0 && items.every((item) => /^HSS invoice\b/i.test(String(item.description || '')))
+    if (!generic) return
+    const replace = db.prepare(`UPDATE request_items SET description = ?, quantity = ?, unit_price = ? WHERE id = ?`)
+    const insert = db.prepare(
+      `INSERT INTO request_items (id, request_id, item_type, description, quantity, unit_price, metadata_json) VALUES (?, ?, 'line_item', ?, ?, ?, '{}')`,
+    )
+    goods.forEach((line, index) => {
+      const values = [line.description, Number(line.quantity) || 1, Number(String(line.amount || '').replace(/,/g, '')) || null]
+      if (items[index]) replace.run(...values, items[index].id)
+      else insert.run(randomUUID(), requestId, ...values)
+    })
+  }
+
+  private materialsTitle(jobReference: string | undefined, input: { invoiceNumber?: string; storeNumber?: string; description: string }): string {
+    if (jobReference) return `Materials for ${jobReference}`.slice(0, 180)
+    if (input.invoiceNumber) return `HSS invoice ${input.invoiceNumber}${input.storeNumber ? ` · store ${input.storeNumber}` : ''}`.slice(0, 180)
+    return input.description.slice(0, 180)
+  }
+
+  private insertMaterialsLink(orgTenantId: string, jobId: string, requestId: string, owner: string): void {
+    DatabaseManager.getDatabase()
+      .prepare(
+        `INSERT INTO workflow_handoff_links
+           (id, org_tenant_id, parent_run_id, handoff_key, child_kind, child_id, hold_parent, status, started_by, started_at)
+         VALUES (?, ?, ?, 'field_buy_materials', 'request', ?, 0, 'completed', ?, ?)`,
+      )
+      .run(randomUUID(), orgTenantId, jobId, requestId, owner, new Date().toISOString())
+    DatabaseManager.getDatabase()
+      .prepare(
+        `UPDATE workflow_handoff_links SET finished_at = COALESCE(finished_at, CURRENT_TIMESTAMP) WHERE child_kind = 'request' AND child_id = ?`,
+      )
+      .run(requestId)
+    this.mirrorToParent(jobId)
+  }
+
+  /**
+   * Put a recorded HSS purchase under its job: the link, the job's number as the project and the
+   * "Materials for" title. A purchase that already sits under a job is left there.
+   */
+  private linkMaterialsRequest(
+    orgTenantId: string,
+    requestId: string,
+    storeNumber: string | undefined,
+    owner: string,
+  ): { id: string; reference?: string; intakeId?: string } | undefined {
+    const db = DatabaseManager.getDatabase()
+    const linked = db
+      .prepare(`SELECT parent_run_id AS runId FROM workflow_handoff_links WHERE child_kind = 'request' AND child_id = ?`)
+      .get(requestId) as { runId?: string } | undefined
+    if (linked?.runId) {
+      const run = db
+        .prepare(
+          `SELECT id, json_extract(input, '$.reference') AS reference, json_extract(input, '$.jobIntakeId') AS intakeId
+             FROM workflow_runs WHERE id = ?`,
+        )
+        .get(linked.runId) as { id: string; reference?: string; intakeId?: string } | undefined
+      return run
+    }
+    const row = db
+      .prepare(`SELECT title, description, context_json AS contextJson FROM requests WHERE id = ?`)
+      .get(requestId) as { title?: string; description?: string; contextJson?: string } | undefined
+    if (!row) return undefined
+    let context: Record<string, any> = {}
+    try {
+      context = JSON.parse(row.contextJson || '{}')
+    } catch {
+      /* an unreadable context is not ours to fix */
+    }
+    const store =
+      storeNumber ||
+      storeNumberOf(String(context.projectRef || '')) ||
+      /\bstore\s+(\d{1,6})\b/i.exec(`${row.title || ''} ${row.description || ''}`)?.[1]
+    const job = store ? this.jobAtStore(orgTenantId, String(store)) : undefined
+    if (!job) return undefined
+    this.insertMaterialsLink(orgTenantId, job.id, requestId, owner)
+    if (job.reference) {
+      db.prepare(`UPDATE requests SET title = ?, context_json = ? WHERE id = ?`).run(
+        `Materials for ${job.reference}`.slice(0, 180),
+        JSON.stringify({ ...context, projectRef: String(job.reference).slice(0, 120) }),
+        requestId,
+      )
+    }
+    return job
+  }
+
+  /** HSS purchases recorded before their job existed are put under it now. Safe to run on every mailbox read. */
+  public linkMaterialsInvoices(orgTenantId: string): number {
+    const owner = this.fallbackMember(orgTenantId)
+    if (!owner) return 0
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT r.id FROM requests r
+             JOIN organizations o ON o.id = r.organization_id
+            WHERE o.tenant_id = ? AND json_extract(r.context_json, '$.justificationRef') LIKE 'hss-invoice:%'
+              AND NOT EXISTS (SELECT 1 FROM workflow_handoff_links l WHERE l.child_kind = 'request' AND l.child_id = r.id)`,
+        )
+        .all(orgTenantId) as Array<{ id: string }>
+      return rows.filter((row) => this.linkMaterialsRequest(orgTenantId, row.id, undefined, owner)).length
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'HSS purchases stayed unlinked')
+      return 0
+    }
+  }
+
+  private materialsInvoiceRequest(orgTenantId: string, marker: string): string | undefined {
+    try {
+      const row = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT r.id FROM requests r
+             JOIN organizations o ON o.id = r.organization_id
+            WHERE o.tenant_id = ? AND json_extract(r.context_json, '$.justificationRef') = ?
+            LIMIT 1`,
+        )
+        .get(orgTenantId, marker) as { id?: string } | undefined
+      return row?.id
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * The field job at a store that the supplier's paper belongs to: the one still open, else the most
+   * recent one in the last two months (an invoice often arrives after the visit). Cancelled jobs do not count.
+   */
+  public jobAtStore(orgTenantId: string, storeNumber: string): { id: string; reference?: string; intakeId?: string } | undefined {
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT r.id,
+                COALESCE(json_extract(r.input, '$.reference'), json_extract(r.output, '$.workflowInput.reference')) AS reference,
+                COALESCE(json_extract(r.input, '$.jobIntakeId'), json_extract(r.output, '$.workflowInput.jobIntakeId')) AS intakeId
+           FROM workflow_runs r
+           LEFT JOIN workflows w ON w.id = r.workflow_id
+          WHERE r.tenant_id = ? AND r.status <> 'cancelled'
+            AND (
+              r.workflow_id LIKE 'tpl-fept-field-execution%'
+              OR r.workflow_id LIKE 'field_execution_fept%'
+              OR w.category IN ('field_execution_fept', 'tpl-fept-field-execution')
+            )
+            AND COALESCE(json_extract(r.input, '$.storeNumber'), json_extract(r.output, '$.workflowInput.storeNumber')) = ?
+            AND datetime(r.created_at) > datetime('now', '-60 days')
+          ORDER BY CASE WHEN r.status IN ('paused', 'running') THEN 0 ELSE 1 END, datetime(r.created_at) DESC
+          LIMIT 1`,
+      )
+      .get(orgTenantId, storeNumber) as { id: string; reference?: string; intakeId?: string } | undefined
+    return row?.id ? row : undefined
   }
 
   private fallbackMember(orgTenantId: string): string | undefined {

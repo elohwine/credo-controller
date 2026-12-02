@@ -80,13 +80,14 @@ import { detailTabsFor, type DetailTabKey } from '../../../shared/detailTabs'
 import { FailedVisitPanel } from '../../../shared/operations/FailedVisitPanel'
 import { ImportedJobDetails } from '../../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../../shared/operations/JobOnSite'
+import { JobActivityLog } from '../../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../../shared/operations/JobEmails'
 import { jobPeopleOptions } from '../../../shared/jobPeople'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
+import { canAddFilesForOthers, seesJobOffice, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../../shared/operations/EmailJobFiles'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../../shared/operations/openIntakeFile'
@@ -218,6 +219,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     String(job?.status || '').toLowerCase() !== 'cancelled'
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
+  const jobOffice = seesJobOffice(activeOrgRole)
+  useEffect(() => {
+    if (!jobOffice && tab !== 'details') setTab('details')
+  }, [jobOffice, tab])
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
     !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
@@ -611,7 +616,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   </Badge>
                 )}
               {!isCompleted && fieldJobPriority(job || {}) === 'out_of_hours' && (
-                <Badge color="violet" variant="light">
+                <Badge color="indigo" variant="light">
                   Out of hours
                 </Badge>
               )}
@@ -795,6 +800,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             photos: photoEvidence.length + officePhotos.length + emailJobPhotos(sourceAttachments).length,
             receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length + officeDocuments.length,
             documents: emailDocuments.length + issuedRecords.length,
+            panels: jobOffice ? undefined : ['details'],
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={DETAIL_TAB_ICONS[item.key]}>
               {item.label}
@@ -815,13 +821,14 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 notify={notify}
               />
             )}
-            <JobAuditTrailPanel trail={auditTrail} />
+            <JobActivityLog api={operations} jobId={String(job.id)} surface="portal" refreshKey={job} />
+            <JobAuditTrailPanel trail={auditTrail} showSteps={false} />
           </Stack>
         </Tabs.Panel>
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
-            {priceState.canSet && (
+            {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
                 <Text size="sm">{priceState.line}</Text>
@@ -832,7 +839,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 )}
               </Card>
             )}
-            {state.clientBill && state.clientBill.kind !== 'quote' && (
+            {jobOffice && state.clientBill && state.clientBill.kind !== 'quote' && (
               <Card withBorder radius="md">
                 <Text fw={600}>Client billing</Text>
                 <Text size="sm">

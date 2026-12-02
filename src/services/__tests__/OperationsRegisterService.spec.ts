@@ -10,13 +10,14 @@ import { upsertContact } from '../../persistence/ContactRepository'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
 import { OrganizationService } from '../OrganizationService'
 import { OperationsRegisterService } from '../OperationsRegisterService'
-import { isAwayReply, parseJobEmail, storeFromFileNames } from '../integrations/jobEmailParser'
+import { emailIsOutOfHours, isAwayReply, labelledWorkDescription, parseJobEmail, storeFromFileNames } from '../integrations/jobEmailParser'
 import { jobIntakeOpeningService } from '../JobIntakeOpeningService'
 import { bestEmailDescription, decideEmailFile, jobFileType, readJobEmail } from '../integrations/jobEmailContent'
-import { readHssInvoice, readLidlPurchaseOrder, storeNumberOf } from '../integrations/poDocumentReader'
+import { poFaultDescription, readHssInvoice, readLidlCommissionOrder, readLidlPurchaseOrder, storeNumberOf } from '../integrations/poDocumentReader'
 import {
   MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
+  emailIsNotAJob,
   assertGraphUrl,
   mailboxRedirectUri,
   missingMailIntakeSettings,
@@ -1067,6 +1068,56 @@ describe('parseJobEmail', () => {
     expect(readJobEmail({ subject: 'Re: Store 1090', body: { content: 'Hi\nDid this get sorted?\nThanks' } }).describedInBody).toBe(false)
   })
 
+  it('uses a Description line, and does not treat a cover note as one', () => {
+    expect(labelledWorkDescription('Hi\nDescription: fix the lobby door\nKind regards')).toBe('fix the lobby door')
+    expect(labelledWorkDescription('please see photos for reference, could you please let me know when this can be attended?')).toBeUndefined()
+    expect(labelledWorkDescription('ETA 1: tomorrow\nDescription: the till gate will not close')).toBe('the till gate will not close')
+  })
+
+  it('reads "(OOH)" and "out of hours" as an out-of-hours job, but not a quoted mail or the word inside another word', () => {
+    expect(emailIsOutOfHours('Store 1514 Exeter_ Tiling_1 (OOH)', 'Please attend')).toBe(true)
+    expect(emailIsOutOfHours('Store 1514 Exeter', 'This is an out of hours call-out, till 4 is broken')).toBe(true)
+    expect(emailIsOutOfHours('Store 1514 Exeter', 'Till gate broken\n\nOn Mon, Bob wrote:\n> this was OOH last time')).toBe(false)
+    expect(emailIsOutOfHours('Store 1514 Exeter', 'The boohoo van is parked outside')).toBe(false)
+    expect(parseJobEmail('Store 1514 Exeter (OOH)', 'Till gate broken').priority).toBe('out_of_hours')
+    expect(parseJobEmail('Store 1514 Exeter', 'Till gate broken').priority).toBeUndefined()
+  })
+
+  it('leaves out a quote, a completed-task report and a security notice, and keeps a store order', () => {
+    expect(emailIsNotAJob({ subject: 'Re: Quote QU-0392 for review', body: { content: 'Please find attached quote for review.' } })).toBe(true)
+    expect(
+      emailIsNotAJob({
+        subject: 'Re: Store 523 Blue concept and ERP works',
+        body: { content: 'Could you please review the below queries:\n- 2 invoices include repeat works' },
+      }),
+    ).toBe(true)
+    expect(
+      emailIsNotAJob({
+        subject: 'PO Operational Costs - Store: GB1514 - Order No. - 624962772',
+        body: { content: 'Could you please review the below queries about the 2 invoices for this order' },
+      }),
+    ).toBe(false)
+    expect(
+      emailIsNotAJob({
+        subject: 'Ppm',
+        body: { content: 'Completed tasks\nNot executed\nStore GB 1795' },
+      }),
+    ).toBe(true)
+    expect(
+      emailIsNotAJob({
+        subject: 'Please review',
+        from: { emailAddress: { address: 'desk@hire.example', name: 'HSS ProService' } },
+        body: { content: 'ETA 1: tomorrow' },
+      }),
+    ).toBe(true)
+    expect(
+      emailIsNotAJob({
+        subject: 'PO Operational Costs - Store: GB1514 - Order No. - 624962772',
+        body: { content: 'Description: Tiles in the warehouse are broken' },
+      }),
+    ).toBe(false)
+  })
+
   it('knows an away reply is not a job', () => {
     expect(isAwayReply('Annual Leave Re: Store 1090 Till Gate Report', 'Please note I am currently on annual leave')).toBe(true)
     expect(isAwayReply('Re: Store 1090', 'Hello,\nI am currently out of the office until Monday.')).toBe(true)
@@ -1182,6 +1233,12 @@ describe('job email files', () => {
     const logo = base64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     const skipped = decideEmailFile({ filename: 'logo.png', contentType: 'image/png', isInline: true, contentBase64: logo }, { files: 0, bytes: 0 })
     expect(skipped.keep).toBeUndefined()
+    const smallPhoto = base64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(12_000).fill(1)])
+    expect(decideEmailFile({ filename: 'image001.png', contentType: 'image/png', isInline: true, contentBase64: smallPhoto }, { files: 0, bytes: 0 }).keep?.mediaType).toBe(
+      'image/png',
+    )
+    const signature = base64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(2_000).fill(1)])
+    expect(decideEmailFile({ filename: 'image001.png', contentType: 'image/png', isInline: true, contentBase64: signature }, { files: 0, bytes: 0 }).keep).toBeUndefined()
     expect(skipped.skipped).toBeUndefined()
   })
 
@@ -1207,9 +1264,7 @@ describe('job email files', () => {
     ].join('\n')
     const read = readLidlPurchaseOrder(text, '31341490_GB2007.pdf')
     expect(read?.kind).toBe('lidl_po')
-    expect(read?.description).toBe(
-      'Entrance lobby mat - OTHER - Entrance Lobby Mat - Damaged - 624966223. section of mat not going down and trip hazard',
-    )
+    expect(read?.description).toBe('section of mat not going down and trip hazard')
     expect(read?.poNumber).toBe('624966223')
     expect(read?.storeNumber).toBe('2007')
     expect(read?.siteAddress).toBe('Uttoxeter New Rd, DE22 3NL Derby')
@@ -1220,7 +1275,7 @@ describe('job email files', () => {
       'Order No.: 624957433\nWarehouse No. GB0690\nType Furniture\nModel\nProblem Type Description in BO required\nOrder Info tap is dripping',
       'po.pdf',
     )
-    expect(bare?.description).toBe('Furniture - 624957433. tap is dripping')
+    expect(bare?.description).toBe('tap is dripping')
     expect(bare?.storeNumber).toBe('690')
     // The standard terms after the fault are not part of the work.
     const terms = readLidlPurchaseOrder(
@@ -1237,9 +1292,63 @@ describe('job email files', () => {
       '31232138_GB0407.pdf',
     )
     expect(terms?.description).toBe(
-      'Checkout - itab/Harr Tandem (belt >3.3m & >2.4m) - 624913807. Please attend the store and completely replace the RH till gate post on till 4. Criminal Damage & Vandalism',
+      'Please attend the store and completely replace the RH till gate post on till 4. Criminal Damage & Vandalism',
     )
+    expect(poFaultDescription(terms?.description)).toBeUndefined()
+    expect(
+      poFaultDescription(
+        'Checkout - itab/Harr Tandem (belt >3.3m & >2.4m) - 624913807. Please attend the store and completely replace the RH till gate post on till 4.',
+      ),
+    ).toBe('Please attend the store and completely replace the RH till gate post on till 4.')
     expect(terms?.storeNumber).toBe('407')
+    // A one-word Order Info that only repeats the problem type gives way to that longer line.
+    const cupboards = readLidlPurchaseOrder(
+      [
+        'Order No.: 624968356',
+        'Warehouse No. GB1146',
+        'Type Kitchen',
+        'Problem Type Kitchen cupboards damaged',
+        'Order Info damage',
+        'Operational Costs - Kitchen drawer',
+      ].join('\n'),
+      '31345685_GB1146.pdf',
+    )
+    expect(cupboards?.description).toBe('Kitchen cupboards damaged')
+    const blocked = readLidlPurchaseOrder(
+      'Order No.: 624969236\nWarehouse No. GB1000\nProblem Type Damaged\nOrder Info drains blocked',
+      'drains.pdf',
+    )
+    expect(blocked?.description).toBe('drains blocked')
+  })
+
+  it('reads Lidl\'s later purchase order: the Description lines, the store and the site', () => {
+    const text = [
+      'PURCHASE ORDER',
+      'Order 2002839641 from 02.12.2026 QR code scanning by Lidl',
+      'We hereby commission you to carry out the repair.',
+      'Problem type',
+      'Mechanical damage',
+      'Model: Furniture - Various',
+      'Serialnu',
+      'GB1357',
+      "Queen's Road",
+      'CV11 5LD Nuneaton',
+      'United Kingdom',
+      '01.01.2027',
+      'Description To remove x2 boxes of drop poles from top of chillers - remove from site and scrap',
+      'To fix the damaged bakery side panel',
+      'email sent to the office',
+      'Photos',
+    ].join('\n')
+    const read = readLidlCommissionOrder(text, 'PO2002839641.PDF')
+    expect(read?.kind).toBe('lidl_po')
+    expect(read?.poNumber).toBe('2002839641')
+    expect(read?.storeNumber).toBe('1357')
+    expect(read?.siteAddress).toBe("Queen's Road, CV11 5LD Nuneaton")
+    expect(read?.description).toBe(
+      'To remove x2 boxes of drop poles from top of chillers - remove from site and scrap. To fix the damaged bakery side panel',
+    )
+    expect(readLidlCommissionOrder('Order No.: 624966223\nWarehouse No. GB2007\nOrder Info tiles are broken', 'old.pdf')).toBeUndefined()
   })
 
   it('reads an HSS invoice: the store from the customer order, the account and the goods', () => {
@@ -1253,6 +1362,7 @@ describe('job email files', () => {
       'Axletree Way',
       'INVOICE DATE 25/11/26',
       'HSS ACCOUNT NUMBER SG0163',
+      'TOTAL AMOUNT DUE £ 616.80',
     ].join('\n')
     const read = readHssInvoice(text, 'invoice_64109025.pdf')
     expect(read?.kind).toBe('hss_invoice')
@@ -1263,6 +1373,13 @@ describe('job email files', () => {
     expect(read?.siteAddress).toBe('Lidl Great Britain Axletree Way')
     expect(read?.lines).toEqual([{ description: 'SKIP 6 YARD CHARGE (MAX 2 WEEKS)', quantity: '1', amount: '500.00' }])
     expect(read?.description).toBe('HSS invoice 64109025. for store 1577. Supplying SKIP 6 YARD CHARGE (MAX 2 WEEKS)')
+    expect(read?.invoiceNumber).toBe('64109025')
+    expect(read?.amount).toBe(616.8)
+    const hired = readHssInvoice(
+      '85330 TREBLE LADDER 3.5-9.1M / T12 1 1 134.82 Week S 89.62 120.82 14.00 20.00\nCUSTOMER O/N ST00-1679\nHSS ACCOUNT NUMBER SG0163\nTOTAL AMOUNT DUE £ 19.49',
+      'invoice_64125250.pdf',
+    )
+    expect(hired?.lines).toEqual([{ description: 'TREBLE LADDER 3.5-9.1M / T12', quantity: '1', amount: '134.82' }])
   })
 
   it('reads nothing from a document it does not recognise', () => {

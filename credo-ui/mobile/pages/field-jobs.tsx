@@ -4,7 +4,8 @@ import { IconActivity, IconArrowLeft, IconCamera, IconPlayerPlay, IconRefresh } 
 import { useRouter } from 'next/router';
 import AppShellMobile from '@/components/layout/AppShellMobile';
 import api from '@/lib/api';
-import { getActiveOrgId, getContextMode, getPreferredToken, getWalletToken, isEmployeeOrgRole } from '@/lib/auth';
+import { getActiveOrgId, getContextMode, getOrgRoleClaim, getPreferredToken, getWalletToken, isEmployeeOrgRole } from '@/lib/auth';
+import { seesJobOffice } from '../../../src/config/stageAttachment';
 import { openInboxOffers } from '@/lib/inboxAttention';
 import { jobClientWait } from '../../shared/fieldJobOutcomes';
 
@@ -138,10 +139,17 @@ export default function FieldJobsPage() {
       const assignedRuns = listed
         .filter((run) => assignedRunIds.has(String(run.id || '')))
         .filter(isFieldWorkflow);
+      const mine = seesJobOffice(getOrgRoleClaim())
+        ? assignedRuns
+        : assignedRuns.filter((run) => {
+            const stage = toStage(run);
+            return !['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED', 'COMPLETED', 'CANCELLED', 'REVOKED'].includes(stage);
+          });
+      const running = mine.filter((run) => toStage(run) === 'IN_PROGRESS');
 
       setHasAccess(true);
       setAccessReason('');
-      setRuns(assignedRuns);
+      setRuns(seesJobOffice(getOrgRoleClaim()) ? mine : running.length > 0 ? running.slice(0, 1) : mine.slice(0, 1));
     } catch (err: any) {
       setHasAccess(false);
       setAccessReason(err.response?.data?.message || err.message || 'Could not load your jobs.');
@@ -216,8 +224,7 @@ export default function FieldJobsPage() {
                   </Group>
                   <Badge color="blue" variant="light">{stageLabel}</Badge>
                 </Group>
-                <Text size="sm" c="dimmed">Location: {location}</Text>
-                <Text size="xs" c="dimmed">Job ID: {run.id}</Text>
+                <Text size="sm" c="dimmed">{location}</Text>
 
                 <Group grow mt="xs">
                   {canStart && (

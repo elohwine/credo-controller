@@ -34,6 +34,11 @@ export interface FieldJobRunLike {
   output?: any
 }
 
+/** The ordinary Jobs list is open work. A cancelled job is shown only when Cancelled is chosen. */
+export function fieldJobOnWorkingList(job: FieldJobRunLike): boolean {
+  return fieldJobCategory(job) !== 'cancelled'
+}
+
 export const OPEN_FIELD_JOB_CATEGORIES: ReadonlySet<FieldJobCategory> = new Set([
   'pending',
   'assigned',

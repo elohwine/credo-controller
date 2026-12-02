@@ -1,6 +1,8 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { EnvContext } from '@/pages/_app'
 import { feedback } from '@/lib/feedback'
+import { EmailJobFiles } from '../../../shared/operations/EmailJobFiles'
+import { operationsApi } from '../../../shared/operations/operationsApi'
 import JobDepositPanel from '@/components/requests/JobDepositPanel'
 import { milestone } from '@/components/feedback/Milestone'
 import { LottiePlayer } from '@/components/feedback/LottiePlayer'
@@ -92,6 +94,7 @@ import {
   feptStages,
   offerReplacement,
   requestKindLabel,
+  receivedSupplierInvoice,
   stepRequiredLabel,
   familyChain,
   relatedWorkLine,
@@ -160,6 +163,8 @@ interface RequestRow {
   }
   /** Where this request sits: the job that raised it, or the request it follows. */
   family?: WorkFamily
+  /** Files from the email that raised this purchase, such as the supplier invoice. */
+  files?: Array<{ id: string; filename?: string; mediaType?: string; sizeBytes?: number }>
 }
 
 interface RequestListResponse {
@@ -911,7 +916,8 @@ function isActionableStatus(status?: string) {
   return ['submitted', 'in_review', 'approved', 'in_fulfilment'].includes(status || '')
 }
 
-function statusLabel(status?: string) {
+function statusLabel(status?: string, row?: { context_json?: string }) {
+  if (receivedSupplierInvoice(row)) return 'Invoice received'
   switch (status) {
     case 'in_review':
       return 'Under review'
@@ -922,7 +928,8 @@ function statusLabel(status?: string) {
   }
 }
 
-function statusColor(status?: string) {
+function statusColor(status?: string, row?: { context_json?: string }) {
+  if (receivedSupplierInvoice(row)) return 'teal'
   switch (status) {
     case 'draft':
       return 'gray'
@@ -1022,7 +1029,7 @@ function stagesForInboxRow(row: RequestRow): { stages: FinanceStageView[]; hints
 const REQUEST_TABLE_SORTERS: Record<string, (row: RequestRow) => string> = {
   title: (row) => (row.title || '').toLowerCase(),
   type: (row) => requestKindLabel(normalizeRequestType(row)),
-  status: (row) => statusLabel(normalizeStatus(row.status)),
+  status: (row) => statusLabel(normalizeStatus(row.status), row),
   created: (row) => normalizeCreatedAt(row) || '',
 }
 
@@ -2236,6 +2243,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   }
   const inboxStatusWord = (row: RequestRow) => {
     const status = normalizeStatus(row.status)
+    if (receivedSupplierInvoice(row)) return 'Invoice received'
     if (status === 'submitted' || status === 'draft') return 'Waiting'
     if (status === 'rejected') return 'Declined'
     if (status === 'completed' || status === 'cancelled') return 'Done'
@@ -2532,12 +2540,12 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                 nowrap: true,
                 title: 'Status',
                 sortable: true,
-                render: (row) => <Badge variant="light" color={statusColor(normalizeStatus(row.status))}>{statusLabel(normalizeStatus(row.status))}</Badge>,
+                render: (row) => <Badge variant="light" color={statusColor(normalizeStatus(row.status), row)}>{statusLabel(normalizeStatus(row.status), row)}</Badge>,
               },
               {
                 key: 'step',
                 title: 'Current step',
-                render: (row) => stagesForInboxRow(row).stages.find((stage) => stage.status === 'active' || stage.status === 'held')?.label || 'No pending step',
+                render: (row) => receivedSupplierInvoice(row) ? 'Invoice received' : stagesForInboxRow(row).stages.find((stage) => stage.status === 'active' || stage.status === 'held')?.label || 'No pending step',
               },
               { key: 'created', title: 'Created', sortable: true, firstDir: 'desc', nowrap: true, render: (row) => formatTxnTime(normalizeCreatedAt(row)) || 'Not recorded' },
               {
@@ -2722,7 +2730,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                 const detail = replaces?.note
                   || (rowAttention === 'done' ? 'Finished' : '')
                   || row.description
-                  || (row.nextStep?.label || currentStage?.label ? `Next: ${row.nextStep?.label || currentStage?.label}` : '')
+                  || (!receivedSupplierInvoice(row) && (row.nextStep?.label || currentStage?.label) ? `Next: ${row.nextStep?.label || currentStage?.label}` : '')
                 return (
                   <Paper key={entry.key} withBorder radius="md" p="md" style={{ ...inboxSurface, ...newRowStyle }}>
                     <UnstyledButton
@@ -2784,7 +2792,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                     <Box style={{ flex: 1, minWidth: 0 }}>
                       <Group gap="xs" mb={4} wrap="wrap">
                         <Badge size="xs" variant="light">{requestKindLabel(requestType)}</Badge>
-                        <Badge color={statusColor(status)}>{statusLabel(status)}</Badge>
+                        <Badge color={statusColor(status, row)}>{statusLabel(status, row)}</Badge>
                         {stepRequired && (
                           <Text size="xs" c="dimmed">Your step: {stepRequired}</Text>
                         )}
@@ -2798,7 +2806,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                         <Text size="xs" c="dimmed" mt={2} lineClamp={2}>
                           {replaces.note}
                         </Text>
-                      ) : (row.nextStep?.label || currentStage?.label) && (
+                      ) : !receivedSupplierInvoice(row) && (row.nextStep?.label || currentStage?.label) && (
                         <Text size="sm" c="dimmed" mt={4} lineClamp={1}>
                           Next: {row.nextStep?.label || currentStage?.label}
                         </Text>
@@ -2846,7 +2854,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
           <Stack gap="md">
             <Group gap="xs" wrap="wrap">
               <Badge variant="light">{selectedRequest.family?.fromLabel || requestKindLabel(normalizeRequestType(selectedRequest))}</Badge>
-              <Badge color={statusColor(normalizeStatus(selectedRequest.status))}>{statusLabel(normalizeStatus(selectedRequest.status))}</Badge>
+              <Badge color={statusColor(normalizeStatus(selectedRequest.status), selectedRequest)}>{statusLabel(normalizeStatus(selectedRequest.status), selectedRequest)}</Badge>
               <Badge variant="outline">{selectedRequest.priority || 'normal'}</Badge>
             </Group>
             {getOrgScopedToken() && (selectedRequest.workflowRequestId || selectedLegacyWorkflowRequestId) ? (
@@ -2900,7 +2908,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
               actorsLoading={actorsLoading}
               people={selectedRequest.people || orgMembers}
               whoDid={selectedWhoDid}
-              idleText="Nothing to do on this request right now."
+              idleText={receivedSupplierInvoice(selectedRequest) ? 'The invoice is already in. Nothing to approve.' : 'Nothing to do on this request right now.'}
             >
               {selectedIsLegacyWorkflowItem && !isStageCardRow(selectedRequest) && (
                 <Group grow>
@@ -2981,7 +2989,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   <WorkflowDetailBody
                     statusCard={(
                       <DetailStatusCard
-                        status={prettifyValue(String(normalizeStatus(selectedRequest.status)))}
+                        status={statusLabel(normalizeStatus(selectedRequest.status), selectedRequest)}
                         amount={selectedRequest.amount}
                         currency={selectedRequest.currency}
                         lines={selectedStatusLines.map((text) => ({ text }))}
@@ -2992,6 +3000,25 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                     auditEmptyText="No audit timeline yet."
                     showHistory={false}
                   />
+
+                  {selectedRequest.files && selectedRequest.files.length > 0 && (
+                    <>
+                      <EmailJobFiles
+                        files={selectedRequest.files}
+                        requestId={selectedRequest.id}
+                        api={getOrgScopedToken() ? operationsApi(backendUrl, getOrgScopedToken()) : null}
+                        notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
+                        show="photos"
+                      />
+                      <EmailJobFiles
+                        files={selectedRequest.files}
+                        requestId={selectedRequest.id}
+                        api={getOrgScopedToken() ? operationsApi(backendUrl, getOrgScopedToken()) : null}
+                        notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
+                        show="documents"
+                      />
+                    </>
+                  )}
 
                   {familyChain(selectedRequest.family).length > 0 && (
                     <Paper p="md" radius="md" withBorder>
@@ -3005,7 +3032,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                     </Paper>
                   )}
 
-                  {(selectedIsLegacyWorkflowItem || selectedIsRequisitionLike || selectedIsFieldLike || selectedIsPaymentLike) && familyChain(selectedRequest.family).length === 0 && (
+                  {(selectedIsLegacyWorkflowItem || selectedIsRequisitionLike || selectedIsFieldLike || selectedIsPaymentLike) && !receivedSupplierInvoice(selectedRequest) && familyChain(selectedRequest.family).length === 0 && (
                     <Paper p="md" radius="md" withBorder>
                       <Group justify="space-between" align="center">
                         <Text size="xs" c="dimmed" fw={600}>WORKFLOW ROUTING</Text>

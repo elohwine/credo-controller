@@ -377,6 +377,23 @@ export class RequestController {
     return platformRequestService.list(principal.tenantId, principal.subjectRef, status, requestType, limit, cursor)
   }
 
+  /** One file kept on a purchase, such as the supplier invoice PDF from the email. */
+  @Get('/{requestId}/files/{fileId}')
+  public file(@Request() request: ExRequest, @Path() requestId: string, @Path() fileId: string) {
+    const principal = getPrincipal(request)
+    const detail = platformRequestService.getForSubject(requestId, principal.tenantId, principal.subjectRef)
+    if (!detail) throw new StatusException('Request not found', 404)
+    const file = platformRequestService.readRequestFile(principal.tenantId, requestId, fileId)
+    if (!file) throw new StatusException('File not found', 404)
+    return {
+      filename: file.filename,
+      mediaType: file.mediaType,
+      sizeBytes: file.sizeBytes,
+      sha256: file.sha256,
+      dataBase64: file.content.toString('base64'),
+    }
+  }
+
   @Get('/{requestId}')
   public async get(@Request() request: ExRequest, @Path() requestId: string): Promise<any> {
     const principal = getPrincipal(request)

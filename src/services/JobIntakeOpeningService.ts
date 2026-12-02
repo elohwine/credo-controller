@@ -3,8 +3,9 @@ import { jobIntakeRepository, type JobIntakeRecord } from '../persistence/JobInt
 import { rootLogger } from '../utils/pinoLogger'
 
 import { bestEmailDescription } from './integrations/jobEmailContent'
-import { isAwayReply, parseJobEmail, storeFromFileNames } from './integrations/jobEmailParser'
-import { isAutomatedMessage } from './integrations/MicrosoftGraphMailIntakeService'
+import { emailIsOutOfHours, isAwayReply, labelledWorkDescription, parseJobEmail, storeFromFileNames } from './integrations/jobEmailParser'
+import { emailIsNotAJob } from './integrations/MicrosoftGraphMailIntakeService'
+import { poFaultDescription } from './integrations/poDocumentReader'
 import { sqliteTime } from './JobHistoryPromotionService'
 import { operationsRegisterService } from './OperationsRegisterService'
 import { workflowService } from './WorkflowService'
@@ -159,13 +160,48 @@ export class JobIntakeOpeningService {
       }
       for (const [id, messages] of byJob) {
         const saved = jobIntakeRepository.getForTenant(id, orgTenantId)
-        // A purchase order or HSS invoice already supplied the description. The email must not put it back.
-        if (saved?.payload.detailsEdited || saved?.payload.documentSource) continue
-        const description = bestEmailDescription(messages.map((row) => ({ subject: row.subject, body: { content: row.body } })))
+        // A description the office typed stays. A "Description:" line in the email replaces a category headline.
+        if (saved?.payload.detailsEdited) continue
+        const labelled = messages.map((row) => labelledWorkDescription(String(row.body || ''))).find((line) => line)
+        const fromOrder = saved?.payload.documentSource ? poFaultDescription(String(saved.payload.description || '')) : undefined
+        const description =
+          labelled ||
+          (saved?.payload.documentSource
+            ? fromOrder
+            : bestEmailDescription(messages.map((row) => ({ subject: row.subject, body: { content: row.body } }))))
         if (description && jobIntakeRepository.replaceEmailDescription(orgTenantId, id, description)) changed += 1
       }
     } catch (error: any) {
       logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the description they were opened with')
+    }
+    return changed
+  }
+
+  /**
+   * A job whose email says "(OOH)" or "out of hours" is marked out of hours, so the office can put it
+   * first. Jobs read before this rule get it on the next mailbox read. Safe to run every time.
+   */
+  public keepEmailPriorities(orgTenantId: string): number {
+    let changed = 0
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT i.id, m.subject, m.body_text AS body
+             FROM job_intakes i
+             JOIN job_mail_messages m ON m.intake_id = i.id AND m.org_tenant_id = i.tenant_id AND m.direction = 'in'
+            WHERE i.tenant_id = ? AND json_extract(i.payload_json, '$.sourceType') = 'email'
+              AND json_extract(i.payload_json, '$.priority') IS NULL
+            ORDER BY datetime(m.received_at) ASC`,
+        )
+        .all(orgTenantId) as Array<{ id: string; subject?: string; body?: string }>
+      const done = new Set<string>()
+      for (const row of rows) {
+        if (done.has(row.id) || emailIsNotAJob({ subject: row.subject, body: { content: row.body } }) || !emailIsOutOfHours(row.subject, row.body)) continue
+        done.add(row.id)
+        if (jobIntakeRepository.markOutOfHours(orgTenantId, row.id)) changed += 1
+      }
+    } catch (error: any) {
+      logger.warn({ orgTenantId, error: error?.message }, 'Emailed jobs keep the priority they were opened with')
     }
     return changed
   }
@@ -253,8 +289,8 @@ export class JobIntakeOpeningService {
         const stage = String(state.workflowStage || 'REQUEST_CREATED')
         if (stage !== 'REQUEST_CREATED') continue
         if (input.assigneeId || input.assigneeUserId || state.assignment?.assigneeId) continue
-        const message = { from: { emailAddress: { address: row.sender } }, subject: row.subject }
-        if (!isAutomatedMessage(message) && !isAwayReply(String(row.subject || ''), String(row.body || ''), 'text')) continue
+        const message = { from: { emailAddress: { address: row.sender } }, subject: row.subject, body: { content: row.body } }
+        if (!emailIsNotAJob(message) && !isAwayReply(String(row.subject || ''), String(row.body || ''), 'text')) continue
         await workflowService.cancelRun(row.runId, { workflowStage: 'CANCELLED' })
         closed += 1
       }

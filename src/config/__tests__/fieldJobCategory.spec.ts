@@ -1,4 +1,4 @@
-import { fieldJobCategory, fieldJobUrgent, isFieldJobRun } from '../fieldJobCategory'
+import { fieldJobCategory, fieldJobOnWorkingList, fieldJobUrgent, isFieldJobRun } from '../fieldJobCategory'
 
 const assigned = { workflowInput: { assigneeId: 'worker-1' } }
 
@@ -59,6 +59,13 @@ describe('fieldJobCategory: arrived on site', () => {
       output: { ...state, failedVisits: [{ status: 'rebooked' }] },
       }),
     ).toBe('active')
+  })
+})
+
+describe('fieldJobOnWorkingList', () => {
+  it('keeps open jobs on the list and leaves a cancelled one for the Cancelled filter', () => {
+    expect(fieldJobOnWorkingList({ status: 'paused', output: { workflowStage: 'REQUEST_CREATED' } })).toBe(true)
+    expect(fieldJobOnWorkingList({ status: 'cancelled', output: { workflowStage: 'CANCELLED' } })).toBe(false)
   })
 })
 

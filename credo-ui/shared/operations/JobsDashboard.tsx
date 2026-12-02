@@ -9,6 +9,7 @@ import {
   NumberInput,
   Paper,
   Progress,
+  SegmentedControl,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -24,22 +25,39 @@ import {
   IconBriefcase,
   IconCalendarEvent,
   IconCircleCheck,
+  IconCircleX,
+  IconInbox,
+  IconMapPin,
   IconRosetteDiscountCheck,
+  IconUserQuestion,
 } from '@tabler/icons-react'
 
 import { StatTile, type StatTileIcon } from '../StatTile'
+import { JobMarkBadges } from './JobMarkBadges'
 import {
   ATTENTION_WORDS,
   type AttentionKind,
+  JOB_CATEGORY_WORDS,
+  JOB_MARK_ORDER,
+  JOB_MARKS,
   storeLabel,
   type AttentionItem,
   type JobReport,
   type JobResponseTargets,
+  type NamedJob,
   processReportLines,
   type OperationsApi,
   type ResponsePriority,
 } from './operationsApi'
 import { TodayJobsMap } from './TodayJobsMap'
+
+type Period = 'today' | 'week' | 'open'
+
+const PERIODS: Array<{ value: Period; label: string }> = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This week' },
+  { value: 'open', label: 'All open' },
+]
 
 /** Where a dashboard click goes. Each app turns it into its own route. */
 export type JobsDashboardTarget =
@@ -115,6 +133,7 @@ export function JobsDashboard({
   const [failed, setFailed] = useState(false)
   const [attentionFailed, setAttentionFailed] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [period, setPeriod] = useState<Period>('today')
   const phone = surface === 'phone'
 
   useEffect(() => {
@@ -171,8 +190,11 @@ export function JobsDashboard({
   const averageDays =
     report.averageDaysToComplete !== undefined ? `avg ${report.averageDaysToComplete} days to finish` : undefined
   const unassigned = `${today?.unassigned ?? counts.pending + counts.not_booked} unassigned`
-  // Six tiles keep the grid even; with a first-time fix figure the timing figures move into the hints.
-  const tiles: Array<{
+  // Older servers have no day figures: they keep the open-jobs view.
+  const view: Period = report.periods ? period : 'open'
+  const day = view === 'today' ? report.periods?.today : view === 'week' ? report.periods?.week : undefined
+  const when = view === 'today' ? 'today' : 'this week'
+  type Tile = {
     label: string
     value: number | string
     hint?: string
@@ -180,7 +202,63 @@ export function JobsDashboard({
     icon: StatTileIcon
     alert?: boolean
     target: JobsDashboardTarget
-  }> = [
+  }
+  // A day or a week: what came in, who is on it, what got done. Brought-in history never counts here.
+  const dayTiles: Tile[] = day
+    ? [
+        {
+          label: `Came in ${when}`,
+          value: day.cameIn,
+          hint: 'By email, by hand or booked',
+          color: 'blue',
+          icon: IconInbox,
+          target: { kind: 'jobs' },
+        },
+        {
+          label: `Booked for ${when}`,
+          value: day.booked,
+          hint: today?.overdue ? `${today.overdue} past their day` : 'None past their day',
+          color: today?.overdue ? 'orange' : 'indigo',
+          icon: IconCalendarEvent,
+          target: { kind: 'jobs' },
+        },
+        {
+          label: 'Nobody on it',
+          value: day.nobodyOnIt,
+          hint: 'Open, no worker yet',
+          color: day.nobodyOnIt ? 'yellow' : 'gray',
+          alert: day.nobodyOnIt > 0,
+          icon: IconUserQuestion,
+          target: { kind: 'jobs', filter: 'pending' },
+        },
+        {
+          label: 'On site now',
+          value: day.onSite,
+          hint: 'Arrived or working',
+          color: 'cyan',
+          icon: IconMapPin,
+          target: { kind: 'jobs', filter: 'active' },
+        },
+        {
+          label: `Done ${when}`,
+          value: day.done,
+          color: 'teal',
+          icon: IconCircleCheck,
+          target: { kind: 'jobs', filter: 'completed' },
+        },
+        {
+          label: 'Failed visits',
+          value: day.failed,
+          hint: 'Need another visit',
+          color: day.failed ? 'red' : 'gray',
+          alert: day.failed > 0,
+          icon: IconCircleX,
+          target: { kind: 'jobs', filter: 'attention' },
+        },
+      ]
+    : []
+  // Six tiles keep the grid even; with a first-time fix figure the timing figures move into the hints.
+  const openTiles: Tile[] = [
     {
       label: 'Open jobs',
       value: open,
@@ -256,11 +334,22 @@ export function JobsDashboard({
           target: { kind: 'report' },
         },
   ]
+  const tiles = day ? dayTiles : openTiles
+  const marked = report.marked || []
+  const markCounts = JOB_MARK_ORDER.map((mark) => ({
+    mark,
+    count: marked.filter((job) => job.marks.includes(mark)).length,
+  })).filter((entry) => entry.count > 0)
+  const todayJobs = report.todayJobs || []
+  const openJob = (job: NamedJob) =>
+    onOpen(job.kind === 'job' ? { kind: 'job', runId: job.id } : { kind: 'jobs', filter: 'pending' })
 
   const weekly = report.weekly || []
   const busiestWeek = Math.max(1, ...weekly.flatMap((week) => [week.received, week.completed]))
   const stores = report.byStore.filter((store) => store.open > 0).slice(0, phone ? 3 : 6)
-  const workers = report.byWorker.slice(0, phone ? 3 : 6)
+  // People on this team. The old system's names are not workers here, so they are not listed.
+  const workers = report.byWorker.filter((worker) => !worker.oldSystem).slice(0, phone ? 3 : 6)
+  const workersNow = (report.workersNow || []).slice(0, phone ? 4 : 8)
   const problems = (report.byProblemType || []).filter((problem) => problem.open > 0).slice(0, phone ? 3 : 6)
   const branches = (report.byBranch || []).filter((branch) => branch.total > 0).slice(0, phone ? 3 : 6)
   const urgentFirst = [...(attention || [])]
@@ -275,6 +364,16 @@ export function JobsDashboard({
 
   return (
     <Stack gap={phone ? 'sm' : 'md'}>
+      {report.periods && (
+        <SegmentedControl
+          value={view}
+          onChange={(value) => setPeriod(value as Period)}
+          data={PERIODS}
+          fullWidth={phone}
+          radius="xl"
+          styles={{ root: { alignSelf: phone ? 'stretch' : 'flex-start' }, label: { minHeight: phone ? 40 : undefined, display: 'flex', alignItems: 'center', justifyContent: 'center' } }}
+        />
+      )}
       <SimpleGrid cols={phone ? 2 : { base: 2, sm: 3, lg: 6 }} spacing="sm">
         {tiles.map((tile) => (
           <StatTile
@@ -299,6 +398,87 @@ export function JobsDashboard({
             </Text>
           ))}
         </Stack>
+      )}
+
+      {marked.length > 0 && (
+        <Section
+          title="Urgent jobs"
+          action={
+            <Group gap={6}>
+              {markCounts.map(({ mark, count }) => (
+                <Badge key={mark} variant="filled" color={JOB_MARKS[mark].color} title={JOB_MARKS[mark].hint}>
+                  {count} {JOB_MARKS[mark].label.toLowerCase()}
+                </Badge>
+              ))}
+            </Group>
+          }
+        >
+          <Stack gap={6}>
+            {marked.slice(0, phone ? 5 : 8).map((job) => (
+              <NamedJobRow key={job.id} job={job} phone={phone} onOpen={() => openJob(job)} />
+            ))}
+            {marked.length > (phone ? 5 : 8) && (
+              <Anchor component="button" type="button" size="sm" mih={48} onClick={() => onOpen({ kind: 'jobs', filter: 'attention' })}>
+                {marked.length - (phone ? 5 : 8)} more in the Jobs list
+              </Anchor>
+            )}
+          </Stack>
+        </Section>
+      )}
+
+      {view === 'today' && (
+        <Section
+          title="Today's jobs"
+          action={
+            <Anchor component="button" type="button" size="xs" mih={44} onClick={() => onOpen({ kind: 'jobs' })}>
+              Jobs list
+            </Anchor>
+          }
+        >
+          {todayJobs.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              No job came in or is booked for today.
+            </Text>
+          ) : (
+            <Stack gap={6}>
+              {todayJobs.slice(0, phone ? 5 : 10).map((job) => (
+                <NamedJobRow key={job.id} job={job} phone={phone} onOpen={() => openJob(job)} />
+              ))}
+            </Stack>
+          )}
+        </Section>
+      )}
+
+      {workersNow.length > 0 && (
+        <Section title="Workers">
+          <Stack gap={6}>
+            {workersNow.map((worker) => (
+              <Group key={worker.userId} justify="space-between" wrap="nowrap" gap="xs" mih={48}>
+                <Box style={{ minWidth: 0 }}>
+                  <Text size="sm" fw={500} truncate>
+                    {worker.name}
+                  </Text>
+                  <Text size="xs" c="dimmed" lineClamp={1}>
+                    {[
+                      `${worker.assigned} on jobs`,
+                      worker.onSite ? `${worker.onSite} on site` : '',
+                      `${worker.doneToday} done today`,
+                      `${worker.doneThisWeek} this week`,
+                      worker.stores.length ? `Stores ${worker.stores.slice(0, 4).join(', ')}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </Box>
+                {worker.failed > 0 && (
+                  <Badge variant="filled" color={JOB_MARKS.repeat_visit.color} style={{ flexShrink: 0 }}>
+                    {worker.failed} failed
+                  </Badge>
+                )}
+              </Group>
+            ))}
+          </Stack>
+        </Section>
       )}
 
       {attentionFailed && (
@@ -433,7 +613,7 @@ export function JobsDashboard({
           </SimpleGrid>
         </Section>
 
-        {weekly.length > 0 && (
+        {view === 'open' && weekly.length > 0 && (
           <Section
             title="Last 8 weeks"
             action={
@@ -496,37 +676,32 @@ export function JobsDashboard({
             color="indigo"
           />
         </Section>
-        <Section
-          title="Workload"
-          action={
-            <Anchor component="button" type="button" size="xs" mih={44} onClick={() => onOpen({ kind: 'report' })}>
-              Full report
-            </Anchor>
-          }
-        >
-          {workers.length === 0 && (
-            <Text size="sm" c="dimmed">
-              No jobs have a worker yet.
-            </Text>
-          )}
-          <RankList
-            rows={workers.map((worker) => {
-              // Older APIs counted unassigned imported jobs as an old-system worker's open jobs.
-              const toAssign = worker.toAssign ?? (worker.oldSystem ? worker.open : 0)
-              const assigned = worker.oldSystem && worker.toAssign === undefined ? 0 : worker.open
-              return {
-                key: worker.userId || `old:${worker.name}`,
+        {workersNow.length === 0 && (
+          <Section
+            title="Workload"
+            action={
+              <Anchor component="button" type="button" size="xs" mih={44} onClick={() => onOpen({ kind: 'report' })}>
+                Full report
+              </Anchor>
+            }
+          >
+            {workers.length === 0 && (
+              <Text size="sm" c="dimmed">
+                No jobs have a worker yet.
+              </Text>
+            )}
+            <RankList
+              rows={workers.map((worker) => ({
+                key: worker.userId,
                 label: worker.name,
-                value: assigned || toAssign,
-                unit: assigned ? 'assigned' : 'to assign',
-                hint: worker.oldSystem
-                  ? `From the old system · not assigned here yet · ${worker.completed} done`
-                  : `${worker.completed} done${toAssign ? ` · ${toAssign} to assign` : ''}`,
-              }
-            })}
-            color="blue"
-          />
-        </Section>
+                value: worker.open,
+                unit: 'assigned',
+                hint: `${worker.completed} done${worker.failed ? ` · ${worker.failed} failed` : ''}`,
+              }))}
+              color="blue"
+            />
+          </Section>
+        )}
         {branches.length > 0 && !branchStages && (
           <Section
             title="Work by branch"
@@ -700,6 +875,66 @@ function elapsed(minutes: number): string {
   const hours = Math.floor(minutes / 60)
   const remaining = minutes % 60
   return `${hours}h${remaining ? ` ${remaining}m` : ''}`
+}
+
+function shortDate(value?: string): string {
+  const date = new Date(String(value || ''))
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/** One job as the office names it: store, order number, site, worker, status and its urgent marks. */
+function NamedJobRow({ job, phone, onOpen }: { job: NamedJob; phone: boolean; onOpen: () => void }) {
+  const status = JOB_CATEGORY_WORDS[job.category]
+  const title = [
+    job.storeNumber ? storeLabel(job.storeNumber, job.storeName) : job.storeName,
+    job.poNumber ? `PO ${job.poNumber}` : job.reference,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const where = [
+    job.location,
+    job.workerName ? `Worker: ${job.workerName}` : 'No worker yet',
+    job.scheduledDate ? `Booked ${shortDate(job.scheduledDate)}` : `Came in ${shortDate(job.receivedAt)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <UnstyledButton
+      onClick={onOpen}
+      mih={56}
+      style={{ borderRadius: 12, padding: '8px 12px', border: '1px solid var(--mantine-color-default-border)' }}
+    >
+      <Group justify="space-between" wrap={phone ? 'wrap' : 'nowrap'} gap="xs" align="flex-start">
+        <Box style={{ minWidth: 0, flex: 1 }}>
+          <Text size="sm" fw={500} lineClamp={1}>
+            {title || 'Job'}
+          </Text>
+          {job.description && (
+            <Text size="sm" lineClamp={phone ? 2 : 1}>
+              {job.description}
+            </Text>
+          )}
+          <Text size="xs" c="dimmed" lineClamp={phone ? 2 : 1}>
+            {where}
+          </Text>
+          {job.sameStoreWith && (
+            <Text size="xs" c={`${JOB_MARKS.same_store.color}.7`} lineClamp={2}>
+              {job.sameStoreWith.workerName || 'Someone'} is already on {job.sameStoreWith.reference} at this store.
+              Ask them to cover this one.
+            </Text>
+          )}
+        </Box>
+        <Stack gap={4} align={phone ? 'flex-start' : 'flex-end'} style={{ flexShrink: 0 }}>
+          {status && (
+            <Badge variant="light" color={status.color}>
+              {status.label}
+            </Badge>
+          )}
+          <JobMarkBadges marks={job.marks} />
+        </Stack>
+      </Group>
+    </UnstyledButton>
+  )
 }
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {

@@ -28,6 +28,7 @@ import { appHref } from '@/lib/appPath';
 import { formatCredentialType } from '@/lib/format';
 import { jobClientWait } from '../../shared/fieldJobOutcomes';
 import { SAFETY_HOLD_COPY, fieldStepExplanation, getInboxDisplayDescription, getInboxDisplayTitle, getInboxPrimaryActionLabel, offerReplacement, stepRequiredLabel, toFeptStageLabel } from '@/lib/uxCopy';
+import { seesJobOffice } from '../../../src/config/stageAttachment';
 import { applyOrgContext, beginTaskContext, endTaskContext, getTaskContext, getTaskPass, getActiveOrgId, getWalletToken, getActiveOrgLabel, getOrgRoleClaim, isEmployeeOrgRole, isOrgActionRole, getContextMode, getOrgToken, getPersonalWalletTenantId, getPersonalWalletToken, setPersonalContext } from '@/lib/auth';
 import { openOrganizationForTask, taskRefs } from '@/lib/orgTaskAccess';
 import { findRunningProofResume, getRunningActions, removeRunningAction, RunningAction, upsertRunningAction } from '@/lib/runningActions';
@@ -3087,6 +3088,10 @@ export default function InboxPage() {
           || String(selectedItem.workflowRequestType || '').toLowerCase() === 'requisition';
         const isApWorkflow = isApWorkflowApproval(selectedItem);
         if (selectedItem.module === 'field' || selectedItem.workflowStage) {
+          if (!seesJobOffice(getOrgRoleClaim())) {
+            await handleOpenFieldRun(selectedItem);
+            return;
+          }
           if (isEmployeeOrgRole()) {
             const runId = normalizeRunId(selectedItem.workflowRunId);
             const running = toRunningActionFromItem(selectedItem);

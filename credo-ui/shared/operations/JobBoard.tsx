@@ -13,7 +13,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { IconCalendar, IconDownload, IconMail, IconSearch } from '@tabler/icons-react'
+import { IconCalendar, IconDownload, IconMail } from '@tabler/icons-react'
 
 import { IMPORTED_JOB_DETAIL_LABELS } from '../../../src/config/fieldDataImport'
 import { FIELD_JOB_CATEGORY_LABELS } from '../../../src/config/fieldJobCategory'
@@ -21,10 +21,13 @@ import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceLabel } from '../../../src/conf
 import type { ListSort } from '../../../src/config/listPage'
 import { DataTable, useClientList, useListState, type DataColumn } from '../DataTable'
 import { enrolledJobMembers } from '../jobPeople'
+import { ListFilters } from '../ListFilters'
 
 import { IncomingJobs, type IncomingJobsMember } from './IncomingJobs'
+import { JobMarkBadges } from './JobMarkBadges'
 import {
   JOB_CATEGORY_WORDS,
+  JOB_MARKS,
   JOB_WAITING_FLAG_DAYS,
   jobWaitingDays,
   readableDate,
@@ -239,15 +242,16 @@ export function JobBoard({
         limit: String(list.limit),
         offset: String(list.offset),
       })
-      setRows(page.items)
-      setTotal(page.total)
+      const items = !category || category === 'all' ? page.items.filter((row) => row.category !== 'cancelled') : page.items
+      setRows(items)
+      setTotal(!category || category === 'all' ? page.total - (page.items.length - items.length) : page.total)
       setLoaded(true)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not load jobs', 'error')
     } finally {
       setLoading(false)
     }
-  }, [api, view, filter, list.sort?.key, list.sort?.dir, list.limit, list.offset, notify])
+  }, [api, view, filter, category, list.sort?.key, list.sort?.dir, list.limit, list.offset, notify])
 
   useEffect(() => {
     void load()
@@ -292,11 +296,12 @@ export function JobBoard({
       return
     }
     try {
-      setCalendarRows((await api.jobs({ ...filter, from: rangeFrom, to: rangeTo })).items)
+      const items = (await api.jobs({ ...filter, from: rangeFrom, to: rangeTo })).items
+      setCalendarRows(!category || category === 'all' ? items.filter((row) => row.category !== 'cancelled') : items)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not load jobs', 'error')
     }
-  }, [api, view, filter, firstShown, lastShown, notify])
+  }, [api, view, filter, category, firstShown, lastShown, notify])
 
   useEffect(() => {
     void loadCalendar()
@@ -383,7 +388,7 @@ export function JobBoard({
           {status.label}
         </Badge>
         {waiting >= JOB_WAITING_FLAG_DAYS && (
-          <Badge variant="outline" color="red">
+          <Badge variant="outline" color={JOB_MARKS.waiting_week.color}>
             Waiting {waiting} days
           </Badge>
         )}
@@ -395,8 +400,8 @@ export function JobBoard({
             Urgent
           </Badge>
         )}
-        {row.priority === 'out_of_hours' && (
-          <Badge variant="light" color="violet">
+        {row.priority === 'out_of_hours' && !row.marks?.includes('out_of_hours') && (
+          <Badge variant="light" color="indigo">
             Out of hours
           </Badge>
         )}
@@ -411,6 +416,9 @@ export function JobBoard({
             Possible repeat
           </Badge>
         )}
+        <JobMarkBadges
+          marks={row.marks?.filter((mark) => !(waiting >= JOB_WAITING_FLAG_DAYS && mark === 'waiting_week'))}
+        />
       </Group>
     )
   }
@@ -515,85 +523,75 @@ export function JobBoard({
 
   return (
     <Stack gap="sm">
-      <Group gap="sm" align="flex-end" grow={surface === 'phone'}>
-        <Select<string>
-          size={size}
-          label="Source"
-          data={FIELD_JOB_SOURCE_OPTIONS}
-          value={source}
-          onChange={setSource}
-          style={{ flex: 1, minWidth: 140 }}
-        />
-        <Select<string>
-          size={size}
-          label="Status"
-          data={STATUSES}
-          value={category}
-          onChange={setCategory}
-          renderOption={({ option }) => <StatusOption value={option.value} label={option.label} />}
-          style={{ flex: 1, minWidth: 140 }}
-        />
-        <Select<string>
-          size={size}
-          label="Store"
-          data={[{ value: 'all', label: 'All stores' }, ...stores]}
-          value={storeNumber}
-          onChange={setStoreNumber}
-          searchable
-          style={{ flex: 1, minWidth: 140 }}
-        />
-        {canBook && (
-          <Select<string>
-            size={size}
-            label="Worker"
-            data={[
-              { value: 'all', label: 'Everyone' },
-              ...enrolledJobMembers(members).map((member) => ({
-                value: member.userId,
-                label: member.displayName || names[member.userId] || 'Team member',
-              })),
-            ]}
-            value={workerId}
-            onChange={setWorkerId}
-            searchable
-            style={{ flex: 1, minWidth: 140 }}
-          />
-        )}
-      </Group>
-      {canExport && (
-        <Button
-          size={size}
-          variant="light"
-          leftSection={<IconDownload size={18} />}
-          onClick={() => void download()}
-          style={{ minHeight: 48, alignSelf: 'flex-start' }}
-        >
-          Export
-        </Button>
-      )}
-      <TextInput
-        size={size}
-        leftSection={<IconSearch size={18} />}
-        placeholder="Job, store, client or place"
-        value={query}
-        onChange={(event) => setQuery(event.currentTarget.value)}
+      <ListFilters
+        surface={surface}
+        search={{ value: query, onChange: setQuery, placeholder: 'Job, store, client or place' }}
+        selects={[
+          {
+            key: 'source',
+            label: 'Source',
+            data: FIELD_JOB_SOURCE_OPTIONS,
+            value: source,
+            onChange: setSource,
+          },
+          {
+            key: 'status',
+            label: 'Status',
+            data: STATUSES,
+            value: category,
+            onChange: setCategory,
+            renderOption: ({ option }) => <StatusOption value={option.value} label={option.label} />,
+          },
+          {
+            key: 'store',
+            label: 'Store',
+            data: [{ value: 'all', label: 'All stores' }, ...stores],
+            value: storeNumber,
+            onChange: setStoreNumber,
+            searchable: true,
+          },
+          ...(canBook
+            ? [
+                {
+                  key: 'worker',
+                  label: 'Worker',
+                  data: [
+                    { value: 'all', label: 'Everyone' },
+                    ...enrolledJobMembers(members).map((member) => ({
+                      value: member.userId,
+                      label: member.displayName || names[member.userId] || 'Team member',
+                    })),
+                  ],
+                  value: workerId,
+                  onChange: setWorkerId,
+                  searchable: true,
+                },
+              ]
+            : []),
+        ]}
+        dates={{
+          from,
+          to,
+          label: 'Booked day, or the day it came in',
+          onChange: (nextFrom, nextTo) => {
+            setFrom(nextFrom)
+            setTo(nextTo)
+          },
+        }}
+        actions={
+          canExport ? (
+            <Button
+              size={size}
+              variant="light"
+              leftSection={<IconDownload size={18} />}
+              onClick={() => void download()}
+              mih={surface === 'phone' ? 48 : undefined}
+            >
+              Export
+            </Button>
+          ) : undefined
+        }
       />
-      <Group gap="sm" grow>
-        <TextInput
-          size={size}
-          type="date"
-          label="From"
-          value={from}
-          onChange={(event) => setFrom(event.currentTarget.value)}
-        />
-        <TextInput
-          size={size}
-          type="date"
-          label="To"
-          value={to}
-          onChange={(event) => setTo(event.currentTarget.value)}
-        />
-      </Group>
       {!lockedView && (
         <SegmentedControl<string>
           fullWidth={surface === 'phone'}

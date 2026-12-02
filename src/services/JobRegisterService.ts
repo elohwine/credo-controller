@@ -60,6 +60,50 @@ export interface JobRegisterRow {
   returnVisit?: boolean
   /** What the old system said about an imported job: its status, branch, times, notes and checks. */
   details?: ImportedJobDetails
+  /** Why an open job is urgent beyond its priority (`jobMarks`). */
+  marks?: JobMark[]
+  /** For `same_store`: the other open job at that store, and who is on it. */
+  sameStoreWith?: { id: string; reference: string; assigneeId?: string }
+}
+
+/**
+ * `same_store`: another open job at the store already has someone on it, so that person can cover
+ * this one instead of a second worker going to the same site.
+ * `repeat_visit`: the visit failed, the job needed another visit, or the job number carries the old
+ * system's repeat suffix (`1199_1`, `Painting_2`).
+ * `waiting_week`: open, nobody on it, and it came in more than a week ago.
+ * `out_of_hours`: the job is out of hours (its priority, or the email said "(OOH)"), so it goes first.
+ */
+export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week'
+
+/** One open job named the way the office says it: number, store, site, worker and what is wrong. */
+export interface NamedJob {
+  id: string
+  kind: JobRegisterRow['kind']
+  reference: string
+  storeNumber?: string
+  storeName?: string
+  poNumber?: string
+  location?: string
+  description: string
+  category: JobRegisterCategory
+  scheduledDate?: string
+  workerName?: string
+  receivedAt: string
+  marks: JobMark[]
+  sameStoreWith?: { id: string; reference: string; workerName?: string }
+}
+
+/** One day or one week of work: what came in, what was booked, what got done. */
+export interface PeriodFigures {
+  from: string
+  to: string
+  cameIn: number
+  booked: number
+  nobodyOnIt: number
+  onSite: number
+  done: number
+  failed: number
 }
 
 export interface JobRegisterFilter {
@@ -147,6 +191,25 @@ export interface JobReport {
   }
   /** The last eight weeks, oldest first: jobs received and jobs completed in each week (Monday start). */
   weekly: Array<{ weekStart: string; received: number; completed: number }>
+  /** Today and this week (Monday start), from jobs here only: brought-in history is not counted. */
+  periods: { today: PeriodFigures; week: PeriodFigures }
+  /** Open jobs with an urgent mark, worst first, named. */
+  marked: NamedJob[]
+  /** Every marked open job's marks, by job id, for lists that load their own rows. */
+  marksById: Record<string, JobMark[]>
+  /** Open jobs booked for today or that came in today, named. */
+  todayJobs: NamedJob[]
+  /** Each team member's work now: open, on site, done today and this week, and failed visits. */
+  workersNow: Array<{
+    userId: string
+    name: string
+    assigned: number
+    onSite: number
+    doneToday: number
+    doneThisWeek: number
+    failed: number
+    stores: string[]
+  }>
 }
 
 const DONE = new Set<JobRegisterCategory>(['completed', 'reconciled'])
@@ -154,6 +217,51 @@ const OPEN = new Set<JobRegisterCategory>(['pending', 'assigned', 'active', 'arr
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const RETURN_VISIT = /return visit|revisit|access denied|no access/i
+/** The old system's repeat number at the end of a job name: "1199_1", "Plymouth__Painting_2 DUPLICATE". */
+const REPEAT_SUFFIX = /_(\d{1,2})(?=$|[\s)\].,])/
+/** Someone is on the job: booked to a person and not finished. */
+const WORKER_ON = new Set<JobRegisterCategory>(['assigned', 'active', 'arrived', 'on_hold'])
+const WEEK = 7 * 86_400_000
+const MARK_ORDER: JobMark[] = ['out_of_hours', 'repeat_visit', 'same_store', 'waiting_week']
+
+/** The urgent marks on every open row, worked out over the whole list so a store's other jobs are seen. */
+export function markRows(rows: JobRegisterRow[], now = Date.now()): JobRegisterRow[] {
+  const open = rows.filter((row) => isOpen(row.category))
+  const byStore = new Map<string, JobRegisterRow[]>()
+  for (const row of open) {
+    const store = String(row.storeNumber || '').trim()
+    if (!store) continue
+    byStore.set(store, [...(byStore.get(store) || []), row])
+  }
+  return rows.map((row) => {
+    if (!isOpen(row.category)) return row
+    const marks: JobMark[] = []
+    let sameStoreWith: JobRegisterRow['sameStoreWith']
+    if (row.priority === 'out_of_hours') marks.push('out_of_hours')
+    if (
+      row.category === 'failed' ||
+      row.returnVisit ||
+      REPEAT_SUFFIX.test(String(row.reference || '')) ||
+      REPEAT_SUFFIX.test(String(row.emailSubject || ''))
+    )
+      marks.push('repeat_visit')
+    const others = (byStore.get(String(row.storeNumber || '').trim()) || []).filter((other) => other.id !== row.id)
+    const covering = others.find((other) => other.assigneeId && WORKER_ON.has(other.category))
+    if (covering && covering.assigneeId !== row.assigneeId) {
+      marks.push('same_store')
+      sameStoreWith = { id: covering.id, reference: covering.reference, assigneeId: covering.assigneeId }
+    }
+    const received = receivedAt(row)
+    if (
+      (row.category === 'pending' || row.category === 'not_booked') &&
+      !row.assigneeId &&
+      Number.isFinite(received) &&
+      now - received > WEEK
+    )
+      marks.push('waiting_week')
+    return marks.length ? { ...row, marks, ...(sameStoreWith ? { sameStoreWith } : {}) } : row
+  })
+}
 
 /** Status sorts in the order a job moves through, so the colours group together. */
 const CATEGORY_ORDER: JobRegisterCategory[] = [
@@ -265,7 +373,7 @@ export class JobRegisterService {
       .toLowerCase()
     const source = isFieldJobSource(filter.source) ? filter.source : undefined
     const category = filter.category && filter.category !== 'all' ? filter.category : undefined
-    return [...waiting, ...jobs, ...this.history(orgTenantId)]
+    return markRows([...waiting, ...jobs, ...this.history(orgTenantId)])
       .filter((row) => !source || row.source === source)
       .filter((row) => !category || row.category === category)
       .filter((row) => !filter.storeNumber || row.storeNumber === filter.storeNumber)
@@ -522,6 +630,7 @@ export class JobRegisterService {
         .map((contact) => [String(contact.storeNumber), contact.name]),
     )
     const filtered = Boolean(filter.from || filter.to)
+    const everything = filtered ? this.rows(orgTenantId, { source: filter.source }) : rows
     return {
       from: filter.from || undefined,
       to: filter.to || undefined,
@@ -553,9 +662,121 @@ export class JobRegisterService {
         returnVisits,
         ...(fixed + returnVisits ? { percent: Math.round((fixed / (fixed + returnVisits)) * 100) } : {}),
       },
-      ...nowFigures(filtered ? this.rows(orgTenantId, { source: filter.source }) : rows),
+      ...nowFigures(everything),
+      ...dayFigures(everything, names, storeNames),
       ...processFigures(orgTenantId, filter),
     }
+  }
+}
+
+/** Today and this week, named. Brought-in history never counts here: it is not work done on the platform. */
+function dayFigures(
+  all: JobRegisterRow[],
+  names: Map<string, string>,
+  storeNames: Map<string, string>,
+  now = Date.now(),
+): Pick<JobReport, 'periods' | 'marked' | 'marksById' | 'todayJobs' | 'workersNow'> {
+  const rows = all.filter((row) => row.kind !== 'history')
+  const today = new Date(now).toISOString().slice(0, 10)
+  const monday = new Date(mondayOf(now)).toISOString().slice(0, 10)
+  const dayOfTime = (time: number) => (Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '')
+  const period = (from: string): PeriodFigures => {
+    const figures: PeriodFigures = { from, to: today, cameIn: 0, booked: 0, nobodyOnIt: 0, onSite: 0, done: 0, failed: 0 }
+    const inPeriod = (day: string) => Boolean(day) && day >= from && day <= today
+    for (const row of rows) {
+      const received = dayOfTime(receivedAt(row))
+      const done = DONE.has(row.category) ? dayOfTime(timeOf(row.completedAt)) : ''
+      const booked = String(row.scheduledDate || '').slice(0, 10)
+      if (inPeriod(received)) figures.cameIn += 1
+      if (inPeriod(done)) figures.done += 1
+      if (!isOpen(row.category)) continue
+      if (inPeriod(booked)) figures.booked += 1
+      // A job from an earlier day stays on the urgent list. It does not count as today's or this week's arrival.
+      const arrivedInPeriod = inPeriod(received) || inPeriod(booked)
+      if (arrivedInPeriod && (row.category === 'pending' || row.category === 'not_booked') && !row.assigneeId)
+        figures.nobodyOnIt += 1
+      if (row.category === 'active' || row.category === 'arrived') figures.onSite += 1
+      if (arrivedInPeriod && row.category === 'failed') figures.failed += 1
+    }
+    return figures
+  }
+  const workerOf = (row: JobRegisterRow) =>
+    row.assigneeId ? names.get(row.assigneeId) || 'Team member' : row.workerName || undefined
+  const named = (row: JobRegisterRow): NamedJob => {
+    const other = row.sameStoreWith ? all.find((candidate) => candidate.id === row.sameStoreWith!.id) : undefined
+    const storeName = row.storeNumber ? storeNames.get(String(row.storeNumber)) || row.clientName : row.clientName
+    return {
+      id: row.id,
+      kind: row.kind,
+      reference: row.reference,
+      ...(row.storeNumber ? { storeNumber: row.storeNumber } : {}),
+      ...(storeName ? { storeName } : {}),
+      ...(row.poNumber ? { poNumber: row.poNumber } : {}),
+      ...(row.location ? { location: row.location } : {}),
+      description: String(row.description || '').replace(/\s+/g, ' ').slice(0, 140),
+      category: row.category,
+      ...(row.scheduledDate ? { scheduledDate: row.scheduledDate } : {}),
+      ...(workerOf(row) ? { workerName: workerOf(row) } : {}),
+      receivedAt: Number.isFinite(receivedAt(row)) ? new Date(receivedAt(row)).toISOString() : row.createdAt,
+      marks: row.marks || [],
+      ...(row.sameStoreWith
+        ? {
+            sameStoreWith: {
+              id: row.sameStoreWith.id,
+              reference: row.sameStoreWith.reference,
+              ...(other && workerOf(other) ? { workerName: workerOf(other) } : {}),
+            },
+          }
+        : {}),
+    }
+  }
+  const worst = (row: JobRegisterRow) => Math.min(...(row.marks || []).map((mark) => MARK_ORDER.indexOf(mark)))
+  const marked = rows
+    .filter((row) => row.marks?.length)
+    .sort((a, b) => worst(a) - worst(b) || receivedAt(a) - receivedAt(b))
+    .slice(0, 40)
+    .map(named)
+  const todayJobs = rows
+    .filter(
+      (row) =>
+        isOpen(row.category) &&
+        (String(row.scheduledDate || '').slice(0, 10) === today || dayOfTime(receivedAt(row)) === today),
+    )
+    .sort((a, b) => String(a.scheduledTime || '99').localeCompare(String(b.scheduledTime || '99')))
+    .slice(0, 40)
+    .map(named)
+  const workers = new Map<string, JobReport['workersNow'][number]>()
+  for (const row of rows) {
+    if (!row.assigneeId) continue
+    const worker = workers.get(row.assigneeId) || {
+      userId: row.assigneeId,
+      name: names.get(row.assigneeId) || 'Team member',
+      assigned: 0,
+      onSite: 0,
+      doneToday: 0,
+      doneThisWeek: 0,
+      failed: 0,
+      stores: [],
+    }
+    if (WORKER_ON.has(row.category)) {
+      worker.assigned += 1
+      if (row.storeNumber && !worker.stores.includes(String(row.storeNumber))) worker.stores.push(String(row.storeNumber))
+    }
+    if (row.category === 'active' || row.category === 'arrived') worker.onSite += 1
+    if (row.category === 'failed' || row.returnVisit) worker.failed += 1
+    const done = DONE.has(row.category) ? dayOfTime(timeOf(row.completedAt)) : ''
+    if (done === today) worker.doneToday += 1
+    if (done && done >= monday) worker.doneThisWeek += 1
+    workers.set(row.assigneeId, worker)
+  }
+  return {
+    periods: { today: period(today), week: period(monday) },
+    marked,
+    marksById: Object.fromEntries(rows.filter((row) => row.marks?.length).map((row) => [row.id, row.marks!])),
+    todayJobs,
+    workersNow: [...workers.values()]
+      .filter((worker) => worker.assigned || worker.doneThisWeek || worker.failed)
+      .sort((a, b) => b.failed - a.failed || b.assigned - a.assigned || b.doneThisWeek - a.doneThisWeek),
   }
 }
 

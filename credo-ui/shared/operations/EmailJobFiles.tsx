@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
 import { IconFileText, IconPhoto } from '@tabler/icons-react'
 
+import { reserveFileTab, showFileInTab } from '../fileData'
 import { openIntakeFile } from './openIntakeFile'
 import type { OperationsApi } from './operationsApi'
 
@@ -26,32 +27,45 @@ export function emailJobDocuments(files: EmailJobFile[]): EmailJobFile[] {
 }
 
 /**
- * Files that arrived with the job email. Photos are shown as pictures. A PO opens as a file.
- * The bytes stay with the intake and are fetched when the job is opened.
+ * Files that arrived with an email. Photos are shown as pictures. A PDF opens as a file.
+ * The bytes stay with the job or the purchase and are fetched when someone opens the file.
  */
 export function EmailJobFiles({
   files,
   intakeId,
+  requestId,
   api,
   notify,
   show,
 }: {
   files: EmailJobFile[]
+  /** A job's email files live on the job intake. */
   intakeId?: string
-  api: Pick<OperationsApi, 'intakeAttachment'> | null
+  /** A purchase's email files, such as a supplier invoice, live on the request. */
+  requestId?: string
+  api: (Pick<OperationsApi, 'intakeAttachment'> & Partial<Pick<OperationsApi, 'requestFile'>>) | null
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   show: 'photos' | 'documents'
 }) {
   const shown = show === 'photos' ? emailJobPhotos(files) : emailJobDocuments(files)
   const [pictures, setPictures] = useState<Record<string, string>>({})
   const [opening, setOpening] = useState<string | null>(null)
+  const owner = requestId || intakeId
+
+  const load = (fileId: string) => {
+    if (!api) return Promise.reject(new Error('The document is not available right now.'))
+    if (requestId) {
+      if (!api.requestFile) return Promise.reject(new Error('The document is not available right now.'))
+      return api.requestFile(requestId, fileId)
+    }
+    return api.intakeAttachment(intakeId || '', fileId)
+  }
 
   useEffect(() => {
-    if (show !== 'photos' || !api || !intakeId) return
+    if (show !== 'photos' || !api || !owner) return
     let live = true
     for (const file of shown) {
-      void api
-        .intakeAttachment(intakeId, file.id)
+      void load(file.id)
         .then((got) => {
           if (live && got?.dataBase64) {
             setPictures((current) => ({ ...current, [file.id]: `data:${got.mediaType};base64,${got.dataBase64}` }))
@@ -64,11 +78,11 @@ export function EmailJobFiles({
     return () => {
       live = false
     }
-    // The file ids are the stable key. Reloading the same job does not fetch twice per id.
+    // The file ids are the stable key. Reloading the same record does not fetch twice per id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, intakeId, show, shown.map((file) => file.id).join('|')])
+  }, [api, owner, show, shown.map((file) => file.id).join('|')])
 
-  if (!intakeId || shown.length === 0) return null
+  if (!owner || shown.length === 0) return null
 
   if (show === 'photos') {
     return (
@@ -113,12 +127,27 @@ export function EmailJobFiles({
             mih={48}
             loading={opening === file.id}
             onClick={() => {
-              if (!api) {
+              if (!api || (requestId ? !api.requestFile : !intakeId)) {
                 notify('The document is not available right now.', 'error')
                 return
               }
               setOpening(file.id)
-              void openIntakeFile(api, { intakeId, attachmentId: file.id }, notify).finally(() => setOpening(null))
+              const open = requestId
+                ? (async () => {
+                    const tab = reserveFileTab()
+                    try {
+                      showFileInTab(tab, await api.requestFile!(requestId, file.id))
+                    } catch (error: any) {
+                      try {
+                        tab?.close()
+                      } catch {
+                        /* a blocked tab cannot be closed */
+                      }
+                      notify(error?.message || 'The file could not be opened. Try again.', 'error')
+                    }
+                  })()
+                : openIntakeFile(api, { intakeId: intakeId || '', attachmentId: file.id }, notify)
+              void open.finally(() => setOpening(null))
             }}
           >
             Open

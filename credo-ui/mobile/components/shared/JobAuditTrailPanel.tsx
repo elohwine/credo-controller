@@ -70,7 +70,7 @@ function stageLines(step: AuditStep, extra: string[] = []): string[] {
     return lines;
 }
 
-export default function JobAuditTrailPanel({ trail, compact = false, embedded = false, subject: subjectProp }: { trail: JobAuditTrail; compact?: boolean; embedded?: boolean; /** Overrides the trail's own subject. */ subject?: AuditSubject }) {
+export default function JobAuditTrailPanel({ trail, compact = false, embedded = false, subject: subjectProp, defaultView = 'timeline', showSteps = true }: { trail: JobAuditTrail; compact?: boolean; embedded?: boolean; /** Overrides the trail's own subject. */ subject?: AuditSubject; /** A job's History opens on the table; its Details tab already shows the steps as a timeline. */ defaultView?: 'timeline' | 'table'; /** History leaves the step list off. Details already shows it. */ showSteps?: boolean }) {
     const subject: AuditSubject = subjectProp || trail.subject || 'job';
     const words = AUDIT_SUBJECT_WORDS[subject];
     const closeout = closeoutSummary(trail);
@@ -78,7 +78,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
     const thumb = compact ? 48 : 64;
     const [openId, setOpenId] = useState<string | null>(null);
     const [preview, setPreview] = useState<StageMediaItem | null>(null);
-    const [view, setView] = useState<'timeline' | 'table'>('timeline');
+    const [view, setView] = useState<'timeline' | 'table'>(defaultView);
     const [canExport, setCanExport] = useState(false);
     const tableRows = auditTableRows(trail);
 
@@ -203,6 +203,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
                 )}
             </Card>
 
+            {showSteps && (
             <Card withBorder radius="md" padding={compact ? 'sm' : 'md'}>
                 <Group justify="space-between" mb="sm">
                     <Text fw={600} size="sm">{view === 'timeline' ? 'Step by step' : 'Audit table'}</Text>
@@ -341,6 +342,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
                     </Table.ScrollContainer>
                 )}
             </Card>
+            )}
 
             <Card withBorder radius="md" padding={compact ? 'sm' : 'md'}>
                 <Text fw={600} size="sm" mb="xs">Records issued</Text>

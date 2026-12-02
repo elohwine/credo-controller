@@ -3,6 +3,8 @@ import type { StepAssuranceMode } from './stepAssurance'
 
 import { createHash, randomUUID } from 'crypto'
 
+import { JOB_FILE_LIMITS, jobFileType } from './integrations/jobEmailContent'
+
 import { StatusException } from '../errors'
 import {
   MEMBER_REQUEST_FLOWS,
@@ -444,6 +446,62 @@ export class PlatformRequestService {
 
   public submit(requestId: string, tenantId: string, subjectRef: string) {
     return this.transitionBySubject(requestId, tenantId, subjectRef, 'submitted')
+  }
+
+  /**
+   * A supplier invoice that has already arrived (an HSS invoice for materials on a job).
+   * It is recorded as received. It is not submitted, so nobody is asked to approve it
+   * and it does not sit as sent or waiting.
+   */
+  public markReceivedInvoice(requestId: string, tenantId: string, subjectRef: string): void {
+    const principal = this.resolvePrincipal(tenantId, subjectRef)
+    const db = DatabaseManager.getDatabase()
+    const row = db
+      .prepare(
+        `SELECT r.status, json_extract(r.context_json, '$.justificationRef') AS marker
+           FROM requests r
+           JOIN organizations o ON o.id = r.organization_id
+          WHERE r.id = ? AND o.tenant_id = ?`,
+      )
+      .get(requestId, tenantId) as { status?: string; marker?: string } | undefined
+    if (!row || !String(row.marker || '').startsWith('hss-invoice:')) return
+    if (row.status === 'completed' || row.status === 'cancelled' || row.status === 'rejected') return
+    const now = new Date().toISOString()
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE requests
+            SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?`,
+      ).run(now, requestId)
+      this.recordEvent(requestId, 'request.status_changed', principal.personId, row.status || 'draft', 'completed', {
+        invoiceReceived: true,
+      })
+      try {
+        db.prepare(
+          `UPDATE wallet_pending_offers SET resolved_at = ?
+            WHERE source_type = 'workflow_stage_action' AND resolved_at IS NULL
+              AND (source_id = ? OR source_id LIKE ?)`,
+        ).run(now, requestId, `${requestId}:delegation:%`)
+      } catch {
+        // An organisation with no inbox table still keeps the invoice as received.
+      }
+    })()
+    void this.stopReceivedInvoiceFlow(requestId)
+  }
+
+  /** Submit had opened an approval flow. The invoice is already in hand, so that flow stops. */
+  private async stopReceivedInvoiceFlow(requestId: string): Promise<void> {
+    try {
+      const linked = this.requestFlowRun(requestId)
+      if (!linked) return
+      const { workflowService } = await import('./WorkflowService')
+      const { workflowRunRepository } = await import('../persistence/WorkflowRunRepository')
+      const run = workflowRunRepository.findRunById(linked.runId)
+      if (!run || !['pending', 'running', 'paused'].includes(String(run.status))) return
+      await workflowService.cancelRun(linked.runId, { requestOutcome: 'cancelled' })
+    } catch {
+      // The invoice is already recorded as received.
+    }
   }
 
   public transitionBySubject(
@@ -2554,7 +2612,125 @@ export class PlatformRequestService {
       receipt: this.completionReceipt(requestId) || this.raisedReceipt(requestId),
       family: this.familyOf(requestId),
       ledger: this.ledgerOf(requestId),
+      files: this.listRequestFiles(organization.tenant_id, requestId),
     }
+  }
+
+  /**
+   * Files that came with this purchase (the supplier invoice and the other files on that email).
+   * Names only: the bytes are fetched when someone opens one.
+   */
+  public listRequestFiles(
+    tenantId: string,
+    requestId: string,
+  ): Array<{ id: string; filename: string; mediaType: string; sizeBytes: number }> {
+    try {
+      return DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT id, filename, media_type AS mediaType, size_bytes AS sizeBytes
+             FROM request_files WHERE tenant_id = ? AND request_id = ? ORDER BY created_at, id`,
+        )
+        .all(tenantId, requestId) as Array<{ id: string; filename: string; mediaType: string; sizeBytes: number }>
+    } catch (error) {
+      if (!/no such table/i.test(String((error as Error)?.message || error))) throw error
+      return []
+    }
+  }
+
+  /** One file on a purchase, including its bytes. */
+  public readRequestFile(tenantId: string, requestId: string, fileId: string) {
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT filename, media_type AS mediaType, size_bytes AS sizeBytes, sha256, content
+           FROM request_files WHERE id = ? AND request_id = ? AND tenant_id = ?`,
+      )
+      .get(fileId, requestId, tenantId) as
+      | { filename: string; mediaType: string; sizeBytes: number; sha256: string; content: Buffer }
+      | undefined
+    return row
+  }
+
+  /**
+   * Keep the files from a supplier email on the purchase. The same file (same contents) is not
+   * stored twice. A file that is not a document or a photo is skipped.
+   */
+  public keepRequestFiles(
+    tenantId: string,
+    requestId: string,
+    files: Array<{ filename: string; mediaType?: string; contentBase64: string }>,
+  ): number {
+    const db = DatabaseManager.getDatabase()
+    const owned = db
+      .prepare(
+        `SELECT r.id FROM requests r JOIN organizations o ON o.id = r.organization_id
+          WHERE r.id = ? AND o.tenant_id = ?`,
+      )
+      .get(requestId, tenantId) as { id?: string } | undefined
+    if (!owned?.id || files.length === 0) return 0
+    const current = this.listRequestFiles(tenantId, requestId)
+    const known = new Set(
+      (
+        db.prepare(`SELECT sha256 FROM request_files WHERE tenant_id = ? AND request_id = ?`).all(tenantId, requestId) as Array<{
+          sha256?: string
+        }>
+      ).map((row) => String(row.sha256 || '')),
+    )
+    let total = current.reduce((sum, file) => sum + Number(file.sizeBytes || 0), 0)
+    const fresh: Array<{ filename: string; mediaType: string; bytes: Buffer; sha: string }> = []
+    for (const file of files) {
+      if (current.length + fresh.length >= JOB_FILE_LIMITS.files) break
+      const compact = String(file.contentBase64 || '').replace(/\s+/g, '')
+      if (!compact || compact.length % 4 !== 0) continue
+      let bytes: Buffer
+      try {
+        bytes = Buffer.from(compact, 'base64')
+      } catch {
+        continue
+      }
+      if (!bytes.length || bytes.length > JOB_FILE_LIMITS.fileBytes) continue
+      if (total + bytes.length > JOB_FILE_LIMITS.totalBytes) continue
+      const mediaType = jobFileType(file.filename, file.mediaType, bytes)
+      if (!mediaType) continue
+      const sha = createHash('sha256').update(bytes).digest('hex')
+      if (known.has(sha)) continue
+      const filename = String(file.filename || 'invoice').slice(0, 255)
+      // A file the mail list cut off at 128KB is replaced when the whole file arrives.
+      const stored = db
+        .prepare(`SELECT id, content FROM request_files WHERE tenant_id = ? AND request_id = ? AND filename = ?`)
+        .all(tenantId, requestId, filename) as Array<{ id: string; content: Buffer }>
+      const cutOff = stored.find((row) => {
+        let end = row.content.length
+        while (end > 0 && row.content[end - 1] === 0) end -= 1
+        return end > 0 && end < bytes.length && bytes.subarray(0, end).equals(row.content.subarray(0, end))
+      })
+      if (cutOff) {
+        db.prepare(`UPDATE request_files SET media_type = ?, size_bytes = ?, sha256 = ?, content = ? WHERE id = ?`).run(
+          mediaType,
+          bytes.length,
+          sha,
+          bytes,
+          cutOff.id,
+        )
+        known.add(sha)
+        total += bytes.length - cutOff.content.length
+        continue
+      }
+      known.add(sha)
+      total += bytes.length
+      fresh.push({ filename, mediaType, bytes, sha })
+    }
+    if (fresh.length === 0) return 0
+    const insert = db.prepare(
+      `INSERT INTO request_files (id, request_id, tenant_id, filename, media_type, size_bytes, sha256, content)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    const write = db.transaction(() => {
+      for (const file of fresh) {
+        insert.run(randomUUID(), requestId, tenantId, file.filename, file.mediaType, file.bytes.length, file.sha, file.bytes)
+      }
+    })
+    write()
+    return fresh.length
   }
 
   /** The supplier bill this purchase chain recorded in the payables ledger, when there is one. */
