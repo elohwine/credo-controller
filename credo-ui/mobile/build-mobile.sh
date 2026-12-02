@@ -66,7 +66,7 @@ rm -rf out .next
 for stray in pages/*/node_modules pages/*/android; do
   [[ -e "$stray" ]] && die "Unexpected '$stray' inside pages/. Move that folder out of pages/ before building."
 done
-NODE_ENV=production NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}" npx next build
+NODE_ENV=production NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}" npx next build --webpack
 
 # ── 4. Capacitor sync ────────────────────────────────────────────────────────
 log "cap sync android"
