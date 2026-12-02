@@ -1,3 +1,9 @@
+## 2026-12-02 — An invite link for someone already on the team is a success
+
+Field jobs and team invites. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- Sending an invite on WhatsApp still goes out when that person already chose a PIN. Opening the link, on the website and the phone, says they are already on the team and sends them to sign in. A person who has not chosen a PIN still confirms their name and chooses one.
+
 ## 2026-11-21 — A client’s job link keeps the store signature apart from sign-off
 
 Field jobs only. The link a client opens names the work first, then the job number, and says “Worker booked” rather than a stage code. The store person’s signature is shown on its own. “Signed off” stays the office step, so a signature does not mark the job signed off.

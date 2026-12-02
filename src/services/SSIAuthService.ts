@@ -1056,6 +1056,8 @@ export class SSIAuthService {
     phoneHint?: string
     /** Invited by email only: the join page asks for the phone number they will sign in with. */
     needsPhone: boolean
+    /** They already chose a PIN and are on the team. The link is a success, not a second signup. */
+    alreadySignedIn: boolean
   } {
     const invite = memberInviteService.findOpenByCode(code)
     if (!invite) throw new Error('This invite link has expired or was replaced by a newer one')
@@ -1063,8 +1065,10 @@ export class SSIAuthService {
     const membership = db
       .prepare('SELECT role FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?')
       .get(invite.user_id, invite.org_tenant_id) as { role: string } | undefined
-    const account = db.prepare('SELECT phone_hash FROM ssi_users WHERE id = ?').get(invite.user_id) as
-      | { phone_hash?: string | null }
+    const account = db
+      .prepare('SELECT phone_hash, pin_hash, pin_change_required FROM ssi_users WHERE id = ?')
+      .get(invite.user_id) as
+      | { phone_hash?: string | null; pin_hash?: string | null; pin_change_required?: number }
       | undefined
     const contact = db
       .prepare(`SELECT phone FROM org_contacts WHERE org_tenant_id = ? AND id IN (?, ?) AND phone IS NOT NULL LIMIT 1`)
@@ -1080,6 +1084,7 @@ export class SSIAuthService {
       proposedName: invite.proposed_name || undefined,
       phoneHint: digits.length >= 4 ? `•••• ${digits.slice(-4)}` : undefined,
       needsPhone: !account?.phone_hash,
+      alreadySignedIn: Boolean(account?.pin_hash) && Number(account?.pin_change_required || 0) === 0,
     }
   }
 

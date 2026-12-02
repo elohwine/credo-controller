@@ -1755,7 +1755,9 @@ export class OrganizationService {
     this.rememberMemberPhone(orgTenantId, holder.userId, normalizedPhone, givenName, email)
     const needsPin = this.userNeedsPin(holder.userId)
     let invite: InviteDelivery = { channel: 'none' }
-    if (needsPin) {
+    // Someone who already chose a PIN still gets the WhatsApp when the office asked to send it.
+    // The link then says they are already on the team, which is the same success a new person reaches.
+    if (needsPin || (options.whatsappConsent && normalizedPhone)) {
       invite = await this.sendMemberInvite(orgTenantId, holder.userId, normalizedPhone, invitedBy, {
         proposedName,
         email,

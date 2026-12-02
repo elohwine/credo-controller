@@ -15,6 +15,8 @@ interface InviteSummary {
   phoneHint?: string;
   /** Invited by email only: they give the number they will sign in with. */
   needsPhone?: boolean;
+  /** They already chose a PIN. The link confirms they are on the team. */
+  alreadySignedIn?: boolean;
 }
 
 /**
@@ -118,6 +120,15 @@ export default function JoinPage() {
           <Stack gap="sm">
             <Alert color="red" icon={<IconAlertCircle size={16} />}>{loadError}</Alert>
             <Button variant="light" onClick={() => router.replace('/login')}>Go to sign in</Button>
+          </Stack>
+        ) : invite.alreadySignedIn ? (
+          <Stack gap="sm">
+            <IconUserCheck size={28} />
+            <Title order={4}>You're on the team</Title>
+            <Text size="sm">
+              You're already on the team at {invite.orgName}, as {roleLabel(invite.role)}. Sign in with your phone and PIN.
+            </Text>
+            <Button mih={48} radius="xl" onClick={() => router.replace('/login')}>Sign in</Button>
           </Stack>
         ) : (
           <Stack gap="sm">
