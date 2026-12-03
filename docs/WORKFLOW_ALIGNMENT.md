@@ -1,3 +1,9 @@
+## 2026-12-03 — An invite link opened from WhatsApp loads on the website
+
+Team invites. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- The website join page reads and accepts the invite on its own address. A phone that opens the link inside WhatsApp no longer has to call the API host itself, which was reported as a connection error while the account had already been created. A slow start uses the API address built into the website and does not tell the person their connection failed. The phone app's join page uses the same words.
+
 ## 2026-12-03 — Guides stay on, and a practice job never bills
 
 Field jobs only. Purchases, school fees, counter sales, collection plans and payroll are unchanged.

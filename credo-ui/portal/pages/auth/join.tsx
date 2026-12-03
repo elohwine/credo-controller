@@ -23,11 +23,10 @@ interface InviteSummary {
   alreadySignedIn?: boolean;
 }
 
-/** Only a "no such invite" answer from the server means the link is dead; anything else can be retried. */
+/** A missing invite is the only dead link. A slow reply can be opened again. */
 function inviteLoadError(err: any): string {
-  if (!err?.response) return 'Could not reach the server. Check your connection and open the link again.';
-  if (err.response.status === 404) return err.response.data?.message || 'This invite link has expired or was replaced by a newer one.';
-  return 'Could not load the invite right now. Please open the link again in a moment.';
+  if (err?.response?.status === 404) return err.response.data?.message || 'This invite link has expired or was replaced by a newer one.';
+  return err?.response?.data?.message || 'The invitation could not be loaded. Wait a moment and open the link again.';
 }
 
 /**
@@ -37,8 +36,8 @@ function inviteLoadError(err: any): string {
 export default function JoinPage() {
   const router = useRouter();
   const env = useContext(EnvContext);
-  // Empty until /api/env has loaded; looking the code up against a guessed address fails on a phone.
-  const backend = env.NEXT_PUBLIC_VC_REPO || '';
+  // The invite itself is read on this site. The staff card is saved on the API after they join.
+  const backend = env.NEXT_PUBLIC_VC_REPO || process.env.NEXT_PUBLIC_VC_REPO || '';
   const code = typeof router.query.code === 'string' ? router.query.code : '';
   const [invite, setInvite] = useState<InviteSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -57,10 +56,9 @@ export default function JoinPage() {
       setLoadError('This invite link is incomplete. Ask the person who invited you to send it again.');
       return;
     }
-    if (!backend) return;
     let current = true;
     axios
-      .get(`${backend}/api/wallet/auth/invite/${encodeURIComponent(code)}`)
+      .get(`/api/invite/${encodeURIComponent(code)}`)
       .then((res) => {
         if (!current) return;
         setLoadError(null);
@@ -73,7 +71,7 @@ export default function JoinPage() {
     return () => {
       current = false;
     };
-  }, [router.isReady, code, backend]);
+  }, [router.isReady, code]);
 
   const pinError = pin ? (secretProblem(pin) ?? null) : null;
   const confirmError = confirmPin && confirmPin !== pin ? 'They do not match' : null;
@@ -82,12 +80,12 @@ export default function JoinPage() {
   const ready = name.trim().length >= 2 && phoneOk && !pinError && !confirmError && Boolean(pin) && Boolean(confirmPin);
 
   const accept = async () => {
-    if (!ready || !backend || submitting.current) return;
+    if (!ready || submitting.current) return;
     submitting.current = true;
     setSaving(true);
     setError(null);
     try {
-      const res = await axios.post(`${backend}/api/wallet/auth/invite/accept`, {
+      const res = await axios.post('/api/invite/accept', {
         code,
         name: name.trim(),
         phone: phoneDigits ? phone.trim() : undefined,

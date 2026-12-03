@@ -37,6 +37,16 @@ if (typeof window !== 'undefined' && !portalAxios.__pinChangeGuard) {
 }
 
 export const EnvContext = React.createContext({} as { [key: string]: string })
+
+/** The API address compiled into this build. Used when /api/env is slow, so a waking server is not called a lost connection. */
+function bakedPortalEnv(): { [key: string]: string } {
+  const repo = process.env.NEXT_PUBLIC_VC_REPO || ''
+  if (!/^https?:\/\//.test(repo)) return {}
+  return {
+    NEXT_PUBLIC_VC_REPO: repo,
+    NEXT_PUBLIC_BACKEND_URL: process.env.NEXT_PUBLIC_BACKEND_URL || repo,
+  }
+}
 export const CredentialsContext = React.createContext([[], (credentials: AvailableCredential[]) => {}] as [
   AvailableCredential[],
   (credentials: AvailableCredential[]) => void,
@@ -46,7 +56,7 @@ export default function App({ Component, pageProps }: AppProps) {
   useKeyboardInset()
   useActiveTabInView()
   const [AvailableCredentials, setAvailableCredentials] = React.useState<AvailableCredential[]>([])
-  const [env, setEnv] = React.useState({} as { [key: string]: string })
+  const [env, setEnv] = React.useState(bakedPortalEnv())
   const [error, setError] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [initializationAttempt, setInitializationAttempt] = React.useState(0)
@@ -61,7 +71,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
       try {
         // 1. Get env config
-        const envRes = await axios.get('/api/env', { timeout: 15000 })
+        const envRes = await axios.get('/api/env', { timeout: 30000 })
         if (typeof envRes.data?.NEXT_PUBLIC_VC_REPO !== 'string' || !envRes.data.NEXT_PUBLIC_VC_REPO.trim()) {
           throw new Error('The portal API address is missing. Contact your platform administrator.')
         }
@@ -165,12 +175,19 @@ export default function App({ Component, pageProps }: AppProps) {
           }
         }
       } catch (err: any) {
-        const errorMessage = axios.isAxiosError(err)
-          ? 'Could not load portal settings. Check your connection and retry.'
-          : err.message || 'Could not initialize the portal. Try again.'
-
-        console.error('App initialization error:', errorMessage)
-        if (isMounted) setError(errorMessage)
+        // A waking server, or a page opened inside WhatsApp, used to be reported as the person's
+        // own connection. The address baked into this build is enough to keep going.
+        const baked = bakedPortalEnv()
+        if (baked.NEXT_PUBLIC_VC_REPO) {
+          console.warn('Portal settings were slow; using the built-in API address')
+          if (isMounted) setEnv((current) => ({ ...baked, ...current }))
+        } else {
+          const errorMessage = axios.isAxiosError(err)
+            ? 'Could not load portal settings. Wait a moment and try again.'
+            : err.message || 'Could not initialize the portal. Try again.'
+          console.error('App initialization error:', errorMessage)
+          if (isMounted) setError(errorMessage)
+        }
       } finally {
         if (isMounted) setLoading(false)
       }
@@ -222,7 +239,7 @@ export default function App({ Component, pageProps }: AppProps) {
             >
               <span style={{ fontSize: '20px' }}>⚠️</span>
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>Connection Error</div>
+                <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>Could not start</div>
                 <div style={{ fontSize: '14px' }}>{error}</div>
                 <button onClick={() => setInitializationAttempt((attempt) => attempt + 1)} style={{ marginTop: 8 }}>
                   Retry connection

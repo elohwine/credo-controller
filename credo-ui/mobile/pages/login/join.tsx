@@ -59,11 +59,9 @@ export default function JoinPage() {
         if (!current) return;
         // Only a "no such invite" answer from the server means the link is dead; a dropped connection can be retried.
         setLoadError(
-          !err?.response
-            ? 'Could not reach the server. Check your connection and open the link again.'
-            : err.response.status === 404
-              ? err.response.data?.message || 'This invite link has expired or was replaced by a newer one.'
-              : 'Could not load the invite right now. Please open the link again in a moment.',
+          err?.response?.status === 404
+            ? err.response.data?.message || 'This invite link has expired or was replaced by a newer one.'
+            : err?.response?.data?.message || 'The invitation could not be loaded. Wait a moment and open the link again.',
         );
       });
     return () => {
