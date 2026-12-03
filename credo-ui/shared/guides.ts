@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { PRODUCT_NAME, editionHasPresetSetup } from '../../src/config/productEdition'
 import { DECIDER_ROLES, FIELD_ROLES, MONEY_ROLES } from './guideRoles'
+import { SHOW_REQUEST_MENUS } from './requestCatalog'
 
 /**
  * First-run guidance that follows the person, not the phone: progress is stored on the server per
@@ -113,7 +114,9 @@ export const TIP_COPY: Record<TipKey, { title: string; body: string }> = {
   },
   tip_people: {
     title: 'Your team',
-    body: 'Add people, see who has accepted their staff card, and open payroll and time off from here.',
+    body: SHOW_REQUEST_MENUS
+      ? 'Add people, see who has accepted their staff card, and open payroll and time off from here.'
+      : 'Add people, see who has accepted their staff card, and open payroll from here.',
   },
   tip_books: {
     title: 'Books and reports',

@@ -3,6 +3,7 @@ import { OfferReviewCard } from '@/components/feedback/OfferReviewCard';
 import dayjs from 'dayjs';
 import { PRICE_CURRENCIES, acceptPriceBody, acceptPriceNeed } from '../../shared/acceptPrice';
 import { isPlatformRequestDecided, isPlatformRequestWaiting, platformRequestDecidedAt, type PlatformInboxRequest } from '../../shared/requestInbox';
+import { SHOW_REQUEST_MENUS } from '../../shared/requestCatalog';
 import {
   Stack, Title, Text, Box, Divider, Button, Center, ThemeIcon, Paper,
   Loader, Alert, Group, Badge, ActionIcon, Tabs, Textarea, Modal, SegmentedControl, NumberInput, TextInput, Select,
@@ -3854,13 +3855,15 @@ export default function InboxPage() {
             })}
           </Tabs.List>
         </Tabs>
-        <Button
-          variant="subtle"
-          justify="flex-start"
-          onClick={() => router.push(getContextMode() === 'org' ? '/requests' : '/my-requests')}
-        >
-          {getContextMode() === 'org' ? 'Requests' : 'My requests'}
-        </Button>
+        {SHOW_REQUEST_MENUS && (
+          <Button
+            variant="subtle"
+            justify="flex-start"
+            onClick={() => router.push(getContextMode() === 'org' ? '/requests' : '/my-requests')}
+          >
+            {getContextMode() === 'org' ? 'Requests' : 'My requests'}
+          </Button>
+        )}
         <Divider />
 
         {error && <ErrorAlert message={error} />}

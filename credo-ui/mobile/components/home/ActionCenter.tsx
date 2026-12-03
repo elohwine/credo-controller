@@ -18,6 +18,7 @@ import QRCode from 'react-qr-code';
 import { StepHelp } from '@/components/help/StepHelp';
 import RequestSheet from '@/components/shared/RequestSheet';
 import { roleLabel } from '../../../shared/orgPeople';
+import { SHOW_REQUEST_MENUS } from '../../../shared/requestCatalog';
 
 interface ActionCenterProps {
     contextMode: 'personal' | 'org';
@@ -411,21 +412,27 @@ export default function ActionCenter({
                         <Button leftSection={<IconScan size={20} />} onClick={() => router.push('/scan')}>
                             Scan QR code
                         </Button>
-                        <Button variant="light" onClick={() => setRequestOpened(true)} data-tour="make-request">
-                            Make a request
-                        </Button>
+                        {SHOW_REQUEST_MENUS && (
+                            <Button variant="light" onClick={() => setRequestOpened(true)} data-tour="make-request">
+                                Make a request
+                            </Button>
+                        )}
                     </Group>
                     <StepHelp
-                        title="Scan and requests"
-                        points={isOrg
-                            ? [
-                                'Scan checks a record someone shows you.',
-                                'Make a request starts a job, a purchase or a bill for this organisation.',
-                            ]
-                            : [
-                                'Scan checks a record someone shows you.',
-                                'Make a request asks your organisation for time off or an expense, or asks a business you deal with for a quote, a bill or a service.',
-                            ]}
+                        title={SHOW_REQUEST_MENUS ? 'Scan and requests' : 'Scan'}
+                        points={
+                            SHOW_REQUEST_MENUS
+                                ? isOrg
+                                    ? [
+                                        'Scan checks a record someone shows you.',
+                                        'Make a request starts a job, a purchase or a bill for this organisation.',
+                                    ]
+                                    : [
+                                        'Scan checks a record someone shows you.',
+                                        'Make a request asks your organisation for time off or an expense, or asks a business you deal with for a quote, a bill or a service.',
+                                    ]
+                                : ['Scan checks a record someone shows you.']
+                        }
                     />
                 </Group>
                 {belowActions}
@@ -433,9 +440,11 @@ export default function ActionCenter({
                 {/* The org home's "Requests and documents" card already links to requests. */}
                 {!isOrg && (
                     <Group gap="xs">
-                        <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-requests')} data-tour="my-requests">
-                            My requests
-                        </Button>
+                        {SHOW_REQUEST_MENUS && (
+                            <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-requests')} data-tour="my-requests">
+                                My requests
+                            </Button>
+                        )}
                         <Button variant="subtle" justify="flex-start" mih={48} onClick={() => router.push('/my-documents')} data-tour="my-documents">
                             My documents
                         </Button>
@@ -447,7 +456,7 @@ export default function ActionCenter({
                         Organisation records
                     </Button>
                 )}
-                <RequestSheet
+                {SHOW_REQUEST_MENUS && <RequestSheet
                     opened={requestOpened}
                     onClose={() => setRequestOpened(false)}
                     context={{
@@ -457,7 +466,7 @@ export default function ActionCenter({
                         activeWorkflowTypes,
                         orgRole: getUserRole() || undefined,
                     }}
-                />
+                />}
 
                 {/* ── Org-only operational tiles ─────────────────────── */}
                 {canUseFeptUi && assignedFieldTaskCount > 0 && (

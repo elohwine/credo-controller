@@ -80,6 +80,33 @@
 .field[data-surface='portal'] .option:hover { background: var(--mantine-color-credentis-light); }
 .optionName { flex: 1; min-width: 0; font-weight: 500; }
 .optionDial { color: light-dark(var(--mantine-color-credentis-7), var(--mantine-color-credentis-3)); font-weight: 650; }
+.at {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  background: var(--mantine-color-body);
+  color: light-dark(var(--mantine-color-credentis-8), var(--mantine-color-credentis-2));
+  font-weight: 650;
+  font-size: 18px;
+}
+.switch {
+  justify-self: start;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: light-dark(var(--mantine-color-credentis-7), var(--mantine-color-credentis-3));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.switch:focus-visible { outline: 3px solid var(--mantine-color-credentis-6); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .code, .option { transition: none; }
 }

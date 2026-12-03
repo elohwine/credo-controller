@@ -46,7 +46,7 @@ import { memberInviteService } from './MemberInviteService'
 import { notificationService } from './NotificationService'
 import { personalSessionVersion, requireDeviceLoginApproval } from './PersonalSessionPolicy'
 import { contactHash, contactHashCandidates, normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
-import { hashPin, needsRehash, pinProblem, verifyPin } from './ssi/pinHash'
+import { hashPin, needsRehash, pinProblem, secretKind, secretProblem, verifyPin } from './ssi/pinHash'
 import { PRODUCT_NAME, editionStaffCardSignsIn } from '../config/productEdition'
 
 const logger = rootLogger.child({ module: 'SSIAuthService' })
@@ -92,7 +92,7 @@ export class PlatformIdentityError extends Error {
 /** An invited account signs in for the first time through its invite link, never with a guessed PIN. */
 export class InviteRequiredError extends Error {
   public constructor() {
-    super('Open the invite link sent to your phone to choose your PIN')
+    super('Open the invite link sent to you to choose your PIN or password')
     this.name = 'InviteRequiredError'
   }
 }
@@ -104,11 +104,30 @@ export function loginAudience(): string {
   return audience
 }
 
+/** An email shown back without revealing it: first letter and the domain, as in j•••@example.com. */
+function maskEmail(email: string): string {
+  const [name, domain] = email.split('@')
+  return `${(name || '').slice(0, 1)}•••@${domain || ''}`
+}
+
+/** Sign-in codes for adding or changing a sign-in phone or email. */
+const CONTACT_CODE_TTL_MS = 10 * 60 * 1000
+const CONTACT_CODE_RESEND_MS = 60 * 1000
+const CONTACT_CODE_MAX_ATTEMPTS = 5
+const CONTACT_CODE_MAX_SENDS = 5
+const CONTACT_CODE_WINDOW_MS = 60 * 60 * 1000
+
 /** What is still open to secure an account. Both apps nudge until each is done. */
 export interface SecurityStatus {
   /** A temporary PIN from an organisation that must be replaced before anything else. */
   mustChangePin: boolean
   hasPin: boolean
+  /** Whether they chose a PIN (4 to 6 digits) or a password. Both work with the phone and the email. */
+  secretKind: 'pin' | 'password'
+  /** A phone number signs them in. Only they add or change it, from their own app. */
+  hasPhone: boolean
+  /** An email address signs them in. Only they add or change it, from their own app. */
+  hasEmail: boolean
   /** A phone signs this person in with fingerprint, face or screen lock. */
   phoneSignIn: boolean
   /** A phone asks for fingerprint or face before a money step. */
@@ -357,6 +376,9 @@ export class SSIAuthService {
       new Date().toISOString(),
       new Date().toISOString(),
     )
+    if (claims.pin) {
+      db.prepare('UPDATE ssi_users SET secret_kind = ? WHERE id = ?').run(secretKind(claims.pin), userId)
+    }
 
     if (vcOfferUrl && tenantId) {
       void import('./OrgMembershipCredentialService')
@@ -733,8 +755,8 @@ export class SSIAuthService {
     }
     if (!user.pin_hash) {
       db.prepare(
-        'UPDATE ssi_users SET pin_hash = ?, pin_attempts = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?',
-      ).run(hashPin(credentials.pin), new Date().toISOString(), user.id)
+        'UPDATE ssi_users SET pin_hash = ?, secret_kind = ?, pin_attempts = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?',
+      ).run(hashPin(credentials.pin), secretKind(credentials.pin), new Date().toISOString(), user.id)
     } else if (!verifyPin(credentials.pin, user.pin_hash)) {
       this.notePinFailure(user.id, Number(user.pin_attempts || 0))
       throw new Error('Invalid credentials')
@@ -829,10 +851,17 @@ export class SSIAuthService {
   public async sendLoginOtp(id: string, token: string, phone: string): Promise<{ expiresAt: string; sentTo: string }> {
     const db = DatabaseManager.getDatabase()
     const challenge = this.pendingLoginSecondFactor(id, token)
-    const normalized = this.normalizePhone(String(phone || '').trim())
-    const account = this.findUserByContact(normalized) as { id?: string } | undefined
+    const typed = String(phone || '').trim()
+    const byEmail = typed.includes('@')
+    const normalized = byEmail ? normalizeContactEmail(typed) : this.normalizePhone(typed)
+    const account = (
+      byEmail ? this.findUserByContact(undefined, normalized) : this.findUserByContact(normalized)
+    ) as { id?: string } | undefined
     if (!normalized || account?.id !== challenge.user_id) {
-      throw new StatusException('Enter the phone number on this account.', 400)
+      throw new StatusException(
+        byEmail ? 'Enter the email on this account.' : 'Enter the phone number on this account.',
+        400,
+      )
     }
     if (challenge.otp_sent_at && Date.now() - Date.parse(challenge.otp_sent_at) < LOGIN_OTP_RESEND_MS) {
       throw new StatusException('Wait a minute before requesting another code.', 429)
@@ -867,19 +896,26 @@ export class SSIAuthService {
         .run(otpHash, salt, expiresAt, sentAt, id, sentAt, LOGIN_OTP_MAX_ATTEMPTS, cooldown)
       if (claimed.changes !== 1) throw new StatusException('Wait before requesting another code, or start again.', 429)
     })()
-    const delivery = await notificationService.sendSms(
-      normalized,
-      `${PRODUCT_NAME} sign-in code: ${code}. It expires in 5 minutes. Do not share it.`,
-      { logRecipient: false },
-    )
+    const message = `${PRODUCT_NAME} sign-in code: ${code}. It expires in 5 minutes. Do not share it.`
+    const delivery = byEmail
+      ? await notificationService
+          .sendEmail({ to: normalized, subject: `${PRODUCT_NAME} sign-in code`, text: message })
+          .catch(() => ({ success: false }))
+      : await notificationService.sendSms(normalized, message, { logRecipient: false })
     if (!delivery.success) {
       db.prepare(
         `UPDATE login_second_factor_challenges
             SET otp_hash = NULL, otp_salt = NULL, otp_expires_at = NULL
           WHERE id = ? AND otp_sent_at = ? AND used_at IS NULL`,
       ).run(id, sentAt)
-      throw new StatusException('We could not send a text message. Try phone approval or try again later.', 503)
+      throw new StatusException(
+        byEmail
+          ? 'We could not send an email. Try phone approval or try again later.'
+          : 'We could not send a text message. Try phone approval or try again later.',
+        503,
+      )
     }
+    if (byEmail) return { expiresAt, sentTo: maskEmail(normalized) }
     const digits = normalized.replace(/\D/g, '')
     return { expiresAt, sentTo: `****${digits.slice(-4)}` }
   }
@@ -977,17 +1013,17 @@ export class SSIAuthService {
     this.assertPinNotLocked(user)
     if (!user.pin_hash || !verifyPin(String(currentPin || ''), user.pin_hash)) {
       this.notePinFailure(user.id, Number(user.pin_attempts || 0))
-      throw new Error('Your current PIN is not right')
+      throw new Error('Your current PIN or password is not right')
     }
-    const problem = pinProblem(String(newPin || ''))
+    const problem = secretProblem(String(newPin || ''))
     if (problem) throw new Error(problem)
-    if (verifyPin(newPin, user.pin_hash)) throw new Error('Choose a PIN different from the one you have now')
+    if (verifyPin(newPin, user.pin_hash)) throw new Error('Choose something different from the one you have now')
     db.prepare(
       `UPDATE ssi_users
-          SET pin_hash = ?, pin_change_required = 0, pin_attempts = 0, pin_locked_until = NULL,
+          SET pin_hash = ?, secret_kind = ?, pin_change_required = 0, pin_attempts = 0, pin_locked_until = NULL,
               session_version = session_version + 1, updated_at = ?
         WHERE id = ?`,
-    ).run(hashPin(newPin), new Date().toISOString(), user.id)
+    ).run(hashPin(newPin), secretKind(newPin), new Date().toISOString(), user.id)
     const token = await this.generateSessionToken(user.id, user.tenant_id, user.did)
     return { token, tenantId: user.tenant_id }
   }
@@ -1015,12 +1051,193 @@ export class SSIAuthService {
     if (!set) throw new Error('They have already chosen their own PIN')
   }
 
+  /**
+   * The person adds or changes the phone number or email they sign in with. Only they can: a code
+   * goes to the new phone or email, and `finishContactChange` also asks for their PIN or password.
+   * An organisation never changes it for them.
+   */
+  async startContactChange(
+    userId: string,
+    kind: 'phone' | 'email',
+    value: string,
+  ): Promise<{ changeId: string; sentTo: string; expiresAt: string }> {
+    const db = DatabaseManager.getDatabase()
+    const contact = this.cleanSignInContact(kind, value)
+    const owner = (
+      kind === 'phone' ? this.findUserByContact(contact) : this.findUserByContact(undefined, contact)
+    ) as { id: string } | undefined
+    if (owner?.id === userId) {
+      throw new StatusException(
+        kind === 'phone' ? 'You already sign in with that number.' : 'You already sign in with that email.',
+        400,
+      )
+    }
+    if (owner) {
+      throw new StatusException(
+        kind === 'phone'
+          ? 'That number already belongs to another account.'
+          : 'That email already belongs to another account.',
+        409,
+      )
+    }
+    const now = Date.now()
+    const recent = db
+      .prepare(
+        `SELECT created_at FROM contact_change_challenges
+          WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC`,
+      )
+      .all(userId, new Date(now - CONTACT_CODE_WINDOW_MS).toISOString()) as Array<{ created_at: string }>
+    if (recent[0] && now - Date.parse(recent[0].created_at) < CONTACT_CODE_RESEND_MS) {
+      throw new StatusException('Wait a minute before asking for another code.', 429)
+    }
+    if (recent.length >= CONTACT_CODE_MAX_SENDS) {
+      throw new StatusException('Too many codes asked for. Wait an hour and try again.', 429)
+    }
+    const code = String(crypto.randomInt(100000, 1000000))
+    const salt = crypto.randomBytes(16).toString('hex')
+    const changeId = crypto.randomUUID()
+    const expiresAt = new Date(now + CONTACT_CODE_TTL_MS).toISOString()
+    const message = `${PRODUCT_NAME} code to sign in with this ${kind === 'phone' ? 'number' : 'email'}: ${code}. It expires in 10 minutes. Do not share it.`
+    const delivery =
+      kind === 'phone'
+        ? await notificationService.sendSms(contact, message, { logRecipient: false })
+        : await notificationService
+            .sendEmail({ to: contact, subject: `${PRODUCT_NAME} code to confirm your email`, text: message })
+            .catch(() => ({ success: false }))
+    if (!delivery.success) {
+      throw new StatusException(
+        kind === 'phone'
+          ? 'We could not send a text message to that number. Check it and try again.'
+          : 'We could not send an email to that address. Check it and try again.',
+        503,
+      )
+    }
+    db.prepare(
+      `INSERT INTO contact_change_challenges
+         (id, user_id, kind, contact_value, code_hash, code_salt, attempts, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    ).run(
+      changeId,
+      userId,
+      kind,
+      this.encryptPII(contact),
+      contactHash(`contact-change:${salt}:${code}`),
+      salt,
+      expiresAt,
+      new Date(now).toISOString(),
+    )
+    const sentTo = kind === 'phone' ? `****${contact.slice(-4)}` : maskEmail(contact)
+    return { changeId, sentTo, expiresAt }
+  }
+
+  /** Finishes `startContactChange` with the code and the person's current PIN or password. */
+  async finishContactChange(
+    userId: string,
+    changeId: string,
+    code: string,
+    secret: string,
+  ): Promise<{ kind: 'phone' | 'email' }> {
+    const db = DatabaseManager.getDatabase()
+    const user = db
+      .prepare('SELECT id, pin_hash, pin_attempts, pin_locked_until FROM ssi_users WHERE id = ?')
+      .get(userId) as
+      | { id: string; pin_hash?: string | null; pin_attempts?: number; pin_locked_until?: string | null }
+      | undefined
+    if (!user) throw new StatusException('This account is unavailable.', 401)
+    const row = db
+      .prepare('SELECT * FROM contact_change_challenges WHERE id = ? AND user_id = ?')
+      .get(changeId, userId) as
+      | {
+          id: string
+          kind: 'phone' | 'email'
+          contact_value: string
+          code_hash: string
+          code_salt: string
+          attempts: number
+          expires_at: string
+          used_at: string | null
+        }
+      | undefined
+    if (!row || row.used_at || Date.parse(row.expires_at) <= Date.now() || row.attempts >= CONTACT_CODE_MAX_ATTEMPTS) {
+      throw new StatusException('That code has expired. Ask for a new one.', 410)
+    }
+    this.assertPinNotLocked(user)
+    if (!user.pin_hash || !verifyPin(String(secret || ''), user.pin_hash)) {
+      this.notePinFailure(user.id, Number(user.pin_attempts || 0))
+      throw new StatusException('Your PIN or password is not right.', 401)
+    }
+    const supplied = Buffer.from(contactHash(`contact-change:${row.code_salt}:${String(code || '').trim()}`), 'hex')
+    const expected = Buffer.from(row.code_hash, 'hex')
+    const matches =
+      /^\d{6}$/.test(String(code || '').trim()) &&
+      supplied.length === expected.length &&
+      crypto.timingSafeEqual(supplied, expected)
+    if (!matches) {
+      db.prepare('UPDATE contact_change_challenges SET attempts = attempts + 1 WHERE id = ?').run(row.id)
+      throw new StatusException('That code is not right. Try again.', 401)
+    }
+    this.clearPinFailures(user.id)
+    const contact = this.decryptPII(row.contact_value)
+    const owner = (
+      row.kind === 'phone' ? this.findUserByContact(contact) : this.findUserByContact(undefined, contact)
+    ) as { id: string } | undefined
+    if (owner && owner.id !== userId) {
+      throw new StatusException(
+        row.kind === 'phone'
+          ? 'That number already belongs to another account.'
+          : 'That email already belongs to another account.',
+        409,
+      )
+    }
+    const now = new Date().toISOString()
+    db.transaction(() => {
+      const spent = db
+        .prepare('UPDATE contact_change_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL')
+        .run(now, row.id)
+      if (spent.changes !== 1) throw new StatusException('That code was already used.', 410)
+      db.prepare(
+        `UPDATE ssi_users SET ${row.kind === 'phone' ? 'phone_hash' : 'email_hash'} = ?, updated_at = ? WHERE id = ?`,
+      ).run(contactHash(contact), now, userId)
+    })()
+    try {
+      const { OrganizationService } = await import('./OrganizationService')
+      container
+        .resolve(OrganizationService)
+        .applySignInContact(userId, row.kind === 'phone' ? { phone: contact } : { email: contact })
+    } catch (error: any) {
+      logger.warn({ error: error?.message }, 'Sign-in contact changed, but the team records were not updated')
+    }
+    return { kind: row.kind }
+  }
+
+  /** A phone number or email typed by the person, in the form its hash is kept under. */
+  private cleanSignInContact(kind: 'phone' | 'email', value: string): string {
+    const typed = String(value || '').trim()
+    if (kind === 'email') {
+      const email = normalizeContactEmail(typed)
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new StatusException('Enter a valid email address.', 400)
+      }
+      return email
+    }
+    const phone = this.normalizePhone(typed)
+    if (!/^\d{9,15}$/.test(phone)) throw new StatusException('Enter a valid phone number.', 400)
+    return phone
+  }
+
   /** What the person still has to do to secure their account. */
   securityStatus(userId: string): SecurityStatus {
     const db = DatabaseManager.getDatabase()
-    const user = db
-      .prepare('SELECT tenant_id, pin_hash, pin_change_required FROM ssi_users WHERE id = ?')
-      .get(userId) as { tenant_id: string; pin_hash?: string | null; pin_change_required?: number } | undefined
+    const user = db.prepare('SELECT * FROM ssi_users WHERE id = ?').get(userId) as
+      | {
+          tenant_id: string
+          pin_hash?: string | null
+          pin_change_required?: number
+          phone_hash?: string | null
+          email_hash?: string | null
+          secret_kind?: string | null
+        }
+      | undefined
     if (!user) throw new Error('This account is unavailable')
     const phoneKey = (usage: 'login' | 'payment') =>
       Boolean(
@@ -1042,6 +1259,9 @@ export class SSIAuthService {
     return {
       mustChangePin: Number(user.pin_change_required || 0) === 1,
       hasPin: Boolean(user.pin_hash),
+      secretKind: user.secret_kind === 'password' ? 'password' : 'pin',
+      hasPhone: Boolean(user.phone_hash),
+      hasEmail: Boolean(user.email_hash),
       phoneSignIn: phoneKey('login'),
       moneyConfirm: phoneKey('payment'),
       handlesMoney,
@@ -1054,8 +1274,10 @@ export class SSIAuthService {
     role: string
     proposedName?: string
     phoneHint?: string
-    /** Invited by email only: the join page asks for the phone number they will sign in with. */
+    /** Invited by email only: the join page offers a phone number, which they may leave for later. */
     needsPhone: boolean
+    /** Invited by email only: they can sign in with that email, so the phone is optional. */
+    phoneOptional: boolean
     /** They already chose a PIN and are on the team. The link is a success, not a second signup. */
     alreadySignedIn: boolean
   } {
@@ -1066,9 +1288,14 @@ export class SSIAuthService {
       .prepare('SELECT role FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?')
       .get(invite.user_id, invite.org_tenant_id) as { role: string } | undefined
     const account = db
-      .prepare('SELECT phone_hash, pin_hash, pin_change_required FROM ssi_users WHERE id = ?')
+      .prepare('SELECT phone_hash, email_hash, pin_hash, pin_change_required FROM ssi_users WHERE id = ?')
       .get(invite.user_id) as
-      | { phone_hash?: string | null; pin_hash?: string | null; pin_change_required?: number }
+      | {
+          phone_hash?: string | null
+          email_hash?: string | null
+          pin_hash?: string | null
+          pin_change_required?: number
+        }
       | undefined
     const contact = db
       .prepare(`SELECT phone FROM org_contacts WHERE org_tenant_id = ? AND id IN (?, ?) AND phone IS NOT NULL LIMIT 1`)
@@ -1084,6 +1311,7 @@ export class SSIAuthService {
       proposedName: invite.proposed_name || undefined,
       phoneHint: digits.length >= 4 ? `•••• ${digits.slice(-4)}` : undefined,
       needsPhone: !account?.phone_hash,
+      phoneOptional: !account?.phone_hash && Boolean(account?.email_hash),
       alreadySignedIn: Boolean(account?.pin_hash) && Number(account?.pin_change_required || 0) === 0,
     }
   }
@@ -1095,7 +1323,7 @@ export class SSIAuthService {
   async acceptInvite(input: {
     code: string
     name: string
-    phone: string
+    phone?: string
     pin: string
     whatsappAlerts?: boolean
   }): Promise<{ token: string; tenantId: string; name: string; staffCardOfferUri?: string }> {
@@ -1104,18 +1332,29 @@ export class SSIAuthService {
     if (!invite) throw new Error('This invite link has expired or was replaced by a newer one')
     const name = OrganizationService.cleanPersonName(input.name)
     if (!name) throw new Error('Enter your name')
-    const weakPin = pinProblem(String(input.pin || ''))
-    if (weakPin) throw new Error(weakPin)
+    const weakSecret = secretProblem(String(input.pin || ''))
+    if (weakSecret) throw new Error(weakSecret)
     const db = DatabaseManager.getDatabase()
     const user = db
-      .prepare('SELECT id, tenant_id, did, phone_hash, pin_hash FROM ssi_users WHERE id = ?')
+      .prepare('SELECT id, tenant_id, did, phone_hash, email_hash, pin_hash FROM ssi_users WHERE id = ?')
       .get(invite.user_id) as
-      | { id: string; tenant_id: string; did?: string; phone_hash?: string; pin_hash?: string | null }
+      | {
+          id: string
+          tenant_id: string
+          did?: string
+          phone_hash?: string
+          email_hash?: string | null
+          pin_hash?: string | null
+        }
       | undefined
     if (!user) throw new Error('This invite link has expired or was replaced by a newer one')
-    const phone = this.normalizePhone(String(input.phone || ''))
-    if (!phone) throw new Error('Enter your phone number')
-    if (user.phone_hash) {
+    const typed = String(input.phone || '').trim()
+    const phone = typed ? this.normalizePhone(typed) : undefined
+    // Invited by email: the email already signs them in, so a phone is theirs to add now or later.
+    if (!phone && !(user.email_hash && !user.phone_hash)) throw new Error('Enter your phone number')
+    if (!phone) {
+      // Email only. Nothing to check.
+    } else if (user.phone_hash) {
       if (!this.contactMatches(user.phone_hash, phone)) {
         throw new Error('That is not the phone number this invite was sent to')
       }
@@ -1133,11 +1372,19 @@ export class SSIAuthService {
       const set = db
         .prepare(
           `UPDATE ssi_users
-              SET pin_hash = ?, pin_change_required = 0, phone_hash = ?, contact_hash_version = ?, updated_at = ?,
-                  last_login_at = ?
+              SET pin_hash = ?, secret_kind = ?, pin_change_required = 0, phone_hash = COALESCE(?, phone_hash),
+                  contact_hash_version = ?, updated_at = ?, last_login_at = ?
             WHERE id = ? AND (pin_hash IS NULL OR pin_change_required = 1)`,
         )
-        .run(hashPin(input.pin), contactHash(phone), CONTACT_HASH_VERSION, now, now, user.id)
+        .run(
+          hashPin(input.pin),
+          secretKind(input.pin),
+          phone ? contactHash(phone) : null,
+          CONTACT_HASH_VERSION,
+          now,
+          now,
+          user.id,
+        )
       if (!set.changes) return false
       memberInviteService.markUsed(user.id)
       return true
@@ -1157,7 +1404,7 @@ export class SSIAuthService {
         )
       }
     }
-    if (input.whatsappAlerts) {
+    if (input.whatsappAlerts && phone) {
       // The person's own opt-in, so their staff card, tasks and requests from this org reach WhatsApp too.
       const { notificationService } = await import('./NotificationService')
       for (const eventType of ['task', 'vc_offer', 'proof_request', 'payment_link', 'remittance']) {

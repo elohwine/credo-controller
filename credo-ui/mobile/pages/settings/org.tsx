@@ -20,6 +20,7 @@ import { StepHelp } from '@/components/help/StepHelp';
 import AppShellMobile from '@/components/layout/AppShellMobile';
 import { reveal } from '../../../shared/reveal';
 import { OrgSetupOverview } from '../../../shared/OrgSetupOverview';
+import { SHOW_REQUEST_MENUS } from '../../../shared/requestCatalog';
 import { ORG_SETTINGS_GROUPS, orgSettingSummary, orgSettingsStatus, visibleOrgSettings, type OrgSettingsGroup, type OrgSettingsSection } from '../../../shared/orgSettings';
 import { SettingsList } from '../../../shared/Guides';
 import { SETUP_QUESTION_HELP, clearOrgSetupDraft, readOrgSetupDraft, saveOrgSetupDraft, type OrgSetupDraft } from '../../../shared/orgProfile';
@@ -2036,7 +2037,7 @@ export default function OrgSettingsPage() {
                       steps={setupSteps}
                       canEdit={canManageOrgSetup}
                       onOpen={(step) => openChecklistStep(step.id, setupSteps.filter((other) => !other.done && other.id !== step.id).map((other) => other.id))}
-                      onExplore={() => { void router.push('/requests'); }}
+                      onExplore={() => { void router.push(SHOW_REQUEST_MENUS ? '/requests' : '/finance?tab=field'); }}
                       resume={draftQuestion ? {
                         question: draftQuestion,
                         total: ORG_QUESTION_COUNT,

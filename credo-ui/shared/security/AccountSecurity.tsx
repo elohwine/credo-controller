@@ -1,12 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Group, Paper, PasswordInput, Stack, Text, ThemeIcon } from '@mantine/core'
-import { IconAlertCircle, IconCircleCheck, IconCircleDashed, IconShieldCheck, IconShieldLock } from '@tabler/icons-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  Group,
+  Modal,
+  Paper,
+  PasswordInput,
+  PinInput,
+  Stack,
+  Text,
+  TextInput,
+  ThemeIcon,
+} from '@mantine/core'
+import {
+  IconAlertCircle,
+  IconAt,
+  IconCircleCheck,
+  IconCircleDashed,
+  IconDeviceMobile,
+  IconShieldCheck,
+  IconShieldLock,
+} from '@tabler/icons-react'
 import { PRODUCT_NAME } from '../../../src/config/productEdition'
+import { PhoneField } from '../PhoneField'
+import { SecretField, secretProblem, type SecretKind } from './SecretField'
 
 /** What the server says the person still has to do to secure their account. */
 export interface SecurityStatus {
   mustChangePin: boolean
   hasPin: boolean
+  /** A PIN or a password; both work with the phone and the email. */
+  secretKind?: SecretKind
+  /** A phone number signs them in. Only they add or change it. */
+  hasPhone?: boolean
+  /** An email signs them in. Only they add or change it. */
+  hasEmail?: boolean
   phoneSignIn: boolean
   moneyConfirm?: boolean
   handlesMoney?: boolean
@@ -33,8 +63,8 @@ function snoozeKey(accountKey?: string | null) {
 
 const REMINDER_COPY: Record<SecurityStep, { done: string; open: string; phone: string; web: string; action: string }> = {
   pin: {
-    done: 'Your own PIN',
-    open: 'Choose your own PIN',
+    done: 'Your own PIN or password',
+    open: 'Choose your own PIN or password',
     phone: 'Only you should know it. Change it in Security.',
     web: 'Only you should know it. Change it in Security.',
     action: 'Change PIN',
@@ -150,26 +180,18 @@ export function SecurityReminder({
 /** Set while a temporary PIN from an organisation has not been replaced. Both apps read it. */
 export const PIN_CHANGE_FLAG = 'credoPinChangeRequired'
 
-/** The same rule the server applies to a newly chosen PIN, so people see it before sending. */
-export function pinProblem(pin: string): string | undefined {
-  if (!/^\d{4,6}$/.test(pin)) return 'Use 4 to 6 digits'
-  const digits = pin.split('').map(Number)
-  const same = digits.every((digit) => digit === digits[0])
-  const up = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 1) % 10)
-  const down = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 9) % 10)
-  return same || up || down ? 'Too easy to guess. Avoid repeated or running digits' : undefined
-}
+export { pinProblem, secretProblem } from './SecretField'
 
 /**
- * Current PIN, new PIN, repeat. `submit` sends it to `/api/wallet/auth/pin/change` and returns the
- * fresh session; the caller stores it. With `temporary` the first field asks for the PIN the
- * organisation gave.
+ * Current PIN or password, the new one, repeat. The person picks a PIN or a password for the new
+ * one. `submit` sends it to `/api/wallet/auth/pin/change` and returns the fresh session; the caller
+ * stores it. With `temporary` the first field asks for the PIN the organisation gave.
  */
 export function ChangePinForm({
   temporary = false,
   submit,
   onChanged,
-  submitLabel = 'Save new PIN',
+  submitLabel = 'Save',
 }: {
   temporary?: boolean
   submit: (body: { currentPin: string; newPin: string }) => Promise<void>
@@ -179,16 +201,18 @@ export function ChangePinForm({
   const [currentPin, setCurrentPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [repeatPin, setRepeatPin] = useState('')
+  const [newKind, setNewKind] = useState<SecretKind>('pin')
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
   const [saving, setSaving] = useState(false)
   const sending = useRef(false)
 
+  const word = newKind === 'pin' ? 'PIN' : 'password'
   const newError = newPin
-    ? (pinProblem(newPin) ?? (newPin === currentPin ? 'Choose a different PIN' : undefined))
+    ? (secretProblem(newPin) ?? (newPin === currentPin ? `Choose a different ${word}` : undefined))
     : undefined
-  const repeatError = repeatPin && repeatPin !== newPin ? 'PINs do not match' : undefined
-  const ready = /^\d{4,6}$/.test(currentPin) && Boolean(newPin) && !newError && repeatPin === newPin
+  const repeatError = repeatPin && repeatPin !== newPin ? `The ${word}s do not match` : undefined
+  const ready = currentPin.length >= 4 && Boolean(newPin) && !newError && repeatPin === newPin
 
   const save = async () => {
     if (!ready || sending.current) return
@@ -203,7 +227,7 @@ export function ChangePinForm({
       setRepeatPin('')
       onChanged?.()
     } catch (err: any) {
-      setError(err?.response?.data?.message ?? err?.message ?? 'Could not change your PIN')
+      setError(err?.response?.data?.message ?? err?.message ?? 'Could not change it')
     } finally {
       sending.current = false
       setSaving(false)
@@ -212,37 +236,59 @@ export function ChangePinForm({
 
   return (
     <Stack gap="sm">
-      <PasswordInput
-        label={temporary ? 'Temporary PIN' : 'Current PIN'}
-        description={temporary ? 'The PIN your organisation gave you' : undefined}
-        inputMode="numeric"
-        autoComplete="current-password"
-        maxLength={6}
-        value={currentPin}
-        onChange={(event) => {
-          setCurrentPin(event.currentTarget.value.replace(/\D/g, ''))
-          setDone(false)
-        }}
-      />
-      <PasswordInput
-        label="New PIN"
-        description="4 to 6 digits only you know"
-        inputMode="numeric"
-        autoComplete="new-password"
-        maxLength={6}
+      {temporary ? (
+        <PasswordInput
+          label="Temporary PIN"
+          description="The PIN your organisation gave you"
+          inputMode="numeric"
+          autoComplete="current-password"
+          maxLength={6}
+          value={currentPin}
+          onChange={(event) => {
+            setCurrentPin(event.currentTarget.value.replace(/\D/g, ''))
+            setDone(false)
+          }}
+        />
+      ) : (
+        <SecretField
+          label="Current PIN or password"
+          value={currentPin}
+          onChange={(value) => {
+            setCurrentPin(value)
+            setDone(false)
+          }}
+        />
+      )}
+      <SecretField
+        choosing
+        label={newKind === 'pin' ? 'New PIN' : 'New password'}
+        description={
+          newKind === 'pin'
+            ? '4 to 6 digits only you know'
+            : '8 or more characters with letters and at least one digit'
+        }
         value={newPin}
         error={newError}
-        onChange={(event) => setNewPin(event.currentTarget.value.replace(/\D/g, ''))}
+        onKindChange={(kind) => {
+          setNewKind(kind)
+          setRepeatPin('')
+        }}
+        onChange={setNewPin}
       />
       <PasswordInput
-        label="Repeat new PIN"
-        inputMode="numeric"
+        label={newKind === 'pin' ? 'Repeat new PIN' : 'Repeat new password'}
+        inputMode={newKind === 'pin' ? 'numeric' : 'text'}
         autoComplete="new-password"
-        maxLength={6}
+        maxLength={newKind === 'pin' ? 6 : 64}
         value={repeatPin}
         error={repeatError}
-        onChange={(event) => setRepeatPin(event.currentTarget.value.replace(/\D/g, ''))}
+        onChange={(event) =>
+          setRepeatPin(newKind === 'pin' ? event.currentTarget.value.replace(/\D/g, '') : event.currentTarget.value)
+        }
       />
+      <Text size="xs" c="dimmed">
+        It works with your phone number and your email, and with sign-in on your phone.
+      </Text>
       {error && (
         <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
           {error}
@@ -250,12 +296,272 @@ export function ChangePinForm({
       )}
       {done && !temporary && (
         <Alert color="teal" variant="light" icon={<IconShieldCheck size={16} />}>
-          PIN changed. Other devices signed in with the old PIN have been signed out.
+          Changed. Other devices signed in before have been signed out.
         </Alert>
       )}
       <Button onClick={() => void save()} loading={saving} disabled={!ready}>
         {submitLabel}
       </Button>
     </Stack>
+  )
+}
+
+type ContactKind = 'phone' | 'email'
+
+/** Calls to the server for "How you sign in", made with the person's own session. */
+export interface SignInMethodsApi {
+  status: () => Promise<SecurityStatus>
+  start: (body: { kind: ContactKind; value: string }) => Promise<{ changeId: string; sentTo: string }>
+  finish: (body: { changeId: string; code: string; pin: string }) => Promise<unknown>
+}
+
+const errorText = (err: any, fallback: string) => err?.response?.data?.message ?? err?.message ?? fallback
+
+/**
+ * How you sign in: the phone number and the email on this account, and whether a PIN or a password
+ * goes with them. Only the person adds or changes them, here: a code goes to the new phone or email
+ * and their PIN or password confirms it. An organisation cannot change them.
+ */
+export function SignInMethods({ api, surface }: { api: SignInMethodsApi; surface: 'phone' | 'web' }) {
+  const [status, setStatus] = useState<SecurityStatus | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [editing, setEditing] = useState<ContactKind | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const reload = useCallback(() => {
+    api
+      .status()
+      .then((value) => {
+        setStatus(value)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(errorText(err, 'Could not read how you sign in. Refresh to try again.')))
+  }, [api])
+  useEffect(() => reload(), [reload])
+
+  const phone = surface === 'phone'
+  const secretWord = status?.secretKind === 'password' ? 'password' : 'PIN'
+  const rows: Array<{ kind: ContactKind; title: string; on: boolean; icon: ReactNode }> = [
+    { kind: 'phone', title: 'Phone number', on: Boolean(status?.hasPhone), icon: <IconDeviceMobile size={22} /> },
+    { kind: 'email', title: 'Email', on: Boolean(status?.hasEmail), icon: <IconAt size={22} /> },
+  ]
+
+  return (
+    <Stack gap="sm" aria-label="How you sign in">
+      <Stack gap={2}>
+        <Text fw={500} size="md">
+          How you sign in
+        </Text>
+        <Text size="sm" c="dimmed">
+          Sign in with your phone number or your email, and your {secretWord}. Only you can add or change these, from
+          here. Your organisation cannot.
+        </Text>
+      </Stack>
+      {loadError && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
+          {loadError}
+        </Alert>
+      )}
+      {rows.map((row) => (
+        <Group key={row.kind} gap="md" wrap="nowrap" mih={phone ? 72 : 56}>
+          <ThemeIcon size={40} radius="xl" variant="light" color={row.on ? 'success' : 'gray'}>
+            {row.icon}
+          </ThemeIcon>
+          <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+            <Text fw={500} size="sm">
+              {row.title}
+            </Text>
+            <Text size="sm" c="dimmed">
+              {row.on ? `Signs you in with your ${secretWord}` : 'Not added'}
+            </Text>
+          </Stack>
+          {status && (
+            <Badge variant="light" color={row.on ? 'success' : 'gray'} radius="sm">
+              {row.on ? 'Added' : 'Not added'}
+            </Badge>
+          )}
+          <Button
+            variant="light"
+            radius="xl"
+            h={phone ? 48 : undefined}
+            disabled={!status}
+            onClick={() => {
+              setMessage(null)
+              setEditing(row.kind)
+            }}
+          >
+            {row.on ? 'Change' : 'Add'}
+          </Button>
+        </Group>
+      ))}
+      {message && (
+        <Alert color="teal" variant="light" icon={<IconShieldCheck size={16} />} role="status">
+          {message}
+        </Alert>
+      )}
+      <ContactChangeSheet
+        kind={editing}
+        replacing={editing ? Boolean(editing === 'phone' ? status?.hasPhone : status?.hasEmail) : false}
+        surface={surface}
+        api={api}
+        onClose={() => setEditing(null)}
+        onDone={(kind) => {
+          setEditing(null)
+          setMessage(
+            kind === 'phone'
+              ? 'Saved. You sign in with your new phone number from now on.'
+              : 'Saved. You sign in with your new email from now on.',
+          )
+          reload()
+        }}
+      />
+    </Stack>
+  )
+}
+
+/** Step one: the new phone or email, then a code. Step two: the code and the PIN or password. */
+function ContactChangeSheet({
+  kind,
+  replacing,
+  surface,
+  api,
+  onClose,
+  onDone,
+}: {
+  kind: ContactKind | null
+  replacing: boolean
+  surface: 'phone' | 'web'
+  api: SignInMethodsApi
+  onClose: () => void
+  onDone: (kind: ContactKind) => void
+}) {
+  const [value, setValue] = useState('')
+  const [sent, setSent] = useState<{ changeId: string; sentTo: string } | null>(null)
+  const [code, setCode] = useState('')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setValue('')
+    setSent(null)
+    setCode('')
+    setSecret('')
+    setError(null)
+  }, [kind])
+
+  const phone = surface === 'phone'
+  const title = kind === 'phone' ? (replacing ? 'Change your phone number' : 'Add a phone number') : replacing ? 'Change your email' : 'Add an email'
+  const valueOk =
+    kind === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) : value.replace(/\D/g, '').length >= 9
+
+  const send = async () => {
+    if (!kind || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      setSent(await api.start({ kind, value: value.trim() }))
+    } catch (err) {
+      setError(errorText(err, 'Could not send the code'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const confirm = async () => {
+    if (!kind || !sent || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.finish({ changeId: sent.changeId, code, pin: secret })
+      onDone(kind)
+    } catch (err) {
+      setError(errorText(err, 'Could not save it'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const body = (
+    <Stack gap="md">
+      {!sent ? (
+        <>
+          {kind === 'phone' ? (
+            <PhoneField
+              surface={phone ? 'phone' : 'portal'}
+              label="New phone number"
+              description="We text a code to this number."
+              value={value}
+              onChange={setValue}
+            />
+          ) : (
+            <TextInput
+              type="email"
+              inputMode="email"
+              autoCapitalize="none"
+              label="New email"
+              description="We email a code to this address."
+              placeholder="name@email.com"
+              leftSection={<IconAt size={18} />}
+              value={value}
+              onChange={(event) => setValue(event.currentTarget.value)}
+            />
+          )}
+          <Button radius="xl" h={phone ? 48 : undefined} loading={busy} disabled={!valueOk} onClick={() => void send()}>
+            Send code
+          </Button>
+        </>
+      ) : (
+        <>
+          <Text size="sm">Enter the 6-digit code sent to {sent.sentTo}.</Text>
+          <PinInput
+            length={6}
+            type="number"
+            oneTimeCode
+            size={phone ? 'lg' : 'md'}
+            value={code}
+            onChange={setCode}
+            aria-label="Code"
+          />
+          <SecretField label="Your PIN or password, to confirm it is you" value={secret} onChange={setSecret} />
+          <Button
+            radius="xl"
+            h={phone ? 48 : undefined}
+            loading={busy}
+            disabled={code.length !== 6 || secret.length < 4}
+            onClick={() => void confirm()}
+          >
+            Save
+          </Button>
+          <Button variant="subtle" radius="xl" h={phone ? 48 : undefined} onClick={() => setSent(null)}>
+            Send a new code
+          </Button>
+        </>
+      )}
+      {error && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
+          {error}
+        </Alert>
+      )}
+    </Stack>
+  )
+
+  return phone ? (
+    <Drawer
+      opened={Boolean(kind)}
+      onClose={onClose}
+      position="bottom"
+      size="auto"
+      radius="lg"
+      title={title}
+      styles={{
+        content: { borderRadius: '16px 16px 0 0', maxHeight: '92dvh', paddingBottom: 'var(--app-safe-bottom, 0px)' },
+      }}
+    >
+      {body}
+    </Drawer>
+  ) : (
+    <Modal opened={Boolean(kind)} onClose={onClose} title={title} centered>
+      {body}
+    </Modal>
   )
 }

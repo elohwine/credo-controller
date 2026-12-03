@@ -13,6 +13,7 @@ import { rootLogger } from '../utils/pinoLogger'
 import { businessTransactionService } from './BusinessTransactionService'
 import { credentialIssuanceService } from './CredentialIssuanceService'
 import { orgBrandService } from './OrgBrandService'
+import { matchStaffName } from '../config/staffNames'
 import { normalizeContactPhone } from './ssi/contactHash'
 import { NSSACalculator, PAYECalculator } from './payroll/plugins/StatutoryPlugins'
 
@@ -269,7 +270,7 @@ export class PayrollService {
     changedBy?: string,
   ): Promise<Employee> {
     const db = DatabaseManager.getDatabase()
-    const id = employee.id || `EMP-${randomUUID()}`
+    const id = employee.id || this.importedStaffId(employee) || `EMP-${randomUUID()}`
     const now = new Date().toISOString()
     const tenantId = employee.tenantId || 'default'
     // Editing a record keeps the date it was first added.
@@ -505,36 +506,126 @@ export class PayrollService {
   }
 
   /**
+   * A new employee record for someone already imported from the old system uses that row.
+   * The imported name is kept: "Admore UK" does not replace Admore Mushayavanhu.
+   */
+  private importedStaffId(employee: Partial<Employee> & { firstName?: string; lastName?: string }): string | undefined {
+    const tenantId = employee.tenantId
+    const name = `${employee.firstName || ''} ${employee.lastName || ''}`.trim()
+    if (!tenantId || !name || employee.userId === undefined) return undefined
+    const db = DatabaseManager.getDatabase()
+    const rows = db
+      .prepare(
+        `SELECT id, first_name, last_name, legacy_username FROM employees
+          WHERE tenant_id = ? AND user_id IS NULL AND status != 'terminated' AND legacy_username IS NOT NULL`,
+      )
+      .all(tenantId) as Array<{ id: string; first_name?: string; last_name?: string; legacy_username?: string }>
+    const match = matchStaffName(
+      name,
+      rows.map((row) => ({ id: row.id, name: `${row.first_name || ''} ${row.last_name || ''}`.trim() })),
+    )
+    if (!match) return undefined
+    const kept = rows.find((row) => row.id === match.id)
+    if (kept) {
+      employee.firstName = kept.first_name || employee.firstName
+      employee.lastName = kept.last_name || employee.lastName || ''
+    }
+    return match.id
+  }
+
+  /**
+   * An account opened from an invite, and the imported staff row of the same person, become one
+   * row: the imported name, login and staff number, with the account's sign-in. The spare row
+   * is closed and no longer linked, so People shows the person once.
+   */
+  private foldImportedTwins(
+    rows: Array<{
+      id: string
+      first_name?: string | null
+      last_name?: string | null
+      phone?: string | null
+      user_id?: string | null
+      legacy_username?: string | null
+      status?: string | null
+    }>,
+  ): void {
+    const db = DatabaseManager.getDatabase()
+    const accounts = rows.filter((row) => row.user_id && !row.legacy_username && row.status !== 'terminated')
+    const imported = rows.filter((row) => !row.user_id && row.legacy_username && row.status !== 'terminated')
+    for (const account of accounts) {
+      const match = matchStaffName(
+        `${account.first_name || ''} ${account.last_name || ''}`.trim(),
+        imported.map((row) => ({ id: row.id, name: `${row.first_name || ''} ${row.last_name || ''}`.trim() })),
+      )
+      if (!match) continue
+      const keep = imported.find((row) => row.id === match.id)
+      if (!keep) continue
+      const phone = keep.phone || account.phone || null
+      db.prepare('UPDATE employees SET user_id = ?, phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
+        account.user_id,
+        phone,
+        keep.id,
+      )
+      db.prepare(
+        `UPDATE employees SET user_id = NULL, status = 'terminated', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      ).run(account.id)
+      keep.user_id = account.user_id
+      keep.phone = phone
+      account.user_id = null
+      account.status = 'terminated'
+      imported.splice(imported.indexOf(keep), 1)
+    }
+  }
+
+  /**
    * One list of people. Everyone on the team has an employee record, so People & payroll is
    * the only place a person is added, linked to their app account, given a staff number and
    * skills, and paid. Safe to call again and again.
    *
    * - A team member with no record gets one (no salary yet, so payroll skips them until a
    *   salary is set).
-   * - An employee typed in earlier with the same phone number is linked, not duplicated.
+   * - An employee already imported, with the same phone or the same name, is linked, not duplicated.
+   * - An account opened under a shorter name is folded back onto the imported person.
    */
   syncTeam(
     tenantId: string,
     members: Array<{ userId: string; displayName?: string; phone?: string; status?: string }>,
   ): number {
     const db = DatabaseManager.getDatabase()
-    const rows = db.prepare('SELECT id, phone, user_id FROM employees WHERE tenant_id = ?').all(tenantId) as Array<{
+    const rows = db
+      .prepare(
+        'SELECT id, first_name, last_name, phone, user_id, legacy_username, status FROM employees WHERE tenant_id = ?',
+      )
+      .all(tenantId) as Array<{
       id: string
+      first_name?: string | null
+      last_name?: string | null
       phone?: string | null
       user_id?: string | null
+      legacy_username?: string | null
+      status?: string | null
     }>
+    this.foldImportedTwins(rows)
     const linked = new Set(rows.filter((row) => row.user_id).map((row) => String(row.user_id)))
-    const loose = rows.filter((row) => !row.user_id)
+    const loose = rows.filter((row) => !row.user_id && row.status !== 'terminated')
     let added = 0
     for (const member of members) {
       if (!member?.userId || member.status === 'inactive' || linked.has(member.userId)) continue
       const phoneKey = normalizeContactPhone(member.phone || '')
-      const match = phoneKey ? loose.find((row) => normalizeContactPhone(row.phone || '') === phoneKey) : undefined
+      const byPhone = phoneKey ? loose.find((row) => normalizeContactPhone(row.phone || '') === phoneKey) : undefined
+      const byName = matchStaffName(
+        String(member.displayName || ''),
+        loose
+          .filter((row) => row.legacy_username)
+          .map((row) => ({ id: row.id, name: `${row.first_name || ''} ${row.last_name || ''}`.trim() })),
+      )
+      const match = byPhone || (byName ? loose.find((row) => row.id === byName.id) : undefined)
       if (match) {
         db.prepare('UPDATE employees SET user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
           member.userId,
           match.id,
         )
+        match.user_id = member.userId
         loose.splice(loose.indexOf(match), 1)
       } else {
         const name = String(member.displayName || member.phone || 'Team member')

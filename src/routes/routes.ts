@@ -3623,6 +3623,9 @@ const models: TsoaRoute.Models = {
         "properties": {
             "mustChangePin": {"dataType":"boolean","required":true},
             "hasPin": {"dataType":"boolean","required":true},
+            "secretKind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["pin"]},{"dataType":"enum","enums":["password"]}],"required":true},
+            "hasPhone": {"dataType":"boolean","required":true},
+            "hasEmail": {"dataType":"boolean","required":true},
             "phoneSignIn": {"dataType":"boolean","required":true},
             "moneyConfirm": {"dataType":"boolean","required":true},
             "handlesMoney": {"dataType":"boolean","required":true},
@@ -3638,6 +3641,7 @@ const models: TsoaRoute.Models = {
             "proposedName": {"dataType":"string"},
             "phoneHint": {"dataType":"string"},
             "needsPhone": {"dataType":"boolean"},
+            "phoneOptional": {"dataType":"boolean"},
         },
         "additionalProperties": false,
     },
@@ -3647,7 +3651,7 @@ const models: TsoaRoute.Models = {
         "properties": {
             "code": {"dataType":"string","required":true},
             "name": {"dataType":"string","required":true},
-            "phone": {"dataType":"string","required":true},
+            "phone": {"dataType":"string"},
             "pin": {"dataType":"string","required":true},
             "whatsappAlerts": {"dataType":"boolean"},
         },
@@ -17910,6 +17914,80 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'changePin',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWalletAuthController_startContactChange: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"value":{"dataType":"string","required":true},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["phone"]},{"dataType":"enum","enums":["email"]}],"required":true}}},
+        };
+        app.post('/api/wallet/auth/contact/start',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController)),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController.prototype.startContactChange)),
+
+            async function WalletAuthController_startContactChange(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWalletAuthController_startContactChange, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WalletAuthController>(WalletAuthController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'startContactChange',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWalletAuthController_finishContactChange: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"pin":{"dataType":"string","required":true},"code":{"dataType":"string","required":true},"changeId":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/wallet/auth/contact/finish',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController)),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController.prototype.finishContactChange)),
+
+            async function WalletAuthController_finishContactChange(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWalletAuthController_finishContactChange, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WalletAuthController>(WalletAuthController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'finishContactChange',
                 controller,
                 response,
                 next,

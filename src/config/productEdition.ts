@@ -108,3 +108,17 @@ export const EDITION_HAS_PARTNER_SYSTEMS = false
 export function editionHasPartnerSystems(): boolean {
   return EDITION_HAS_PARTNER_SYSTEMS
 }
+
+/**
+ * The day this edition starts assigning jobs. Mail that arrived earlier is still a job, but a
+ * "waiting" or "not assigned" age is not counted from before this day.
+ */
+export const EDITION_JOBS_FROM = '2026-12-01'
+
+/** When a wait is counted from. Before the start day, the job's own time. From that day on, not earlier than it. */
+export function countedFrom(receivedMs: number, now = Date.now()): number {
+  const start = Date.parse(`${EDITION_JOBS_FROM}T00:00:00Z`)
+  if (!Number.isFinite(receivedMs)) return receivedMs
+  if (!Number.isFinite(start) || now < start) return receivedMs
+  return Math.max(receivedMs, start)
+}

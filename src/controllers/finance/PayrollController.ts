@@ -118,9 +118,17 @@ export class PayrollController extends Controller {
       const linkedUserId = existing?.userId
       if (before && linkedUserId && employee.userId === linkedUserId) {
         const after = staffCardDetails(tenantId, linkedUserId)
+        const organizations = new OrganizationService(undefined as any)
         if (changedStaffCardDetails(before, after).length > 0) {
-          new OrganizationService(undefined as any).staffCardDetailsChanged(tenantId, linkedUserId)
+          organizations.staffCardDetailsChanged(tenantId, linkedUserId)
         }
+        const name = `${employee.firstName || ''} ${employee.lastName || ''}`.replace(/\s+/g, ' ').trim()
+        const previousName = `${existing?.firstName || ''} ${existing?.lastName || ''}`.replace(/\s+/g, ' ').trim()
+        organizations.applyEditedPeople(tenantId, linkedUserId, {
+          ...(name !== previousName ? { name } : {}),
+          ...((existing?.phone || '') !== (employee.phone || '') ? { phone: employee.phone || '' } : {}),
+          ...((existing?.email || '') !== (employee.email || '') ? { email: employee.email || '' } : {}),
+        })
       }
       this.setStatus(201)
       return employee

@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 
 import { contactHash, emailHashCandidates, phoneHashCandidates } from '../ssi/contactHash'
-import { hashPin, needsRehash, verifyPin } from '../ssi/pinHash'
+import { hashPin, needsRehash, secretProblem, verifyPin } from '../ssi/pinHash'
 
 describe('a phone number stored as a hash', () => {
   const number = '263771234567'
@@ -46,5 +46,16 @@ describe('a wallet PIN', () => {
     expect(needsRehash(legacy)).toBe(true)
     expect(verifyPin('2468', null)).toBe(false)
     expect(verifyPin('2468', 'scrypt$not-a-real-hash')).toBe(false)
+  })
+
+  it('accepts a PIN or a password, and the same stored form checks either', () => {
+    expect(secretProblem('4729')).toBeUndefined()
+    expect(secretProblem('1111')).toMatch(/too easy/)
+    expect(secretProblem('short1')).toMatch(/8 characters/)
+    expect(secretProblem('longenough')).toMatch(/digit/)
+    expect(secretProblem('Correct1horse')).toBeUndefined()
+    const stored = hashPin('Correct1horse')
+    expect(verifyPin('Correct1horse', stored)).toBe(true)
+    expect(verifyPin('4729', stored)).toBe(false)
   })
 })

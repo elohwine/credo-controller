@@ -7,6 +7,7 @@ import { EnvContext } from '@/pages/_app';
 import { applyPersonalLogin } from '@/lib/personalSession';
 import { roleLabel } from '../../../shared/orgPeople';
 import { PhoneField } from '../../../shared/PhoneField';
+import { SecretField, secretProblem } from '../../../shared/security/SecretField';
 import { BrandMark } from '../../../shared/BrandMark';
 
 interface InviteSummary {
@@ -16,7 +17,9 @@ interface InviteSummary {
   phoneHint?: string;
   /** Invited by email only: they give the number they will sign in with. */
   needsPhone?: boolean;
-  /** They already chose a PIN. The link confirms they are on the team. */
+  /** Invited by email only: the email signs them in, so the phone can wait. */
+  phoneOptional?: boolean;
+  /** They already chose a PIN or password. The link confirms they are on the team. */
   alreadySignedIn?: boolean;
 }
 
@@ -72,10 +75,11 @@ export default function JoinPage() {
     };
   }, [router.isReady, code, backend]);
 
-  const pinError = pin && !/^\d{4,6}$/.test(pin) ? 'Use 4 to 6 digits' : null;
-  const confirmError = confirmPin && confirmPin !== pin ? 'PINs do not match' : null;
-  const ready =
-    name.trim().length >= 2 && phone.trim().length >= 9 && !pinError && !confirmError && Boolean(pin) && Boolean(confirmPin);
+  const pinError = pin ? (secretProblem(pin) ?? null) : null;
+  const confirmError = confirmPin && confirmPin !== pin ? 'They do not match' : null;
+  const phoneDigits = phone.replace(/\D/g, '');
+  const phoneOk = invite?.phoneOptional ? phoneDigits.length === 0 || phoneDigits.length >= 9 : phoneDigits.length >= 9;
+  const ready = name.trim().length >= 2 && phoneOk && !pinError && !confirmError && Boolean(pin) && Boolean(confirmPin);
 
   const accept = async () => {
     if (!ready || !backend || submitting.current) return;
@@ -86,7 +90,7 @@ export default function JoinPage() {
       const res = await axios.post(`${backend}/api/wallet/auth/invite/accept`, {
         code,
         name: name.trim(),
-        phone: phone.trim(),
+        phone: phoneDigits ? phone.trim() : undefined,
         pin,
         whatsappAlerts,
       });
@@ -129,7 +133,7 @@ export default function JoinPage() {
             <IconUserCheck size={28} />
             <Title order={4}>You're on the team</Title>
             <Text size="sm">
-              You're already on the team at {invite.orgName}, as {roleLabel(invite.role)}. Sign in with your phone and PIN.
+              You're already on the team at {invite.orgName}, as {roleLabel(invite.role)}. Sign in with your phone or email and your PIN or password.
             </Text>
             <Button onClick={() => router.replace('/auth/login')}>Sign in</Button>
           </Stack>
@@ -140,7 +144,7 @@ export default function JoinPage() {
               <IconUserCheck size={28} />
               <Title order={4}>Join {invite.orgName}</Title>
               <Text size="sm" c="dimmed">
-                You were added as {roleLabel(invite.role)}. Confirm your name and choose your own PIN. Only you will know it.
+                You were added as {roleLabel(invite.role)}. Confirm your name and choose your own PIN or password. Only you will know it.
                 Joining saves your staff card from {invite.orgName}; it lets you sign off the jobs you handle.
               </Text>
             </Stack>
@@ -148,13 +152,32 @@ export default function JoinPage() {
             <PhoneField
               surface="portal"
               label="Your phone number"
-              description={invite.needsPhone ? 'You sign in with this number from now on.' : invite.phoneHint ? `The number you were invited with (ends ${invite.phoneHint.replace(/\D/g, '')})` : 'The number you were invited with'}
+              description={invite.phoneOptional ? 'Optional. You were invited by email, so your email signs you in. Add a number to sign in with it too.' : invite.needsPhone ? 'You sign in with this number from now on.' : invite.phoneHint ? `The number you were invited with (ends ${invite.phoneHint.replace(/\D/g, '')})` : 'The number you were invited with'}
               value={phone}
               onChange={setPhone}
+              required={!invite.phoneOptional}
+            />
+            <SecretField
+              choosing
+              required
+              label="Choose a PIN or password"
+              description="4 to 6 digits, or 8 or more characters with letters and a digit. It works with your phone and your email."
+              value={pin}
+              error={pinError}
+              onChange={(value) => {
+                setPin(value);
+                setConfirmPin('');
+              }}
+            />
+            <PasswordInput
+              label="The same again"
+              inputMode={/^\d*$/.test(pin) ? 'numeric' : 'text'}
+              maxLength={64}
+              value={confirmPin}
+              onChange={(e) => setConfirmPin(e.target.value)}
+              error={confirmError}
               required
             />
-            <PasswordInput label="Choose a PIN" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value)} error={pinError} required />
-            <PasswordInput label="Repeat PIN" inputMode="numeric" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value)} error={confirmError} required />
             <Checkbox
               label={`Send me WhatsApp alerts from ${invite.orgName}`}
               description="New jobs, approvals and payments. Turn them off any time in Settings."

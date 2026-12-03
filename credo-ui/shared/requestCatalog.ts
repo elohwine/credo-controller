@@ -101,6 +101,12 @@ export const REQUEST_GROUP_WORDS: Record<RequestGroup, { title: string; line: st
   },
 }
 
+/**
+ * Leave, expenses, salary advances and the other request menus are hidden until HR is taken up.
+ * Jobs stay: a new job is started from Jobs, not from these menus.
+ */
+export const SHOW_REQUEST_MENUS = false
+
 /** Request types a member can raise, in the order the sheet shows them. */
 const MEMBER_KIND_WORDS: Record<string, { label: string; line: string; icon: RequestKindIcon }> = {
   'procurement.requisition': {

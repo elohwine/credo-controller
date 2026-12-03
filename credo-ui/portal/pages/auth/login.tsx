@@ -29,6 +29,7 @@ import { IconAlertCircle, IconCheck, IconWallet, IconCopy, IconQrcode } from '@t
 import QRCode from 'react-qr-code'
 import { applyPersonalLogin } from '@/lib/personalSession'
 import { PIN_CHANGE_FLAG } from '../../../shared/security/AccountSecurity'
+import { SecretField, rememberSignInKind } from '../../../shared/security/SecretField'
 import { PRODUCT_NAME } from '@/utils/orgProfile'
 import { BrandMark } from '../../../shared/BrandMark'
 
@@ -119,11 +120,12 @@ export default function LoginPage() {
         email,
         pin: form.pin,
       })
+      rememberSignInKind(form.pin)
 
       if (response.data?.secondFactor) {
         const secondFactor = { ...response.data.secondFactor, identifier }
         setPendingSecondFactor(secondFactor)
-        setOtpPhone(email ? '' : identifier)
+        setOtpPhone(identifier)
         setOtpCode('')
         setOtpSentTo('')
         await beginSecondFactorDevice(secondFactor, identifier)
@@ -324,7 +326,7 @@ export default function LoginPage() {
               <Stack gap="md">
                 {router.query.sessionExpired === '1' && (
                   <Alert icon={<IconAlertCircle size={16} />} title="Please sign in again" color="yellow">
-                    Your previous session has ended. Sign in with your phone or PIN to continue.
+                    Your previous session has ended. Sign in again to continue.
                   </Alert>
                 )}
                 {error && (
@@ -343,14 +345,7 @@ export default function LoginPage() {
                   onChange={(identifier) => setForm({ ...form, identifier })}
                 />
 
-                <PasswordInput
-                  label="PIN"
-                  placeholder="Account PIN"
-                  required
-                  maxLength={6}
-                  value={form.pin}
-                  onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, '').slice(0, 6) })}
-                />
+                <SecretField required value={form.pin} onChange={(pin) => setForm({ ...form, pin })} />
 
                 <Checkbox
                   label="Remember me"
@@ -466,22 +461,11 @@ export default function LoginPage() {
           )}
           {pendingSecondFactor && (
             <Stack w="100%" gap="sm">
-              <Divider label="or use a text message code" labelPosition="center" />
+              <Divider label="or use a one-time code" labelPosition="center" />
               {!otpSentTo ? (
-                <>
-                  {pendingSecondFactor.identifier.includes('@') && (
-                    <PhoneField
-                      surface="portal"
-                      label="Account phone number"
-                      value={otpPhone}
-                      onChange={setOtpPhone}
-                      required
-                    />
-                  )}
-                  <Button variant="light" loading={otpLoading} onClick={() => void sendSecondFactorOtp()}>
-                    Send a code by text
-                  </Button>
-                </>
+                <Button variant="light" loading={otpLoading} onClick={() => void sendSecondFactorOtp()}>
+                  {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
+                </Button>
               ) : (
                 <>
                   <Text size="sm" c="dimmed">

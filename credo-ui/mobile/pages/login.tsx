@@ -14,6 +14,7 @@ import { IconLock, IconFingerprint } from '@tabler/icons-react'
 import api from '@/lib/api'
 import { applyPersonalWalletContext, getPersonalWalletTenantId, syncOrgContextFromServer } from '@/lib/auth'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { SecretField, rememberSignInKind, secretProblem } from '../../shared/security/SecretField'
 import {
   authorizeDevice,
   deviceLoginWalletId,
@@ -66,7 +67,7 @@ export default function LoginPage() {
       try {
         setCanUsePhone(supportsDeviceLogin() || loginDevices().length > 0)
       } catch (error) {
-        setError(error instanceof Error ? error.message : 'Use your account PIN to sign in.')
+        setError(error instanceof Error ? error.message : 'Use your PIN or password to sign in.')
       }
     }
     refreshPhoneLogin()
@@ -101,7 +102,7 @@ export default function LoginPage() {
           : v.trim().length < 9
             ? 'Enter a valid phone number'
             : null,
-      pin: (v) => (v.length < 4 ? 'PIN must be at least 4 digits' : null),
+      pin: (v) => (v.length < 4 ? 'Enter your PIN or password' : null),
     },
   })
 
@@ -110,8 +111,8 @@ export default function LoginPage() {
     validate: {
       username: (v) => (v.trim().length < 2 ? 'Username too short' : null),
       phone: (v) => (v.trim().length < 9 ? 'Enter a valid phone number' : null),
-      pin: (v) => (v.length < 4 ? 'PIN must be at least 4 digits' : null),
-      confirmPin: (v, vals) => (v !== vals.pin ? 'PINs do not match' : null),
+      pin: (v) => secretProblem(v) ?? null,
+      confirmPin: (v, vals) => (v !== vals.pin ? 'They do not match' : null),
     },
   })
 
@@ -126,6 +127,7 @@ export default function LoginPage() {
     const email = identifier.includes('@') ? identifier : undefined
     const phone = email ? undefined : identifier
     const res = await api.post('/api/wallet/auth/login', { phone, email, pin })
+    rememberSignInKind(pin)
     if (res.data?.secondFactor) {
       return {
         secondFactor: res.data.secondFactor,
@@ -176,7 +178,7 @@ export default function LoginPage() {
           identifier,
           mustChangePin: result.mustChangePin,
         })
-        setOtpPhone(identifier.includes('@') ? '' : identifier)
+        setOtpPhone(identifier)
         setOtpCode('')
         setOtpSentTo('')
         return
@@ -324,7 +326,7 @@ export default function LoginPage() {
     } catch {
       setTab('login')
       loginForm.setValues({ identifier: values.phone, pin: '' })
-      setError('Your account is ready. Sign in with your phone number and PIN.')
+      setError('Your account is ready. Sign in with your phone number and your PIN or password.')
     } finally {
       submitting.current = false
       setLoading(false)
@@ -382,8 +384,8 @@ export default function LoginPage() {
           {pendingSecondFactor ? (
             <Stack gap="md">
               <Alert color="blue" title="Confirm it's you">
-                Your PIN is correct. Check your account card with the phone enrolled for sign-in, or use a one-time text
-                message code.
+                That is right. Confirm with the phone that signs you in, or with a one-time code sent to your{' '}
+                {pendingSecondFactor.identifier.includes('@') ? 'email' : 'phone'}.
               </Alert>
               {hasSecondFactorDevice && (
                 <Button
@@ -396,22 +398,11 @@ export default function LoginPage() {
                   Confirm with this phone
                 </Button>
               )}
-              <Divider label="or use a text message code" />
+              <Divider label="or use a one-time code" />
               {!otpSentTo ? (
-                <>
-                  {pendingSecondFactor.identifier.includes('@') && (
-                    <PhoneField
-                      surface="phone"
-                      label="Account phone number"
-                      value={otpPhone}
-                      onChange={setOtpPhone}
-                      required
-                    />
-                  )}
-                  <Button variant="light" loading={loading} onClick={() => void sendSecondFactorOtp()}>
-                    Send a code by text
-                  </Button>
-                </>
+                <Button variant="light" h={48} loading={loading} onClick={() => void sendSecondFactorOtp()}>
+                  {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
+                </Button>
               ) : (
                 <>
                   <Text size="sm" c="dimmed">
@@ -454,16 +445,11 @@ export default function LoginPage() {
                   onChange={(identifier) => loginForm.setFieldValue('identifier', identifier)}
                   error={loginForm.errors.identifier}
                 />
-                <PasswordInput
-                  label="PIN"
-                  placeholder="Account PIN"
-                  leftSection={<IconLock size={16} />}
+                <SecretField
                   size="md"
-                  inputMode="numeric"
-                  enterKeyHint="go"
-                  autoComplete="current-password"
-                  visibilityToggleButtonProps={{ 'aria-label': 'Show or hide PIN' }}
-                  {...loginForm.getInputProps('pin')}
+                  value={loginForm.values.pin}
+                  onChange={(pin) => loginForm.setFieldValue('pin', pin)}
+                  error={loginForm.errors.pin}
                 />
                 <Button type="submit" size="lg" fullWidth loading={loading} mt="xs">
                   Sign in
@@ -515,24 +501,25 @@ export default function LoginPage() {
                   onChange={(phone) => registerForm.setFieldValue('phone', phone)}
                   error={registerForm.errors.phone}
                 />
-                <PasswordInput
-                  label="PIN"
-                  placeholder="Choose PIN"
-                  leftSection={<IconLock size={16} />}
+                <SecretField
+                  choosing
                   size="md"
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  visibilityToggleButtonProps={{ 'aria-label': 'Show or hide new PIN' }}
-                  {...registerForm.getInputProps('pin')}
+                  label="Choose a PIN or password"
+                  description="4 to 6 digits, or 8 or more characters with letters and a digit"
+                  value={registerForm.values.pin}
+                  onChange={(pin) => {
+                    registerForm.setFieldValue('pin', pin)
+                    registerForm.setFieldValue('confirmPin', '')
+                  }}
+                  error={registerForm.errors.pin}
                 />
                 <PasswordInput
-                  label="Confirm PIN"
-                  placeholder="Repeat PIN"
+                  label="The same again"
                   leftSection={<IconLock size={16} />}
                   size="md"
-                  inputMode="numeric"
+                  inputMode={/^\d*$/.test(registerForm.values.pin) ? 'numeric' : 'text'}
                   autoComplete="new-password"
-                  visibilityToggleButtonProps={{ 'aria-label': 'Show or hide confirmation PIN' }}
+                  visibilityToggleButtonProps={{ 'aria-label': 'Show or hide the repeated one' }}
                   {...registerForm.getInputProps('confirmPin')}
                 />
                 <Button type="submit" size="lg" fullWidth loading={loading} mt="xs">

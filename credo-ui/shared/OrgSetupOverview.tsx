@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import type { SetupStep } from './orgProfile'
+import { SHOW_REQUEST_MENUS } from './requestCatalog'
 import styles from './OrgSetupOverview.module.css'
 
 const STEP_HINTS: Record<SetupStep['id'], string> = {
@@ -77,7 +78,13 @@ export function OrgSetupOverview({
         </div>
       )}
       <button type="button" className={next ? styles.secondary : styles.primary} onClick={onExplore}>
-        {next ? 'Explore requests' : 'Go to requests'}
+        {SHOW_REQUEST_MENUS
+          ? next
+            ? 'Explore requests'
+            : 'Go to requests'
+          : next
+            ? 'Open jobs'
+            : 'Go to jobs'}
       </button>
       <p className={styles.muted}>
         You do not need to configure every setting now. Request availability is shown below.

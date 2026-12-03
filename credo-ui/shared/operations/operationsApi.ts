@@ -13,6 +13,7 @@ import {
 } from '../orgOnboarding'
 import { SETUP_PROFILE_PATH } from '../orgProfile'
 import type { FailedVisit } from '../../../src/config/failedVisit'
+import { countedFrom } from '../../../src/config/productEdition'
 import { formatMailTime, mailboxClock } from '../../../src/services/integrations/mailClock'
 import type { StageAttachmentInput, StageAttachmentResult } from '../../../src/config/stageAttachment'
 import type {
@@ -1324,7 +1325,9 @@ export function jobWaitingDays(row: Pick<JobRegisterRow, 'category' | 'createdAt
     ? value
     : `${value.replace(' ', 'T')}${value.length === 10 ? 'T00:00:00' : ''}Z`
   const created = Date.parse(timestamp)
-  return Number.isFinite(created) ? Math.max(0, Math.floor((now - created) / 86_400_000)) : 0
+  if (!Number.isFinite(created)) return 0
+  const from = countedFrom(created, now)
+  return Math.max(0, Math.floor((now - from) / 86_400_000))
 }
 
 export const SERVICE_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(

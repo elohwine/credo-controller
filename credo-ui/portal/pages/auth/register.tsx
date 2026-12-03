@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Layout from '@/components/Layout';
 import { WalletOnboarding } from '../../../shared/WalletOnboarding';
 import { PhoneField } from '../../../shared/PhoneField';
+import { SecretField, secretProblem } from '../../../shared/security/SecretField';
 import onboardingStyles from '../../../shared/WalletOnboarding.module.css';
 import { EnvContext } from '@/pages/_app';
 import { clearStoredOrganizationContext } from '@/utils/organizationContext';
@@ -89,12 +90,13 @@ export default function RegisterPage() {
         setError(null);
 
         if (form.password !== form.confirmPassword) {
-            setError('PINs do not match');
+            setError('They do not match');
             return;
         }
 
-        if (form.password.length < 4 || form.password.length > 6) {
-            setError('PIN must be 4-6 digits');
+        const weak = secretProblem(form.password);
+        if (weak) {
+            setError(weak);
             return;
         }
 
@@ -247,26 +249,22 @@ export default function RegisterPage() {
                                     onChange={(e) => setForm({ ...form, email: e.target.value })}
                                 />
 
-                                <PasswordInput
-                                    label="PIN"
-                                    placeholder="Choose PIN"
-                                    inputMode="numeric"
-                                    autoComplete="new-password"
-                                    visibilityToggleButtonProps={{ 'aria-label': 'Show or hide new PIN' }}
+                                <SecretField
+                                    choosing
                                     required
-                                    maxLength={6}
+                                    label="Choose a PIN or password"
+                                    description="4 to 6 digits, or 8 or more characters with letters and a digit"
                                     value={form.password}
-                                    onChange={(e) => setForm({ ...form, password: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                                    onChange={(password) => setForm({ ...form, password, confirmPassword: '' })}
                                 />
 
                                 <PasswordInput
-                                    label="Confirm PIN"
-                                    placeholder="Repeat PIN"
-                                    inputMode="numeric"
+                                    label="The same again"
+                                    inputMode={/^\d*$/.test(form.password) ? 'numeric' : 'text'}
                                     autoComplete="new-password"
-                                    visibilityToggleButtonProps={{ 'aria-label': 'Show or hide confirmation PIN' }}
+                                    visibilityToggleButtonProps={{ 'aria-label': 'Show or hide the repeated one' }}
                                     required
-                                    maxLength={6}
+                                    maxLength={64}
                                     value={form.confirmPassword}
                                     onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
                                 />

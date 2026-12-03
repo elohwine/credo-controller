@@ -12,7 +12,7 @@
  *    (its status, branch, times, instructions, notes and checks) is kept on it. History starts no workflow, sends no bill and pays
  *    nobody, so bringing an old file in can never charge a client twice.
  *  - Importing the same file again adds nothing: rows are matched on store number, job number,
- *    registration, rate name, staff login or number, or the item's name and serial.
+ *    registration, rate name, staff login, number or name, or the item's name and serial.
  *  - Cells that only say there is nothing ("N/A", "-", "Unknown") are read as blank. Phone numbers
  *    starting with 0 are read as local to the country the office picks.
  *  - A bad row is reported with the reason and skipped; the rest still go in.
@@ -31,6 +31,7 @@ import {
   type FieldImportRowPreview,
   type ImportedJobDetails,
 } from '../config/fieldDataImport'
+import { matchStaffName } from '../config/staffNames'
 import {
   findContactByStoreNumber,
   listContacts,
@@ -1001,7 +1002,7 @@ export class FieldDataImportService {
     const db = DatabaseManager.getDatabase()
     const staff = db
       .prepare(
-        'SELECT id, first_name, last_name, phone, email, staff_number, legacy_username, intended_role FROM employees WHERE tenant_id = ?',
+        'SELECT id, first_name, last_name, phone, email, staff_number, legacy_username, intended_role, status FROM employees WHERE tenant_id = ?',
       )
       .all(orgTenantId) as Array<Record<string, string | null>>
     const byUsername = new Map(
@@ -1043,13 +1044,42 @@ export class FieldDataImportService {
       const earlier = seen.get(key)
       if (earlier) return { preview: { row, status: 'exists', summary: label, note: `Same person as row ${earlier}` } }
       seen.set(key, row)
+      const named = matchStaffName(
+        fullName,
+        staff
+          .filter((person) => person.status !== 'terminated')
+          .map((person) => ({
+            id: String(person.id),
+            name: [person.first_name, person.last_name].filter(Boolean).join(' '),
+          })),
+      )
       const match =
         (username && byUsername.get(username.toLowerCase())) ||
         (staffNumber && byNumber.get(staffNumber.toLowerCase())) ||
         (phone && byPhone.get(phone.replace(/\D/g, ''))) ||
-        (email && byEmail.get(email))
+        (email && byEmail.get(email)) ||
+        (named ? staff.find((person) => person.id === named.id) : undefined)
       if (match) {
         const fileRole = read(record, 'role')
+        const fills: Array<() => void> = []
+        // An earlier import without roles: give them the role this file names.
+        if (fileRole && !match.intended_role) {
+          fills.push(() =>
+            db
+              .prepare(`UPDATE employees SET intended_role = ? WHERE id = ? AND tenant_id = ? AND intended_role IS NULL`)
+              .run(importRole(fileRole), match.id, orgTenantId),
+          )
+        }
+        // The person already joined under a shorter name: keep the old system's login on that row.
+        if (username && !match.legacy_username) {
+          fills.push(() =>
+            db
+              .prepare(
+                `UPDATE employees SET legacy_username = ? WHERE id = ? AND tenant_id = ? AND legacy_username IS NULL`,
+              )
+              .run(username, match.id, orgTenantId),
+          )
+        }
         return {
           preview: {
             row,
@@ -1057,16 +1087,7 @@ export class FieldDataImportService {
             summary: label,
             note: `Already on staff as ${[match.first_name, match.last_name].filter(Boolean).join(' ')}`,
           },
-          // An earlier import without roles: give them the role this file names.
-          ...(fileRole && !match.intended_role
-            ? {
-                fill: () => {
-                  db.prepare(
-                    `UPDATE employees SET intended_role = ? WHERE id = ? AND tenant_id = ? AND intended_role IS NULL`,
-                  ).run(importRole(fileRole), match.id, orgTenantId)
-                },
-              }
-            : {}),
+          ...(fills.length ? { fill: () => fills.forEach((fill) => fill()) } : {}),
         }
       }
       const left =

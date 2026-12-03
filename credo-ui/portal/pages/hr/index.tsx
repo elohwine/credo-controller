@@ -8,7 +8,7 @@ import Layout from '@/components/Layout';
 import { SectionTip } from '@/components/guides/SectionGuides';
 import { formatCurrency } from '@/lib/theme';
 import { EnvContext } from '@/pages/_app';
-import { requestStatusWords } from '@/lib/requestCatalog';
+import { requestStatusWords, SHOW_REQUEST_MENUS } from '@/lib/requestCatalog';
 import { getOrgScopedToken, getPersonalToken, readActiveOrganization } from '@/utils/organizationContext';
 import { PRODUCT_NAME } from '../../../../src/config/productEdition';
 import { usePortalOperations } from '@/lib/operations';
@@ -132,8 +132,12 @@ export default function HRHub() {
         {error && <Text c="red" size="sm">{error}</Text>}
 
         <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="sm">
-          <StatTile label="Time off waiting" value={loading ? '…' : pendingLeave} icon={IconBeach} alert={pendingLeave > 0} color="orange" hint="Needs a decision" onClick={() => void router.push('/hr/operations')} />
-          <StatTile label="Expenses waiting" value={loading ? '…' : pendingExpenses} icon={IconReceipt2} alert={pendingExpenses > 0} color="orange" hint="Needs a decision" onClick={() => void router.push('/hr/operations')} />
+          {SHOW_REQUEST_MENUS && (
+            <StatTile label="Time off waiting" value={loading ? '…' : pendingLeave} icon={IconBeach} alert={pendingLeave > 0} color="orange" hint="Needs a decision" onClick={() => void router.push('/hr/operations')} />
+          )}
+          {SHOW_REQUEST_MENUS && (
+            <StatTile label="Expenses waiting" value={loading ? '…' : pendingExpenses} icon={IconReceipt2} alert={pendingExpenses > 0} color="orange" hint="Needs a decision" onClick={() => void router.push('/hr/operations')} />
+          )}
           <StatTile
             label="Last payroll"
             value={loading ? '…' : lastRun?.period || 'None yet'}
@@ -159,7 +163,7 @@ export default function HRHub() {
           />
         </Paper>
 
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+        {SHOW_REQUEST_MENUS && <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
           <RequestList title="Recent time off" empty="No time off asked for yet." items={leaveRequests} render={(req) => req.title || 'Time off'} />
           <RequestList
             title="Recent expense claims"
@@ -167,15 +171,17 @@ export default function HRHub() {
             items={expenseClaims}
             render={(claim) => `${claim.title || 'Expense claim'}${claim.amount ? ` · ${formatCurrency(claim.amount, claim.currency || 'USD')}` : ''}`}
           />
-        </SimpleGrid>
-        <Group gap="lg">
-          <Anchor component={Link} href="/requests?tab=people" size="sm">
-            <Group gap={4}><IconChecklist size={14} /> All staff requests <IconChevronRight size={14} /></Group>
-          </Anchor>
-          <Anchor component={Link} href="/hr/operations" size="sm">
-            <Group gap={4}>Ask for time off or claim an expense <IconChevronRight size={14} /></Group>
-          </Anchor>
-        </Group>
+        </SimpleGrid>}
+        {SHOW_REQUEST_MENUS && (
+          <Group gap="lg">
+            <Anchor component={Link} href="/requests?tab=people" size="sm">
+              <Group gap={4}><IconChecklist size={14} /> All staff requests <IconChevronRight size={14} /></Group>
+            </Anchor>
+            <Anchor component={Link} href="/hr/operations" size="sm">
+              <Group gap={4}>Ask for time off or claim an expense <IconChevronRight size={14} /></Group>
+            </Anchor>
+          </Group>
+        )}
       </Stack>
     </Layout>
   );

@@ -35,6 +35,7 @@ import {
   type RegistryRequestState,
 } from '../../services/IdentityVerificationRequestService'
 import { InviteRequiredError, PinLockedError, SSIAuthService, type SecurityStatus } from '../../services/SSIAuthService'
+import { secretShapeProblem } from '../../services/ssi/pinHash'
 import { WalletLoginService } from '../../services/WalletLoginService'
 // import type { VerifyPresentationRequestBody } from '../../types/api'
 
@@ -84,16 +85,18 @@ interface InviteSummary {
   proposedName?: string
   /** Last digits of the invited phone number */
   phoneHint?: string
-  /** Invited by email only: they give the phone number they will sign in with. */
+  /** Invited by email only: they may give the phone number they will also sign in with. */
   needsPhone?: boolean
+  /** Invited by email only: the email signs them in, so the phone can be added later. */
+  phoneOptional?: boolean
 }
 
 interface AcceptInviteRequest {
   code: string
   name: string
-  /** The invited phone number; must match the account. */
-  phone: string
-  /** 4 to 6 digits, chosen by the person */
+  /** The invited phone number; must match the account. Optional when invited by email. */
+  phone?: string
+  /** A PIN of 4 to 6 digits or a password of 8 or more characters, chosen by the person */
   pin: string
   /** The person asks for WhatsApp alerts (tasks, cards, requests, payments) from this organisation */
   whatsappAlerts?: boolean
@@ -281,6 +284,8 @@ export class WalletAuthController extends Controller {
   }> {
     let claimExistingTenantId: string | undefined
     let existingCredentialsCount = 0
+    const secretError = body.pin ? secretShapeProblem(body.pin) : undefined
+    if (secretError) throw new StatusException(secretError, 400)
 
     // Fastlane: Check if phone has an associated anonymous tenant
     if (body.claimExistingTenant && body.phone) {
@@ -421,7 +426,42 @@ export class WalletAuthController extends Controller {
       if (e instanceof PinLockedError) throw new StatusException(e.message, 429)
       const message = String(e?.message || 'Could not change your PIN')
       if (/current PIN/.test(message)) throw new StatusException(message, 401)
-      if (/PIN|digits/.test(message)) throw new StatusException(message, 400)
+      if (/PIN|digits|password|different/.test(message)) throw new StatusException(message, 400)
+      throw e
+    }
+  }
+
+  /**
+   * The signed-in person adds or changes the phone number or email they sign in with. A code goes
+   * to the new one. Nobody else can do this for them, including an owner or admin.
+   */
+  @Post('/contact/start')
+  @Security('jwt')
+  public async startContactChange(
+    @Request() request: ExRequest,
+    @Body() body: { kind: 'phone' | 'email'; value: string },
+  ): Promise<{ changeId: string; sentTo: string; expiresAt: string }> {
+    const user = (request as ExRequest & { user?: { id?: string; orgRole?: string } }).user
+    if (!user?.id) throw new StatusException('Sign in required', 401)
+    if (user.orgRole) throw new StatusException('Switch to your personal account to change how you sign in.', 403)
+    if (body?.kind !== 'phone' && body?.kind !== 'email') throw new StatusException('Choose phone or email.', 400)
+    return this.ssiAuthService.startContactChange(user.id, body.kind, body.value)
+  }
+
+  /** Finishes the change with the code that was sent and the person's current PIN or password. */
+  @Post('/contact/finish')
+  @Security('jwt')
+  public async finishContactChange(
+    @Request() request: ExRequest,
+    @Body() body: { changeId: string; code: string; pin: string },
+  ): Promise<{ kind: 'phone' | 'email' }> {
+    const user = (request as ExRequest & { user?: { id?: string; orgRole?: string } }).user
+    if (!user?.id) throw new StatusException('Sign in required', 401)
+    if (user.orgRole) throw new StatusException('Switch to your personal account to change how you sign in.', 403)
+    try {
+      return await this.ssiAuthService.finishContactChange(user.id, body?.changeId, body?.code, body?.pin)
+    } catch (e: any) {
+      if (e instanceof PinLockedError) throw new StatusException(e.message, 429)
       throw e
     }
   }
@@ -458,7 +498,8 @@ export class WalletAuthController extends Controller {
       const message = String(e?.message || 'Could not accept the invite')
       if (/expired|replaced/.test(message)) throw new StatusException(message, 404)
       if (/already chosen/.test(message)) throw new StatusException(message, 409)
-      if (/Enter your name|PIN of|too easy|not the phone/.test(message)) throw new StatusException(message, 400)
+      if (/Enter your|PIN of|too easy|not the phone|password|already has an account/.test(message))
+        throw new StatusException(message, 400)
       throw e
     }
   }

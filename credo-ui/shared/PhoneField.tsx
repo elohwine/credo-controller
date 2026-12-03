@@ -65,6 +65,7 @@ export function PhoneField({
     const next = splitPhone(value)
     setIso(next.iso)
     setNational(next.national)
+    if (next.email) setEmailChosen(true)
     emitted.current = value
   }, [value])
 
@@ -82,13 +83,26 @@ export function PhoneField({
     }
   }, [open])
 
-  const emailMode = allowEmail && looksLikeEmail(national)
+  // A phone keyboard has no letters, so an email is chosen with the switch as well as by typing one.
+  const [emailChosen, setEmailChosen] = useState(allowEmail && parsed.email)
+  const emailMode = allowEmail && (emailChosen || looksLikeEmail(national))
   const country = countryByIso(iso)
+  const input = useRef<HTMLInputElement>(null)
 
-  const publish = (nextIso: string, nextNational: string) => {
-    const next = allowEmail && looksLikeEmail(nextNational) ? nextNational.trim() : composePhone(nextIso, nextNational)
+  const publish = (nextIso: string, nextNational: string, asEmail = emailChosen) => {
+    const next =
+      allowEmail && (asEmail || looksLikeEmail(nextNational)) ? nextNational.trim() : composePhone(nextIso, nextNational)
     emitted.current = next
     onChange(next)
+  }
+
+  const switchMode = () => {
+    const toEmail = !emailMode
+    const nextNational = toEmail ? (/^[\d\s+()-]*$/.test(national) ? '' : national) : looksLikeEmail(national) ? '' : national
+    setEmailChosen(toEmail)
+    setNational(nextNational)
+    publish(iso, nextNational, toEmail)
+    input.current?.focus()
   }
 
   const choose = (nextIso: string) => {
@@ -103,6 +117,11 @@ export function PhoneField({
         {label}{required ? ' *' : ''}
       </label>
       <div className={styles.row}>
+        {emailMode && (
+          <span className={styles.at} aria-hidden="true">
+            @
+          </span>
+        )}
         {!emailMode && (
           <div className={styles.codeWrap}>
             <button
@@ -141,6 +160,7 @@ export function PhoneField({
           </div>
         )}
         <input
+          ref={input}
           id={inputId}
           className={styles.input}
           disabled={disabled}
@@ -149,6 +169,8 @@ export function PhoneField({
           placeholder={emailMode ? 'name@email.com' : placeholder}
           autoComplete={allowEmail ? 'username' : 'tel'}
           inputMode={emailMode ? 'email' : 'tel'}
+          type={emailMode ? 'email' : 'text'}
+          autoCapitalize="none"
           value={national}
           onChange={(event) => {
             const next = event.currentTarget.value
@@ -158,6 +180,11 @@ export function PhoneField({
         />
       </div>
       {description && <p className={styles.help}>{description}</p>}
+      {allowEmail && !disabled && (
+        <button type="button" className={styles.switch} onClick={switchMode}>
+          {emailMode ? 'Use a phone number instead' : 'Use an email instead'}
+        </button>
+      )}
       {error && <p className={styles.error}>{error}</p>}
     </div>
   )

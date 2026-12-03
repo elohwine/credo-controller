@@ -23,6 +23,7 @@
 import { randomUUID } from 'crypto'
 
 import { fieldJobPriority, OPEN_FIELD_JOB_CATEGORIES } from '../config/fieldJobCategory'
+import { countedFrom } from '../config/productEdition'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { jobIntakeRepository } from '../persistence/JobIntakeRepository'
 import { rootLogger } from '../utils/pinoLogger'
@@ -187,7 +188,8 @@ export class JobAttentionService {
     }
 
     for (const intake of jobIntakeRepository.listForTenant(orgTenantId, 'pending')) {
-      const since = time(intake.createdAt)
+      const arrived = time(intake.createdAt)
+      const since = Number.isFinite(arrived) ? countedFrom(arrived, now.getTime()) : arrived
       if (!Number.isFinite(since)) continue
       const reference = intake.payload.reference || intake.payload.poNumber || 'New job'
       const label = jobLabel({
@@ -288,6 +290,8 @@ export class JobAttentionService {
     responseTargets: JobResponseTargets,
   ): AttentionItem | undefined {
     const created = time(job.createdAt)
+    // Not-assigned time starts when this edition starts taking jobs, not from an earlier email.
+    const waiting = Number.isFinite(created) ? countedFrom(created, now) : created
     const known = [created, progress?.lastStep].filter((value): value is number => Number.isFinite(value))
     // A job with no readable time at all cannot be called old.
     const last = known.length > 0 ? Math.max(...known) : now
@@ -340,7 +344,7 @@ export class JobAttentionService {
     }
     if (job.category === 'pending' && !job.assigneeId && job.priority) {
       const targetMinutes = responseTargets[job.priority]
-      const elapsedMinutes = Math.max(0, Math.floor((now - created) / 60_000))
+      const elapsedMinutes = Math.max(0, Math.floor((now - waiting) / 60_000))
       if (targetMinutes && elapsedMinutes >= targetMinutes * 0.75) {
         const breached = elapsedMinutes >= targetMinutes
         const remaining = Math.max(0, targetMinutes - elapsedMinutes)
@@ -349,7 +353,7 @@ export class JobAttentionService {
         return {
           ...make(
             breached ? 'response_breached' : 'response_at_risk',
-            created,
+            waiting,
             `${sentence(label)} response ${breached ? 'is late' : 'is at risk'}`,
             breached
               ? `No worker has been assigned after ${duration(elapsedMinutes)}. The ${duration(targetMinutes)} first-response target was missed.`
@@ -372,14 +376,14 @@ export class JobAttentionService {
     if (
       job.category === 'pending' &&
       !job.assigneeId &&
-      now - created >= ATTENTION.unassignedHours * HOUR &&
+      now - waiting >= ATTENTION.unassignedHours * HOUR &&
       !(job.priority && responseTargets[job.priority])
     ) {
       return make(
         'unassigned',
-        created,
+        waiting,
         `${sentence(label)} has nobody on it`,
-        `It has been booked for ${age(now - created)} and no worker has been chosen.`,
+        `It has been booked for ${age(now - waiting)} and no worker has been chosen.`,
       )
     }
     if (

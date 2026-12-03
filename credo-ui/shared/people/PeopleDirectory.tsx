@@ -1072,9 +1072,12 @@ function PersonPanel({
       notify(done, 'success')
       await onChanged()
     })
-  const contactChanged =
-    pay.name.trim() !== `${employee?.firstName || ''} ${employee?.lastName || ''}`.trim() ||
-    pay.email.trim().toLowerCase() !== (employee?.email || '').trim().toLowerCase()
+  const nameChanged = pay.name.trim() !== `${employee?.firstName || ''} ${employee?.lastName || ''}`.trim()
+  const emailChanged = pay.email.trim().toLowerCase() !== (employee?.email || '').trim().toLowerCase()
+  const staffNumberChanged =
+    pay.staffNumber.trim().toUpperCase() !== (employee?.staffNumber || '').trim().toUpperCase()
+  const onTheApp = Boolean(employee?.userId && member?.status === 'active')
+  const cardNote = 'Saved. A new staff card with these details is on its way to their app inbox.'
   const saveContact = () => {
     const { firstName, lastName } = splitName(pay.name)
     return saveSection(
@@ -1082,12 +1085,10 @@ function PersonPanel({
       {
         firstName,
         lastName,
-        phone: employee?.userId ? employee.phone : pay.phone.trim() || undefined,
+        phone: pay.phone.trim() || undefined,
         email: pay.email.trim() || undefined,
       },
-      employee?.userId && member?.status === 'active' && contactChanged
-        ? 'Saved. A new staff card with these details is on its way to their app inbox.'
-        : 'Saved',
+      onTheApp && (nameChanged || emailChanged) ? cardNote : 'Saved',
     )
   }
   const saveWork = () =>
@@ -1095,9 +1096,10 @@ function PersonPanel({
       'work',
       {
         status: pay.status,
-        ...(employee?.userId ? {} : { staffNumber: pay.staffNumber.trim() || undefined, skills: pay.skills }),
+        staffNumber: pay.staffNumber.trim() || undefined,
+        skills: pay.skills,
       },
-      'Saved',
+      onTheApp && staffNumberChanged ? cardNote : 'Saved',
     )
   const saveEmployment = () =>
     saveSection(
@@ -1426,28 +1428,27 @@ function PersonPanel({
               readOnly={!editDetails}
               onChange={(event) => setPay({ ...pay, name: event.currentTarget.value })}
             />
-            {employee.userId || !editDetails ? (
-              <TextInput
-                size={size}
-                label="Phone number"
-                description={
-                  employee.userId ? 'Their sign-in number. Only they can change it, from their app.' : undefined
-                }
-                value={pay.phone}
-                readOnly
-              />
-            ) : (
-              <PhoneField
-                surface={surface}
-                label="Phone number"
-                value={pay.phone}
-                onChange={(value) => setPay({ ...pay, phone: value })}
-              />
-            )}
+            <PhoneField
+              surface={surface}
+              label="Phone number"
+              description={
+                employee.userId
+                  ? 'Their number on the team. How they sign in is changed by them, in Settings on their app.'
+                  : undefined
+              }
+              value={pay.phone}
+              disabled={!editDetails}
+              onChange={(value) => setPay({ ...pay, phone: value })}
+            />
             <TextInput
               size={size}
               type="email"
               label="Email"
+              description={
+                employee.userId && editDetails
+                  ? 'On their staff card. Saving a new name, email or staff number sends them a new card.'
+                  : undefined
+              }
               value={pay.email}
               readOnly={!editDetails}
               error={payEmailError}
@@ -1490,30 +1491,23 @@ function PersonPanel({
               onChange={(value) => setPay({ ...pay, status: value || 'active' })}
               allowDeselect={false}
             />
-            {employee.userId ? (
-              <Text size="xs" c="dimmed">
-                Staff number and skills are under Their work. A new staff number sends them a new staff card.
-              </Text>
-            ) : (
-              <>
-                <TextInput
-                  size={size}
-                  label="Staff number"
-                  placeholder="Leave blank to give the next number"
-                  value={pay.staffNumber}
-                  readOnly={!editDetails}
-                  onChange={(event) => setPay({ ...pay, staffNumber: event.currentTarget.value })}
-                />
-                <TagsInput
-                  size={size}
-                  label="Skills"
-                  placeholder="Type a skill and press Enter"
-                  value={pay.skills}
-                  disabled={!editDetails}
-                  onChange={(skills) => setPay({ ...pay, skills })}
-                />
-              </>
-            )}
+            <TextInput
+              size={size}
+              label="Staff number"
+              placeholder="Leave blank to give the next number"
+              description={employee.userId ? 'A new staff number sends them a new staff card.' : undefined}
+              value={pay.staffNumber}
+              readOnly={!editDetails}
+              onChange={(event) => setPay({ ...pay, staffNumber: event.currentTarget.value })}
+            />
+            <TagsInput
+              size={size}
+              label="Skills"
+              placeholder="Type a skill and press Enter"
+              value={pay.skills}
+              disabled={!editDetails}
+              onChange={(skills) => setPay({ ...pay, skills })}
+            />
             {editDetails && saveButton('work', () => void saveWork())}
           </Stack>,
         )}

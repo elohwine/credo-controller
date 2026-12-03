@@ -67,13 +67,13 @@ export default function ChangePinPage() {
         <Stack gap="sm">
           <BrandMark size={36} />
           <Stack gap={2}>
-            <Title order={4}>Choose your own PIN</Title>
+            <Title order={4}>Choose your own PIN or password</Title>
             <Text size="sm" c="dimmed">
               You signed in with a temporary PIN from your organisation. Replace it with one only you know before you
               continue.
             </Text>
           </Stack>
-          {checked && token && <ChangePinForm temporary submit={submit} submitLabel="Save PIN and continue" />}
+          {checked && token && <ChangePinForm temporary submit={submit} submitLabel="Save and continue" />}
           <Button variant="subtle" color="gray" size="xs" onClick={signOut}>
             Sign out
           </Button>

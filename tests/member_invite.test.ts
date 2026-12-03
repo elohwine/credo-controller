@@ -260,6 +260,9 @@ describe('member invite links', () => {
     expect(auth.securityStatus(userId)).toEqual({
       mustChangePin: false,
       hasPin: true,
+      secretKind: 'pin',
+      hasPhone: true,
+      hasEmail: false,
       phoneSignIn: false,
       moneyConfirm: false,
       handlesMoney: false,
@@ -279,6 +282,30 @@ describe('member invite links', () => {
     addKey('payment', false)
     db.prepare("UPDATE org_memberships SET role = 'admin' WHERE user_id = ?").run(userId)
     expect(auth.securityStatus(userId)).toMatchObject({ phoneSignIn: true, moneyConfirm: false, handlesMoney: true })
+  })
+
+  test('inviting someone who was removed puts them back on the team as an admin', async () => {
+    const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+    const userId = `user-${Math.random().toString(36).slice(2)}`
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId, role: 'field_worker' })
+    const db = DatabaseManager.getDatabase()
+    db.prepare(`UPDATE org_memberships SET status = 'suspended' WHERE user_id = ? AND org_tenant_id = ?`).run(
+      userId,
+      org.orgTenantId,
+    )
+    const organizations = new OrganizationService({} as any)
+    const restored = await organizations.inviteMember(org.orgTenantId, userId, 'admin', org.ownerUserId)
+    expect(restored.restored).toBe(true)
+    expect(
+      db.prepare(`SELECT role, status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?`).get(userId, org.orgTenantId),
+    ).toEqual({ role: 'admin', status: 'active' })
+    const visible = await organizations.listUserOrganizations(userId)
+    expect(visible.find((item) => item.orgTenantId === org.orgTenantId)?.role).toBe('admin')
+    const again = await organizations.inviteMember(org.orgTenantId, userId, 'field_worker', org.ownerUserId)
+    expect(again.alreadyMember).toBe(true)
+    expect(
+      db.prepare(`SELECT role FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?`).get(userId, org.orgTenantId),
+    ).toEqual({ role: 'admin' })
   })
 
   test('typed names are cleaned and placeholders refused', () => {

@@ -159,7 +159,7 @@ describe('PIN second-factor OTP', () => {
 
   it('does not issue a session after PIN when this account has phone sign-in enabled', async () => {
     service.findUserByContact = () => db.prepare('SELECT * FROM ssi_users WHERE id = ?').get('user-1')
-    service.securityStatus = () => ({ phoneSignIn: true })
+    service.securityStatus = () => ({ phoneSignIn: true, mustChangePin: false, hasPin: true, secretKind: 'pin', hasPhone: true, hasEmail: false, handlesMoney: false })
     service.generateSessionToken = jest.fn(async () => 'should-not-be-issued-yet')
     const result = await service.loginWithPin({ phone: '0771234567', pin: '5682' })
     expect(result).toMatchObject({
@@ -173,7 +173,7 @@ describe('PIN second-factor OTP', () => {
 
   it('keeps the existing PIN-only sign-in when phone sign-in is not enabled', async () => {
     service.findUserByContact = () => db.prepare('SELECT * FROM ssi_users WHERE id = ?').get('user-1')
-    service.securityStatus = () => ({ phoneSignIn: false })
+    service.securityStatus = () => ({ phoneSignIn: false, mustChangePin: false, hasPin: true, secretKind: 'pin', hasPhone: true, hasEmail: false, handlesMoney: false })
     service.generateSessionToken = jest.fn(async () => 'session-token')
     await expect(service.loginWithPin({ phone: '0771234567', pin: '5682' })).resolves.toMatchObject({
       token: 'session-token',

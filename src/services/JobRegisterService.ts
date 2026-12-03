@@ -16,6 +16,7 @@ import {
 } from '../config/fieldJobCategory'
 import { fieldJobSourceLabel, isFieldJobSource, type FieldJobSource } from '../config/fieldJobSource'
 import { pageLimit, pageOffset, pageRows, sortRows, type ListPage, type SortValue } from '../config/listPage'
+import { countedFrom } from '../config/productEdition'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { listContacts } from '../persistence/ContactRepository'
 import { csvCell } from '../utils/csv'
@@ -252,11 +253,12 @@ export function markRows(rows: JobRegisterRow[], now = Date.now()): JobRegisterR
       sameStoreWith = { id: covering.id, reference: covering.reference, assigneeId: covering.assigneeId }
     }
     const received = receivedAt(row)
+    const waitingFrom = Number.isFinite(received) ? countedFrom(received, now) : received
     if (
       (row.category === 'pending' || row.category === 'not_booked') &&
       !row.assigneeId &&
-      Number.isFinite(received) &&
-      now - received > WEEK
+      Number.isFinite(waitingFrom) &&
+      now - waitingFrom > WEEK
     )
       marks.push('waiting_week')
     return marks.length ? { ...row, marks, ...(sameStoreWith ? { sameStoreWith } : {}) } : row
@@ -852,7 +854,8 @@ function nowFigures(rows: JobRegisterRow[], now = Date.now()): Pick<JobReport, '
       if (booked === today) figures.scheduled += 1
       else if (booked < today && row.category !== 'failed') figures.overdue += 1
     }
-    if (Number.isFinite(received) && !(received >= oldest)) oldest = received
+    const waitingFrom = Number.isFinite(received) ? countedFrom(received, now) : received
+    if (Number.isFinite(waitingFrom) && !(waitingFrom >= oldest)) oldest = waitingFrom
   }
   return {
     today: {

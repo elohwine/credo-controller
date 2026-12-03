@@ -40,7 +40,38 @@ export function pinProblem(pin: string): string | undefined {
   return undefined
 }
 
-/** The stored form of a PIN. Never reversible to the PIN without the work scrypt demands. */
+/** A password instead of a PIN: 8 to 64 characters with at least one letter and one digit. */
+export const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)\S.{6,62}\S$/
+
+export type SecretKind = 'pin' | 'password'
+
+/** Which kind of secret this is: all digits is a PIN, anything else is a password. */
+export function secretKind(secret: string): SecretKind {
+  return /^\d+$/.test(secret) ? 'pin' : 'password'
+}
+
+/**
+ * Why a newly chosen PIN or password is refused, or undefined when it is fine. Each person picks
+ * one: a PIN of 4 to 6 digits, or a password of 8 or more characters with letters and digits.
+ */
+export function secretProblem(secret: string): string | undefined {
+  if (secretKind(secret) === 'pin') {
+    if (secret.length > 6) return 'Choose a PIN of 4 to 6 digits, or a password with letters and digits'
+    return pinProblem(secret)
+  }
+  if (secret.length < 8) return 'A password needs at least 8 characters'
+  if (secret.length > 64) return 'A password can have at most 64 characters'
+  if (!PASSWORD_PATTERN.test(secret)) return 'Use letters and at least one digit in the password, with no spaces at the ends'
+  return undefined
+}
+
+/** Only the shape: 4 to 6 digits, or a password. Sign-up keeps accepting PINs it accepted before. */
+export function secretShapeProblem(secret: string): string | undefined {
+  if (secretKind(secret) === 'pin') return PIN_PATTERN.test(secret) ? undefined : 'Use a PIN of 4 to 6 digits, or a password with letters and digits'
+  return secretProblem(secret)
+}
+
+/** The stored form of a PIN or password. Never reversible to the PIN without the work scrypt demands. */
 export function hashPin(pin: string): string {
   const salt = randomBytes(SALT_BYTES)
   const hash = scryptSync(pin, salt, SCRYPT.keyLength, {

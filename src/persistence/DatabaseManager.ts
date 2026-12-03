@@ -239,6 +239,7 @@ export class DatabaseManager {
       { version: 175, file: '175_work_events.sql', name: 'work_events' },
       { version: 176, file: '176_mail_intake_sign_in.sql', name: 'mail_intake_sign_in' },
       { version: 177, file: '177_request_files.sql', name: 'request_files' },
+      { version: 178, file: '178_sign_in_secret_and_contact_change.sql', name: 'sign_in_secret_and_contact_change' },
     ]
 
     for (const migration of migrationFiles) {

@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from '@/lib/orgProfile'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { Badge, Button, Group, Paper, PasswordInput, Stack, Text, TextInput, ThemeIcon } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
@@ -21,7 +21,13 @@ import {
 } from '@/lib/deviceTrust'
 import { friendlyRequestError } from '@/lib/requestError'
 import { DeviceSecurityPanel, type AccountDevice } from '../../../shared/security/DeviceSecurityPanel'
-import { ChangePinForm, pinProblem } from '../../../shared/security/AccountSecurity'
+import {
+  ChangePinForm,
+  SignInMethods,
+  secretProblem,
+  type SignInMethodsApi,
+} from '../../../shared/security/AccountSecurity'
+import { SecretField } from '../../../shared/security/SecretField'
 
 type TurnOn = 'signin' | 'money'
 
@@ -53,12 +59,10 @@ function SecurityFeature({
 }) {
   const [pin, setPin] = useState('')
   const ref = useRef<HTMLDivElement>(null)
-  const pinRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!highlighted || !ref.current) return
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     ref.current.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
-    if (!on && available) pinRef.current?.focus({ preventScroll: true })
   }, [highlighted, on, available])
   return (
     <Paper
@@ -93,13 +97,11 @@ function SecurityFeature({
         {!on &&
           (available ? (
             <Stack gap="sm">
-              <PasswordInput
-                ref={pinRef}
-                label="Your PIN, to confirm it is you"
+              <SecretField
+                label="Your PIN or password, to confirm it is you"
                 value={pin}
-                autoComplete="current-password"
-                inputMode="numeric"
-                onChange={(event) => setPin(event.currentTarget.value)}
+                autoFocus={highlighted && !on}
+                onChange={setPin}
               />
               <Button
                 radius="xl"
@@ -211,9 +213,9 @@ export default function AccountSecurity() {
     }
   }
   const changePin = async () => {
-    const weak = pinProblem(newPin)
+    const weak = secretProblem(newPin)
     if (weak || confirmation !== newPin) {
-      setError(weak ? `${weak}.` : 'Enter the same new PIN twice.')
+      setError(weak ? `${weak}.` : 'Enter the same one twice.')
       return
     }
     setBusy('pin')
@@ -237,6 +239,16 @@ export default function AccountSecurity() {
     }
   }
 
+  const signInApi = useMemo<SignInMethodsApi>(
+    () => ({
+      status: async () => (await api.get('/api/wallet/auth/security-status', { headers: headers() })).data,
+      start: async (body) => (await api.post('/api/wallet/auth/contact/start', body, { headers: headers() })).data,
+      finish: async (body) => (await api.post('/api/wallet/auth/contact/finish', body, { headers: headers() })).data,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   const changeKnownPin = async (body: { currentPin: string; newPin: string }) => {
     const result = await api.post('/api/wallet/auth/pin/change', body, {
       headers: { Authorization: `Bearer ${getPersonalWalletToken() || ''}` },
@@ -258,6 +270,9 @@ export default function AccountSecurity() {
         >
           Settings
         </Button>
+        <Paper p="md" radius="md" withBorder>
+          <SignInMethods api={signInApi} surface="phone" />
+        </Paper>
         <DeviceSecurityPanel key={panelKey} load={load} remove={remove}>
           <Text size="sm">These are your own phones, even when an organisation is selected.</Text>
           {(signInSupported || moneySupported) && (
@@ -305,9 +320,9 @@ export default function AccountSecurity() {
                   <IconKey size={22} />
                 </ThemeIcon>
                 <Stack gap={2} style={{ flex: 1 }}>
-                  <Text fw={500}>Change your PIN</Text>
+                  <Text fw={500}>Change your PIN or password</Text>
                   <Text size="sm" c="dimmed">
-                    Changing it signs you out on your other phones and browsers.
+                    Choose a PIN or a password. Changing it signs you out on your other phones and browsers.
                   </Text>
                 </Stack>
               </Group>
@@ -322,29 +337,31 @@ export default function AccountSecurity() {
                     <IconKey size={22} />
                   </ThemeIcon>
                   <Stack gap={2} style={{ flex: 1 }}>
-                    <Text fw={500}>Forgot your PIN?</Text>
+                    <Text fw={500}>Forgot your PIN or password?</Text>
                     <Text size="sm" c="dimmed">
-                      A phone that already signs you in can set a new PIN. This is your {PRODUCT_NAME} PIN, not your
-                      phone&apos;s screen lock.
+                      A phone that already signs you in can set a new one. This is your {PRODUCT_NAME} PIN or
+                      password, not your phone&apos;s screen lock.
                     </Text>
                   </Stack>
                 </Group>
-                <PasswordInput
-                  label="New PIN"
-                  inputMode="numeric"
-                  autoComplete="new-password"
+                <SecretField
+                  choosing
+                  label="New PIN or password"
                   value={newPin}
-                  onChange={(event) => setNewPin(event.currentTarget.value)}
+                  onChange={(value) => {
+                    setNewPin(value)
+                    setConfirmation('')
+                  }}
                 />
                 <PasswordInput
-                  label="New PIN again"
-                  inputMode="numeric"
+                  label="The same again"
+                  inputMode={/^\d*$/.test(newPin) ? 'numeric' : 'text'}
                   autoComplete="new-password"
                   value={confirmation}
                   onChange={(event) => setConfirmation(event.currentTarget.value)}
                 />
                 <Button variant="light" radius="xl" h={48} loading={busy === 'pin'} onClick={() => void changePin()}>
-                  Set new PIN with this phone
+                  Set it with this phone
                 </Button>
               </Stack>
             </Paper>

@@ -30,6 +30,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys, STALE_TIME } from '@/lib/queries/keys'
 import { useSessionStore } from '@/lib/state/session'
 import ActionCenter from '@/components/home/ActionCenter'
+import { SHOW_REQUEST_MENUS } from '../../shared/requestCatalog'
 import { SectionTip } from '@/components/guides/SectionGuides'
 import HomeActionQueueItem, { HomeActionKind } from '@/components/home/HomeActionQueueItem'
 import {
@@ -954,7 +955,7 @@ export default function HomePage() {
             >
               Open inbox
             </Button>
-            {isOrgContext && (
+            {SHOW_REQUEST_MENUS && isOrgContext && (
               <Button
                 fullWidth
                 variant="subtle"

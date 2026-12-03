@@ -67,6 +67,7 @@ import {
   type FieldJobCategory as JobCategory,
 } from '../../../../src/config/fieldJobCategory'
 import { IncomingJobs } from '../../../shared/operations/IncomingJobs'
+import { JOB_WAITING_FLAG_DAYS, jobWaitingDays } from '../../../shared/operations/operationsApi'
 import { JobMarkBadges } from '../../../shared/operations/JobMarkBadges'
 import {
   ATTENTION_WORDS,
@@ -138,8 +139,6 @@ interface JobCard {
   authToken?: string
   authContext?: 'personal' | 'org'
 }
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 const jobInput = (job: JobCard) => fieldJobInput(job)
 
@@ -239,8 +238,12 @@ const jobCategory = (job: JobCard): BoardCategory => {
 
 function isWaitingOverWeek(job: JobCard, now = Date.now()): boolean {
     if (jobCategory(job) !== 'pending') return false
-    const createdAt = Date.parse(String(job.created_at || (job as any).createdAt || ''))
-    return Number.isFinite(createdAt) && now - createdAt >= WEEK_MS
+    return (
+      jobWaitingDays(
+        { category: 'pending', createdAt: String(job.created_at || (job as any).createdAt || '') },
+        now,
+      ) >= JOB_WAITING_FLAG_DAYS
+    )
 }
 
 export default function JobCardsBoard() {

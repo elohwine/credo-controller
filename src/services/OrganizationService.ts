@@ -2041,6 +2041,83 @@ export class OrganizationService {
     }
   }
 
+  /**
+   * An owner or admin edited this person's details on People. The team contact shows the same
+   * name, phone and email. This does not change how they sign in: that stays on their account,
+   * and only they change it.
+   */
+  applyEditedPeople(
+    orgTenantId: string,
+    userId: string,
+    details: { name?: string; phone?: string; email?: string },
+  ): void {
+    const role = this.getUserOrgRole(userId, orgTenantId)
+    if (!role) return
+    const contactId = role === 'owner' ? `${orgTenantId}:owner:${userId}` : `${orgTenantId}:member:${userId}`
+    const existing = getContactById(contactId, orgTenantId)
+    if (!existing) return
+    const name = OrganizationService.cleanPersonName(details.name) || existing.name
+    upsertContact({
+      id: existing.id,
+      orgTenantId,
+      contactScope: 'internal',
+      name,
+      phone: details.phone !== undefined ? details.phone || undefined : existing.phone,
+      email: details.email !== undefined ? details.email || undefined : existing.email,
+      did: existing.did,
+      notes: existing.notes,
+      walletTenantId: existing.walletTenantId,
+      linkedAt: existing.linkedAt,
+    })
+  }
+
+  /**
+   * The person added or changed their own sign-in phone or email from their app. Every team they
+   * are on shows the new phone on their contact and People record. An email fills a People record
+   * that has none, and never replaces a work email the office typed.
+   */
+  applySignInContact(userId: string, change: { phone?: string; email?: string }): void {
+    const db = DatabaseManager.getDatabase()
+    const rows = db
+      .prepare(`SELECT org_tenant_id, role FROM org_memberships WHERE user_id = ? AND status IN ('active', 'invited')`)
+      .all(userId) as Array<{ org_tenant_id: string; role: string }>
+    for (const row of rows) {
+      const contactId =
+        row.role === 'owner' ? `${row.org_tenant_id}:owner:${userId}` : `${row.org_tenant_id}:member:${userId}`
+      const existing = getContactById(contactId, row.org_tenant_id)
+      if (existing) {
+        upsertContact({
+          id: existing.id,
+          orgTenantId: row.org_tenant_id,
+          contactScope: 'internal',
+          name: existing.name,
+          phone: change.phone || existing.phone,
+          email: existing.email || change.email,
+          did: existing.did,
+          notes: existing.notes,
+          walletTenantId: existing.walletTenantId,
+          linkedAt: existing.linkedAt,
+        })
+      }
+      try {
+        if (change.phone) {
+          db.prepare(
+            'UPDATE employees SET phone = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND user_id = ?',
+          ).run(change.phone, row.org_tenant_id, userId)
+        }
+        if (change.email) {
+          db.prepare(
+            `UPDATE employees SET email = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ? AND user_id = ? AND (email IS NULL OR TRIM(email) = '')`,
+          ).run(change.email, row.org_tenant_id, userId)
+        }
+      } catch (error: any) {
+        // People & payroll may not be set up for this organisation; the contact still changed.
+        logger.warn({ error: error?.message, orgTenantId: row.org_tenant_id }, 'Sign-in contact not copied to People')
+      }
+    }
+  }
+
   /** Use a name the organisation already saved for this phone, when there is one. */
   private contactNameForPhone(orgTenantId: string, phone: string): string | undefined {
     const db = DatabaseManager.getDatabase()
@@ -2113,7 +2190,7 @@ export class OrganizationService {
     targetUserId: string,
     role: string,
     invitedBy: string,
-  ): Promise<{ membershipId: string; alreadyMember?: boolean }> {
+  ): Promise<{ membershipId: string; alreadyMember?: boolean; restored?: boolean }> {
     const db = DatabaseManager.getDatabase()
     role = OrganizationService.normalizeMembershipRole(role)
 
@@ -2126,13 +2203,27 @@ export class OrganizationService {
       throw new Error('Only org owners/admins can invite members')
     }
 
-    // Check target isn't already a member
+    // A person who was taken off the team still has a row. Inviting them again puts them back,
+    // with the role this invite asks for. Someone already on the team is left as they are.
     const existing = db
-      .prepare('SELECT id, role FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?')
-      .get(targetUserId, orgTenantId) as { id: string; role: string } | undefined
+      .prepare('SELECT id, role, status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?')
+      .get(targetUserId, orgTenantId) as { id: string; role: string; status: string } | undefined
 
-    if (existing) {
+    if (existing?.status === 'active') {
       return { membershipId: existing.id, alreadyMember: true }
+    }
+    if (existing) {
+      const now = new Date().toISOString()
+      db.prepare(
+        `UPDATE org_memberships SET status = 'active', role = ?, invited_by = ?, updated_at = ? WHERE id = ?`,
+      ).run(role, invitedBy, now, existing.id)
+      logger.info(
+        { membershipId: existing.id, targetUserId, orgTenantId, role, invitedBy, previousStatus: existing.status },
+        'Member restored to org',
+      )
+      this.offerEmployeeCredential(orgTenantId, targetUserId, role, 'membership')
+      await this.syncMemberContact(orgTenantId, targetUserId, role)
+      return { membershipId: existing.id, restored: true }
     }
 
     const membershipId = crypto.randomUUID()

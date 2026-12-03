@@ -1,5 +1,6 @@
 import type { TipKey, TourKey } from './guides'
 import { FIELD_ROLES, MONEY_ROLES } from './guideRoles'
+import { SHOW_REQUEST_MENUS } from './requestCatalog'
 
 /**
  * Short guided tours that point at the real controls. One definition for both apps: the words and
@@ -188,7 +189,7 @@ export const TOURS: TourDef[] = [
     label: 'Requests',
     summary: 'Asking for leave or an expense, and following what you asked for.',
     page: { portal: '/', phone: '/' },
-    who: (context) => !context.inOrg,
+    who: (context) => SHOW_REQUEST_MENUS && !context.inOrg,
     steps: [
       {
         target: 'make-request',

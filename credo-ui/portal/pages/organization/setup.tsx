@@ -3,6 +3,7 @@ import { useRouter } from 'next/router'
 import axios from 'axios'
 import Link from 'next/link'
 import Layout from '@/components/Layout'
+import { SHOW_REQUEST_MENUS } from '../../../shared/requestCatalog'
 import { StepHelp } from '@/components/help/StepHelp'
 import RecordSettingsCard from '@/components/organization/RecordSettingsCard'
 import DeviceTrustSettingsCard from '@/components/organization/DeviceTrustSettingsCard'
@@ -530,7 +531,7 @@ export default function OrganizationSetupPage() {
                 steps={steps}
                 canEdit={canEditRecords}
                 onOpen={(step) => { void router.push(stepHref(step, steps)) }}
-                onExplore={() => { void router.push('/requests') }}
+                onExplore={() => { void router.push(SHOW_REQUEST_MENUS ? '/requests' : '/finance/job-cards') }}
                 resume={
                   draftQuestion
                     ? {

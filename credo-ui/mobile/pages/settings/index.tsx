@@ -40,7 +40,7 @@ export default function SettingsHome() {
     {
       title: 'Account',
       rows: [
-        { key: 'security', icon: <IconShieldLock size={20} />, title: 'Sign-in and security', summary: 'Account PIN and this phone', onSelect: go('/settings/security/') },
+        { key: 'security', icon: <IconShieldLock size={20} />, title: 'Sign-in and security', summary: 'Phone, email, PIN or password, and this phone', onSelect: go('/settings/security/') },
         { key: 'alerts', icon: <IconBell size={20} />, title: 'Notifications', summary: 'WhatsApp alerts', onSelect: go('/settings/alerts/') },
       ],
     },

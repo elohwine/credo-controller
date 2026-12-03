@@ -67,6 +67,7 @@ describe('Verified device protocol', () => {
       '128_device_trust',
       '139_verified_device_enrollment',
       '161_pin_change_required',
+      '178_sign_in_secret_and_contact_change',
     ]) {
       db.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'))
     }

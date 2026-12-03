@@ -64,6 +64,7 @@ import {
     REQUEST_GROUP_WORDS,
     requestGroupsIn,
     requestKindsFor,
+    SHOW_REQUEST_MENUS,
     type RequestContext,
     type RequestKind,
     type RequestKindIcon,
@@ -519,9 +520,11 @@ export default function DashboardPage() {
                             >
                                 {orgName ? 'Start a job' : 'Share a record'}
                             </Button>
-              <Button variant="light" leftSection={<IconMessagePlus size={16} />} onClick={() => openRequest()}>
+              {SHOW_REQUEST_MENUS && (
+                <Button variant="light" leftSection={<IconMessagePlus size={16} />} onClick={() => openRequest()}>
                                 Request
                             </Button>
+              )}
               <Button variant="light" leftSection={<IconCircleCheck size={16} />} onClick={() => setCheckOpen(true)}>
                                 Check a record
                             </Button>
@@ -674,7 +677,7 @@ export default function DashboardPage() {
                         </Stack>
                     </Paper>
 
-                    {catalogueGroups.length > 0 && (
+                    {SHOW_REQUEST_MENUS && catalogueGroups.length > 0 && (
                         <Paper withBorder radius="lg" p="lg">
                             <Group justify="space-between" align="flex-end" mb="sm">
                                 <Box>

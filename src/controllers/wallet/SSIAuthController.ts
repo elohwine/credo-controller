@@ -25,6 +25,7 @@ import { container } from 'tsyringe'
 import { SCOPES } from '../../enums'
 import { StatusException } from '../../errors'
 import { InviteRequiredError, PinLockedError, SSIAuthService } from '../../services/SSIAuthService'
+import { secretShapeProblem } from '../../services/ssi/pinHash'
 
 // Request/Response interfaces
 
@@ -35,7 +36,7 @@ interface SSIRegisterRequest {
   phone?: string
   /** Email address (optional if phone provided) */
   email?: string
-  /** 4-6 digit PIN for Web2-friendly login fallback */
+  /** A 4-6 digit PIN or a password of 8+ characters with letters and digits */
   pin?: string
   /** If provided, claim this existing tenant's VCs (from checkout flow) */
   claimExistingTenantId?: string
@@ -91,7 +92,7 @@ interface PinLoginRequest {
   phone?: string
   /** Email address (either phone or email required) */
   email?: string
-  /** 4-6 digit PIN */
+  /** The account PIN or password */
   pin: string
 }
 
@@ -168,10 +169,8 @@ export class SSIAuthController extends Controller {
       throw new Error('Either phone or email is required')
     }
 
-    if (body.pin && (body.pin.length < 4 || body.pin.length > 6)) {
-      this.setStatus(400)
-      throw new Error('PIN must be 4-6 digits')
-    }
+    const secretError = body.pin ? secretShapeProblem(body.pin) : undefined
+    if (secretError) throw new StatusException(secretError, 400)
 
     try {
       const result = await this.authService.register({
@@ -317,7 +316,7 @@ export class SSIAuthController extends Controller {
     }
 
     if (!body.pin) {
-      throw new StatusException('PIN required', 400)
+      throw new StatusException('PIN or password required', 400)
     }
 
     try {

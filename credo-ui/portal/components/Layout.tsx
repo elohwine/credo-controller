@@ -53,6 +53,7 @@ import { openInboxOffers } from '@/lib/inboxAttention'
 import { RECORDS_TARGET_ATTR } from '../../shared/cardMotion'
 import { UnreadCount } from '../../shared/UnreadCount'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { SHOW_REQUEST_MENUS } from '../../shared/requestCatalog'
 import { notifications } from '@mantine/notifications'
 import { TOUR_STEP_EVENT, TourHost } from '../../shared/GuidedTour'
 import { useAppGuides } from '@/lib/guides'
@@ -350,6 +351,12 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
       ],
     },
   ]
+
+  // Leave, expenses and the request lists stay out of the menu until HR is taken up. Jobs stay.
+  if (!SHOW_REQUEST_MENUS) {
+    const hidden = new Set(['/requests', '/requests/mine', '/requests?tab=people', '/hr/operations'])
+    for (const group of groups) group.items = group.items.filter((item) => !hidden.has(item.href))
+  }
 
   if (isOrg && canManageOrg) {
     groups.push({

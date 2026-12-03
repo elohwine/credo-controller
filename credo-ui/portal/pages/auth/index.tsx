@@ -7,6 +7,7 @@ import { EnvContext } from '@/pages/_app';
 import { rememberCurrentAccount } from '@/lib/savedAccounts';
 import { applyPersonalLogin } from '@/lib/personalSession';
 import { PhoneField } from '../../../shared/PhoneField';
+import { SecretField, rememberSignInKind, secretProblem } from '../../../shared/security/SecretField';
 import {
     Container,
     Paper,
@@ -86,10 +87,14 @@ export default function AuthPage() {
         setLoading(true);
 
         try {
+            const identifier = loginPhone.trim();
+            const email = identifier.includes('@') ? identifier : undefined;
             const response = await axios.post(`${holderBackend}/api/ssi/auth/login/pin`, {
-                phone: loginPhone,
+                phone: email ? undefined : identifier,
+                email,
                 pin: loginPassword,
             });
+            rememberSignInKind(loginPassword);
 
             if (response.data?.secondFactor) {
                 router.replace(`/auth/login?phone=${encodeURIComponent(loginPhone)}`);
@@ -125,12 +130,13 @@ export default function AuthPage() {
         setError(null);
 
         if (regPassword !== regConfirmPassword) {
-            setError('PINs do not match');
+            setError('They do not match');
             return;
         }
 
-        if (regPassword.length < 4 || regPassword.length > 6) {
-            setError('PIN must be 4-6 digits');
+        const weak = secretProblem(regPassword);
+        if (weak) {
+            setError(weak);
             return;
         }
 
@@ -218,20 +224,13 @@ export default function AuthPage() {
                                 <Stack>
                                     <PhoneField
                                         surface="portal"
-                                        label="Phone number"
-                                        description="Use the phone number you registered with"
+                                        label="Phone or email"
+                                        allowEmail
                                         required
                                         value={loginPhone}
                                         onChange={setLoginPhone}
                                     />
-                                    <PasswordInput
-                                        label="PIN"
-                                        placeholder="4-6 digit PIN"
-                                        required
-                                        leftSection={<IconLock size={16} />}
-                                        value={loginPassword}
-                                        onChange={(e) => setLoginPassword(e.target.value)}
-                                    />
+                                    <SecretField required value={loginPassword} onChange={setLoginPassword} />
                                     <Button
                                         type="submit"
                                         fullWidth
@@ -271,17 +270,19 @@ export default function AuthPage() {
                                         value={regEmail}
                                         onChange={(e) => setRegEmail(e.target.value)}
                                     />
-                                    <PasswordInput
-                                        label="PIN"
-                                        placeholder="4-6 digit PIN"
+                                    <SecretField
+                                        choosing
                                         required
-                                        leftSection={<IconLock size={16} />}
+                                        label="Choose a PIN or password"
+                                        description="4 to 6 digits, or 8 or more characters with letters and a digit"
                                         value={regPassword}
-                                        onChange={(e) => setRegPassword(e.target.value)}
+                                        onChange={(value) => {
+                                            setRegPassword(value);
+                                            setRegConfirmPassword('');
+                                        }}
                                     />
                                     <PasswordInput
-                                        label="Confirm PIN"
-                                        placeholder="Repeat PIN"
+                                        label="The same again"
                                         required
                                         leftSection={<IconLock size={16} />}
                                         value={regConfirmPassword}

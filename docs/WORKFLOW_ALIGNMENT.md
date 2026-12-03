@@ -1,3 +1,30 @@
+## 2026-12-03 — A removed person invited again is back on the team
+
+Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged. Leave and the other request menus stay hidden.
+
+- Inviting someone who had been taken off the team puts that membership back, with the role on the invite. They see the organisation again. Someone already on the team is left as they are.
+
+## 2026-12-03 — Request menus are hidden; jobs stay
+
+Field jobs. Leave, expenses, salary advances and the other requests are unchanged underneath, and their screens still open from a direct address. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- The buttons that start or open those requests are hidden, on the website and the phone, in the personal account and in an organisation: Make a request, Ask for something, My requests, All requests, Staff requests, and Ask for time off. A new job is still started from Jobs.
+
+## 2026-12-03 — One sign-in for a phone or an email, and People edits send a new staff card
+
+Field jobs and the team. Purchases, school fees, counter sales, collection plans and payroll runs are unchanged.
+
+- A person signs in with their phone number or their email, and with a PIN or a password. The same account works with fingerprint, face or screen lock, and with the wallet sign-in. Someone invited by email can join without a phone number and add one later.
+- Only the person adds or changes the phone or email they sign in with, from Settings, Sign-in and security, on the website and the phone. A code goes to the new one, and their current PIN or password confirms it.
+- An owner or admin edits a person's name, phone, email, staff number and skills on People with nothing locked. Changing the name, email or staff number sends that person a new staff card to accept. Editing the number on People does not change how they sign in.
+
+## 2026-12-03 — One person for an imported worker and their invite, and waiting starts on 1 December
+
+Field jobs and the team. Purchases, school fees, counter sales, collection plans and payroll runs are unchanged. An HSS invoice already recorded stays a purchase.
+
+- Staff brought in from the old system and then invited are one person. The match is the phone number, or the name: the same name, a surname one letter apart (Gilson Kamau and Gilson Kamal), or a first name with "UK" or "SGK" after it when only one imported person has that first name. Two people who share a first name, such as the two Innocents, are left as two. The imported name, login and staff number are kept, and the invite's sign-in is moved onto that row. The spare row is closed.
+- "Not assigned" and "waiting" days, on Home and the Jobs list, are counted from 1 December 2026. A job that arrived before that day is still open, and its age is the days since 1 December, not since the email arrived. The weekly chart still uses the day the job arrived.
+
 ## 2026-12-02 — An invite link for someone already on the team is a success
 
 Field jobs and team invites. Purchases, school fees, counter sales, collection plans and payroll are unchanged.

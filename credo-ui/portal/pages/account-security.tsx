@@ -1,4 +1,4 @@
-import React, { useCallback, useContext } from 'react'
+import React, { useCallback, useContext, useMemo } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
 import { Anchor, Container, Paper, Stack, Text, Title } from '@mantine/core'
@@ -9,7 +9,7 @@ import { clearCurrentSession } from '@/lib/savedAccounts'
 import { DeviceSecurityPanel, type AccountDevice } from '../../shared/security/DeviceSecurityPanel'
 import Link from 'next/link'
 import { applyPersonalLogin } from '@/lib/personalSession'
-import { ChangePinForm } from '../../shared/security/AccountSecurity'
+import { ChangePinForm, SignInMethods, type SignInMethodsApi } from '../../shared/security/AccountSecurity'
 
 export default function AccountSecurity() {
   const env = useContext(EnvContext)
@@ -29,6 +29,17 @@ export default function AccountSecurity() {
     const res = await axios.post(`${backend}/api/wallet/auth/pin/change`, body, { headers: headers() })
     applyPersonalLogin({ token: res.data.token, tenantId: res.data.tenantId })
   }
+  const signInApi = useMemo<SignInMethodsApi>(
+    () => ({
+      status: async () => (await axios.get(`${backend}/api/wallet/auth/security-status`, { headers: headers() })).data,
+      start: async (body) =>
+        (await axios.post(`${backend}/api/wallet/auth/contact/start`, body, { headers: headers() })).data,
+      finish: async (body) =>
+        (await axios.post(`${backend}/api/wallet/auth/contact/finish`, body, { headers: headers() })).data,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [backend],
+  )
   return (
     <Layout>
       <Container size="sm" py="xl">
@@ -36,11 +47,14 @@ export default function AccountSecurity() {
           ← Settings
         </Anchor>
         <Paper withBorder radius="md" p="lg" mb="lg">
+          <SignInMethods api={signInApi} surface="web" />
+        </Paper>
+        <Paper withBorder radius="md" p="lg" mb="lg">
           <Stack gap="sm">
             <Stack gap={2}>
-              <Title order={4}>Sign-in PIN</Title>
+              <Title order={4}>PIN or password</Title>
               <Text size="sm" c="dimmed">
-                Changing it signs you out everywhere else.
+                Choose a PIN or a password. Changing it signs you out everywhere else.
               </Text>
             </Stack>
             <ChangePinForm submit={changePin} />
