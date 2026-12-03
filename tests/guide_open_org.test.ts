@@ -78,6 +78,12 @@ describe('the guide moves a person into their organisation, last', () => {
     expect(plan.copy.youAreIn?.title).toBe('You are in SGK Construction')
   })
 
+  test('a member sent no identity card is asked for the staff card', () => {
+    const plan = checklistFor(person({ identityHeld: false, staffCardWaiting: { ...sgk, offerId: 'offer-1' } }), local)
+    expect(plan.steps).not.toContain('identityCard')
+    expect(plan.copy.staffCard?.title).toBe('Accept your staff card from SGK Construction')
+  })
+
   test('an owner whose setup is unfinished finishes setup, which already opens the organisation', () => {
     const plan = checklistFor(person({ setupToFinish: sgk }), local)
     expect(plan.steps).toContain('orgSetup')

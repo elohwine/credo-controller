@@ -165,6 +165,7 @@ describe('GettingStartedService', () => {
     db.prepare("INSERT INTO wallet_pending_offers VALUES ('o1', 'wallet-1', 'platform_identity', NULL, NULL)").run()
     expect(service.status('wallet-1')).toEqual({
       identityCard: false,
+      identityHeld: false,
       deviceSignIn: false,
       moneyConfirm: false,
       handlesMoney: false,
@@ -187,6 +188,7 @@ describe('GettingStartedService', () => {
     new HolderSettingsService().set('wallet-1', { autoSaveCards: false })
     expect(service.status('wallet-1')).toEqual({
       identityCard: true,
+      identityHeld: true,
       deviceSignIn: true,
       moneyConfirm: true,
       handlesMoney: true,
@@ -282,6 +284,7 @@ describe('GettingStartedService', () => {
     setEditionStaffCardSignsIn(true)
     try {
       expect(service.status('wallet-2').identityCard).toBe(true)
+      expect(service.status('wallet-2').identityHeld).toBe(false)
       db.prepare("INSERT INTO wallet_pending_offers VALUES ('o1', 'wallet-1', 'platform_identity', NULL, NULL)").run()
       expect(service.status('wallet-1').identityCard).toBe(false)
     } finally {

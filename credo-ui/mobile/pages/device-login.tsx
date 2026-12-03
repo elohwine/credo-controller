@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from '@/lib/orgProfile'
+import { PRODUCT_NAME, editionStaffCardSignsIn } from '@/lib/orgProfile'
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import { Button, List, Paper, Select, Stack, Text, Title } from '@mantine/core'
@@ -58,7 +58,7 @@ export default function DeviceLoginApproval() {
           {done ? <Text>Return to the browser where you started. You can close this screen.</Text> : <>
             <Text>Only approve a request you started yourself. Your device screen lock protects access to your {PRODUCT_NAME} account.</Text>
             {accounts.length > 1 && <Select<string> label="Your enrolled account" data={accounts} value={walletId} onChange={setWalletId} allowDeselect={false} />}
-            {!accounts.length && <Text>First sign in with your PIN in the Android app, accept your identity card, then turn on sign-in with this phone in Settings, Sign-in and security.</Text>}
+            {!accounts.length && <Text>First sign in with your PIN in the Android app, accept your {editionStaffCardSignsIn() ? 'staff card' : 'identity card'}, then turn on sign-in with this phone in Settings, Sign-in and security.</Text>}
             {challenge && <>
               <Text fw={700}>Who is asking: {challenge.requester}</Text>
               <Text size="sm">The website will receive:</Text>

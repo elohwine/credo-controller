@@ -1,3 +1,9 @@
+## 2026-12-04 — On SGK, getting started says staff card
+
+Sign-in and the getting-started guide. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- Where the staff card is what people sign in with, a member who was sent no identity card is not asked to accept one. The step says "Accept your staff card". Sign-in that cannot find a card says "Accept your staff card in Inbox, then try again." The team list does not describe an identity card. The main edition still says identity card.
+
 ## 2026-12-03 — A field worker's inbox has no organisation banner, and a new job has no visit yet
 
 Field jobs. Purchases, school fees, counter sales, collection plans and payroll are unchanged.

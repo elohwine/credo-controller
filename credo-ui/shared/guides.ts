@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { PRODUCT_NAME, editionHasPresetSetup } from '../../src/config/productEdition'
+import { PRODUCT_NAME, editionHasPresetSetup, editionStaffCardSignsIn } from '../../src/config/productEdition'
 import { DECIDER_ROLES, FIELD_ROLES, MONEY_ROLES } from './guideRoles'
 import { SHOW_REQUEST_MENUS } from './requestCatalog'
 
@@ -52,6 +52,8 @@ export interface GettingStartedOrg {
 
 export interface GettingStartedStatus {
   identityCard: boolean
+  /** This account accepted an identity card. False when none was sent. */
+  identityHeld?: boolean
   deviceSignIn: boolean
   /** A phone key that asks for fingerprint or face before a money step. */
   moneyConfirm?: boolean
@@ -511,7 +513,21 @@ export function checklistFor(
   if (!server.identityCard) {
     return { status, steps: ['identityCard'], copy }
   }
-  const steps: ChecklistStep[] = ['identityCard', 'cardSaving', 'records', ...phoneSecuritySteps(server, local.withDevice)]
+  // identityCard is also true when none was sent. That member accepts a staff card, not an identity card.
+  const identityNotHeld = editionStaffCardSignsIn() && !server.identityHeld
+  const steps: ChecklistStep[] = [
+    ...(identityNotHeld ? [] : ['identityCard' as const]),
+    'cardSaving',
+    'records',
+    ...phoneSecuritySteps(server, local.withDevice),
+  ]
+  if (identityNotHeld) {
+    copy.cardSaving = {
+      ...CHECKLIST_COPY.cardSaving,
+      detail:
+        'You accept each card yourself, including your staff card. If you turn this on, receipts, staff cards and records are saved the next time you open Inbox. Tasks, bills, payment requests and requests to share still wait for you.',
+    }
+  }
   if (server.staffCardWaiting) {
     steps.push('staffCard')
     copy.staffCard = {
@@ -626,6 +642,14 @@ export function guidePathFor(
   }
 
   return base
+}
+
+/** The sentence shown when sign-in cannot find the card this edition uses. */
+export function signInMissingCardMessage(message: string): string {
+  if (!/does not hold|identity card/i.test(message)) return message
+  return editionStaffCardSignsIn()
+    ? 'Accept your staff card in Inbox, then try again.'
+    : 'Accept your identity card in Inbox, then try again.'
 }
 
 export const CHECKLIST_COPY: Record<ChecklistStep, ChecklistCopy> = {

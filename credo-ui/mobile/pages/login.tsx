@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { WelcomeScreen } from '../../shared/Guides'
-import { GUIDE_PATHS } from '../../shared/guides'
+import { GUIDE_PATHS, signInMissingCardMessage } from '../../shared/guides'
 import { guideClient } from '@/lib/guides'
 import { tick } from '@/lib/feedback'
 import { WalletOnboarding } from '../../shared/WalletOnboarding'
@@ -191,8 +191,7 @@ export default function LoginPage() {
       }
       router.replace(returnTo ?? '/inbox')
     } catch (err: any) {
-      const msg = friendlyRequestError(err, 'Could not sign in')
-      setError(msg)
+      setError(signInMissingCardMessage(friendlyRequestError(err, 'Could not sign in')))
     } finally {
       submitting.current = false
       setLoading(false)
@@ -295,10 +294,7 @@ export default function LoginPage() {
       const returnTo = router.query.returnTo as string | undefined
       router.replace(returnTo ?? '/inbox')
     } catch (err: any) {
-      const message = friendlyRequestError(err, 'Could not sign in with this phone')
-      setError(
-        /does not hold|identity card/i.test(message) ? 'Accept your identity card in Inbox, then try again.' : message,
-      )
+      setError(signInMissingCardMessage(friendlyRequestError(err, 'Could not sign in with this phone')))
     } finally {
       submitting.current = false
       setLoading(false)

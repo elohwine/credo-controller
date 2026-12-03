@@ -1269,9 +1269,11 @@ function PersonPanel({
                               <Text size="sm" fw={500}>
                                 {card.label}
                               </Text>
-                              <Text size="xs" c="dimmed">
-                                {cardPurpose(card)}
-                              </Text>
+                              {cardPurpose(card) ? (
+                                <Text size="xs" c="dimmed">
+                                  {cardPurpose(card)}
+                                </Text>
+                              ) : null}
                               {cardResendHint(card) && (
                                 <Text size="xs" c="dimmed">
                                   {cardResendHint(card)}

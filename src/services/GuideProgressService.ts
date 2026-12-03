@@ -217,6 +217,8 @@ export interface GettingStartedOrg {
 
 export interface GettingStartedStatus {
   identityCard: boolean
+  /** This account accepted an identity card. False when none was sent. */
+  identityHeld: boolean
   deviceSignIn: boolean
   /** This person has a phone key that asks for fingerprint or face before a money step. */
   moneyConfirm: boolean
@@ -275,6 +277,7 @@ export class GettingStartedService {
       )
     return {
       identityCard: identityAccepted || identityNotNeeded,
+      identityHeld: identityAccepted,
       deviceSignIn: exists(
         `SELECT 1 FROM device_keys WHERE wallet_tenant_id = ? AND revoked_at IS NULL AND key_usage = 'login' LIMIT 1`,
         ownerTenantId,

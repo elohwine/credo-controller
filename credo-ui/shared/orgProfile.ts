@@ -7,7 +7,7 @@ import {
   type OrgConfigurationAccess,
 } from '../../src/config/orgModules'
 import { PRODUCT_NAME, editionAllowsKind, editionAllowsModule, editionAlwaysOn, editionHasPresetSetup, withEditionModules } from '../../src/config/productEdition'
-export { PRODUCT_NAME, editionAllowsKind, editionAllowsModule, editionAlwaysOn, editionHasPresetSetup, withEditionModules } from '../../src/config/productEdition'
+export { PRODUCT_NAME, editionAllowsKind, editionAllowsModule, editionAlwaysOn, editionHasPresetSetup, editionStaffCardSignsIn, withEditionModules } from '../../src/config/productEdition'
 export type { OrgModule, OrgOperatingModel, OrgConfigurationAccess } from '../../src/config/orgModules'
 export { suggestedOrgModules, suggestOrgSetup } from '../../src/config/orgModules'
 export { DEFAULT_DEPARTMENT_NAME, cleanDepartmentNames, suggestedDepartmentsFor } from '../../src/config/orgStructure'

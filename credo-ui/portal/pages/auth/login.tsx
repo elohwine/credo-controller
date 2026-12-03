@@ -33,6 +33,7 @@ import { organizationToOpenAtSignIn } from '../../../shared/organizationMembersh
 import { PIN_CHANGE_FLAG } from '../../../shared/security/AccountSecurity'
 import { SecretField, rememberSignInKind } from '../../../shared/security/SecretField'
 import { PRODUCT_NAME } from '@/utils/orgProfile'
+import { signInMissingCardMessage } from '../../../shared/guides'
 import { BrandMark } from '../../../shared/BrandMark'
 
 /** Only a path inside this site; anything else (another site, `//host`) opens Inbox, the same first screen as the phone. */
@@ -175,7 +176,7 @@ export default function LoginPage() {
       }, 1000)
     } catch (err: any) {
       console.error('[Login] Error:', err)
-      setError(err.response?.data?.message || err.message || 'Login failed')
+      setError(signInMissingCardMessage(err.response?.data?.message || err.message || 'Login failed'))
     } finally {
       setLoading(false)
     }
@@ -314,7 +315,9 @@ export default function LoginPage() {
         if (attempt !== walletAttempt.current) return
         // A rejected, used or expired sign-in will not recover by polling.
         setError(
-          err.response?.data?.details || err.response?.data?.message || 'Phone sign-in failed. Please try again.',
+          signInMissingCardMessage(
+            err.response?.data?.details || err.response?.data?.message || 'Phone sign-in failed. Please try again.',
+          ),
         )
         return
       }

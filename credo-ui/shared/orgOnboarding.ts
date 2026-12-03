@@ -4,6 +4,7 @@
  *
  * One copy for both apps; `portal/lib` and `mobile/lib` re-export it.
  */
+import { editionStaffCardSignsIn } from '../../src/config/productEdition'
 
 export type MemberCardState = 'accepted' | 'waiting' | 'expired' | 'not_sent'
 export type MemberCardKind = 'identity' | 'employee' | 'role'
@@ -81,7 +82,11 @@ export const CARD_STATE_COLOR: Record<MemberCardState, string> = {
 
 /** What the card lets the person do, in one line. */
 export function cardPurpose(card: MemberCard): string {
-  if (card.kind === 'identity') return 'Proves who they are when they confirm a step.'
+  // Where the staff card signs people in, invited members are not sent an identity card.
+  if (card.kind === 'identity') {
+    if (editionStaffCardSignsIn()) return ''
+    return 'Proves who they are when they confirm a step.'
+  }
   if (card.kind === 'employee') {
     const steps = card.covers && card.covers.length > 0 ? ` They confirm: ${card.covers.join(', ')}.` : ''
     const access = card.orgAccess === 'manage'
@@ -150,6 +155,7 @@ export function myOnboardingSteps(me: MemberOnboarding | null): Array<{ label: s
   if (!me) return []
   const steps = [{ label: 'Signed in to the app', done: me.hasApp, hint: 'Sign in with your phone number and PIN.' }]
   for (const card of me.cards) {
+    if (card.kind === 'identity' && editionStaffCardSignsIn()) continue
     steps.push({
       label: card.label,
       done: card.state === 'accepted',
