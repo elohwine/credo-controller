@@ -445,7 +445,7 @@ export function phoneSecuritySteps(server: GettingStartedStatus, withDevice: boo
 }
 
 /** Server state plus progress only the app knows, such as having looked at Records. */
-export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWaiting' | 'setupToFinish' | 'orgToOpen' | 'moneyConfirm' | 'handlesMoney' | 'workplace' | 'practice'> {
+export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWaiting' | 'setupToFinish' | 'orgToOpen' | 'moneyConfirm' | 'handlesMoney' | 'workplace' | 'practice' | 'identityHeld'> {
   /** Ticked once this phone confirms money steps with fingerprint or face. */
   moneyConfirm: boolean
   records: boolean
