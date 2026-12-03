@@ -87,7 +87,11 @@ export default function LoginPage() {
   const landInOrganization = async (token: string) => {
     try {
       const memberships = await fetchOrganizations(holderBackend, token)
-      const target = organizationToOpenAtSignIn(window.localStorage, token, memberships)
+      const target = organizationToOpenAtSignIn(
+        window.localStorage,
+        token,
+        memberships.map((org) => ({ ...org, role: org.role || 'member' })),
+      )
       if (!target) return
       await switchOrganizationContext({
         backendUrl: holderBackend,

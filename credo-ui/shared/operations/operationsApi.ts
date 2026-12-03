@@ -48,6 +48,8 @@ export interface JobSummary {
   scheduledDate?: string
   /** The booked start time, `HH:MM`. */
   scheduledTime?: string
+  /** When the job was closed, if it is finished. */
+  completedAt?: string
   category: JobCategory
   callOut: boolean
   assigneeId?: string
