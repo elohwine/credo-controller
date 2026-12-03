@@ -114,7 +114,6 @@ function runState(runId: string): Record<string, any> {
 
 /** Head out, arrive, then the site check and the safety check. Photos come after that. */
 async function clearThroughSafety(runId: string, workerUserId: string) {
-  await workflowService.resumeWorkflow(runId, { actedByUserId: workerUserId })
   await proveArrival(runId, workerUserId)
   await workflowService.resumeWorkflow(runId, {
     actedByUserId: workerUserId,
@@ -228,7 +227,7 @@ describe('SGK web3 — office member and field worker', () => {
     if (start.status === 'failed') throw new Error(start.error)
     let state = runState(start.runId)
     expect(state.status).toBe('paused')
-    expect(state.pauseReason).toBe('await_worker_start')
+    expect(state.pauseReason).toBe('await_arrival')
     expect(state.assignment?.assigneeId).toBe(workerUserId)
     expect(state.assignment?.dispatcherId).toBe(officeUserId)
     expect(state.assignment?.assigneeId).not.toBe(org.ownerUserId)
@@ -256,6 +255,7 @@ describe('SGK web3 — office member and field worker', () => {
       photoUri: 'before.jpg',
       gps: '-17.82,31.05',
     })
+    await workflowService.resumeWorkflow(start.runId, { actedByUserId: workerUserId })
     // Materials bought for the job come before the work: receipts sit between the before and after photos.
     await workflowService.resumeWorkflow(start.runId, {
       actedByUserId: workerUserId,
@@ -412,9 +412,9 @@ describe('SGK web3 — office member and field worker', () => {
     expect(state.assignment?.assigneeId).not.toBe(org.ownerUserId)
 
     // The worker can be changed at the first step, before anyone heads out.
-    expect(state.pauseReason).toBe('await_worker_start')
+    expect(state.pauseReason).toBe('await_arrival')
     const early = await workflowService.reassignRun(start.runId, reliefWorker, org.ownerUserId)
-    expect(early.pauseReason).toBe('await_worker_start')
+    expect(early.pauseReason).toBe('await_arrival')
     expect(runState(start.runId).assignment?.assigneeId).toBe(reliefWorker)
     const back = await workflowService.reassignRun(start.runId, firstWorker, org.ownerUserId)
     expect(back.assigneeId).toBe(firstWorker)
@@ -457,6 +457,6 @@ describe('SGK web3 — office member and field worker', () => {
     })
     state = runState(start.runId)
     expect(state.evidenceBefore?.capturedBy).toBe(reliefWorker)
-    expect(state.pauseReason).toBe('await_evidence_receipt')
+    expect(state.pauseReason).toBe('await_worker_start')
   })
 })

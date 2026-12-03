@@ -196,6 +196,11 @@ const NOT_A_JOB_SENDER = /^(payment-?advice|paymentadvice|remittance|accounting|
 const NOT_A_JOB_SUBJECT =
   /^(payment advice|remittance|invoice returned|rejected invoice|copy of invoice|statement\b|nationwide documents|action required: you have contracts ending|quote\b|quotation\b|ppm$)|\boverages\b|security alert|unusual sign-in|sign-in activity/i
 
+/** A Lidl contractor attendance report. It closes the visit and is kept, even though it is sent from a no-reply address. */
+export function isAttendanceReport(message: Pick<GraphMessage, 'subject'>): boolean {
+  return /contractor attendance report/i.test(emailSubjectLine(String(message.subject || '')))
+}
+
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
   const name = sender.split('@')[0] || ''
@@ -702,8 +707,9 @@ export class MicrosoftGraphMailIntakeService {
     const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
     const direction = sender === config.mailbox.toLowerCase() ? 'out' : 'in'
     const added = jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
-    if (message.id && message.hasAttachments !== false) {
+    if (message.id) {
       try {
+        // Inline photos do not set "has attachments", so the files are always asked for.
         const { attachments } = await this.attachments(config, message.id)
         if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
       } catch {
@@ -743,7 +749,8 @@ export class MicrosoftGraphMailIntakeService {
    * its Outlook conversation, and any email whose subject carries the job's order number. The office
    * files the store's PO email in "Purchase Orders" and answers from Sent Items, and a store often
    * writes about the same order in a new email, so a job opened from a reply still gets the PO and the photos.
-   * Machine mail (attendance reports, no-reply) is left out even when it names the order.
+   * Machine mail is left out even when it names the order. A contractor attendance report is the
+   * exception: its PDF is the store's record that the visit is finished, and it is kept on the job.
    * `strict` lets a Graph failure through, so the file check tries the job again on the next read.
    */
   private async keepJobMail(
@@ -779,7 +786,13 @@ export class MicrosoftGraphMailIntakeService {
           `${GRAPH}/${me}/messages?$search=${encodeURIComponent(`"${order}"`)}&$select=${SELECT}&$top=25`,
           50,
         )
-        take(page.filter((message) => String(message.subject || '').includes(order) && !isAutomatedMessage(message)))
+        take(
+          page.filter(
+            (message) =>
+              String(message.subject || '').includes(order) &&
+              (!isAutomatedMessage(message) || isAttendanceReport(message)),
+          ),
+        )
       }
       // A search page drops older mail. The email is already on the job; ask for it by its id and take its files.
       for (const internetMessageId of jobIntakeRepository.mailInternetIds(config.orgTenantId, intakeId)) {
@@ -797,10 +810,15 @@ export class MicrosoftGraphMailIntakeService {
         const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
         const direction = sender === mailbox ? 'out' : 'in'
         jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
-        // Search often leaves hasAttachments out. Only an explicit "no files" skips the download.
-        if (message.hasAttachments === false) continue
-        const { attachments } = await this.attachments(config, message.id)
+        // A photo pasted into the mail does not set "has attachments". The files are always asked for.
+        const attachments = (await this.attachments(config, message.id)).attachments
         if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
+        if (isAttendanceReport(message)) {
+          const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
+          await FieldExecutionActions.noteAttendanceReport(config.orgTenantId, intakeId, {
+            filename: attachments[0]?.filename || emailSubjectLine(String(message.subject || '')),
+          })
+        }
       }
     } catch (error) {
       if (strict) throw error
@@ -812,14 +830,18 @@ export class MicrosoftGraphMailIntakeService {
     messageId: string,
   ): Promise<{ attachments: JobIntakeAttachmentInput[]; left: number }> {
     const token = await this.accessToken(config)
-    const page = (await this.graph(
-      config,
-      `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments`,
-    )) as { value?: Array<{ id?: string; '@odata.type'?: string; name?: string; contentType?: string; size?: number; isInline?: boolean; contentBytes?: string }> }
+    type ListedFile = { id?: string; '@odata.type'?: string; name?: string; contentType?: string; size?: number; isInline?: boolean; contentBytes?: string }
+    const listedFiles: ListedFile[] = []
+    let next: string | undefined = `${GRAPH}/${this.userPath(config, token.delegated)}/messages/${encodeURIComponent(messageId)}/attachments`
+    for (let page = 0; next && page < 10; page += 1) {
+      const listed = (await this.graph(config, next)) as { value?: ListedFile[]; '@odata.nextLink'?: string }
+      listedFiles.push(...(listed.value || []))
+      next = listed['@odata.nextLink']
+    }
     const kept: JobIntakeAttachmentInput[] = []
     let total = 0
     let left = 0
-    for (const listed of page.value || []) {
+    for (const listed of listedFiles) {
       let item = listed
       const isFile = item['@odata.type'] === '#microsoft.graph.fileAttachment'
       const isItem = item['@odata.type'] === '#microsoft.graph.itemAttachment'

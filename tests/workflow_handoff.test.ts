@@ -105,6 +105,12 @@ async function startFieldJob(name: string, extraInput: Record<string, unknown> =
     },
     org.orgTenantId,
   )
+  // Arrival and the checks are waived. The before photos still come before the job starts.
+  await workflowService.resumeWorkflow(
+    start.runId,
+    { evidenceHash: 'before-start', phase: 'before', photoUri: 'before.jpg', gps: '-17.8,31.0' },
+    workerUserId,
+  )
   return { org, runId: start.runId, workerUserId }
 }
 
@@ -232,12 +238,7 @@ describe('job hand-offs', () => {
     ])
     expect(workflowHandoffService.purchaseReceipts(runId)).toHaveLength(1)
 
-    // The job's receipts step takes the purchase receipt and its photo instead of a new photo.
-    await workflowService.resumeWorkflow(
-      runId,
-      { evidenceHash: 'b2', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
-      workerUserId,
-    )
+    // The before photos were taken before the job started. The receipts step is already open.
     expect(run(runId).output.pauseReason).toBe('await_evidence_receipt')
     await workflowService.resumeWorkflow(runId, { phase: 'receipt', usePurchaseReceipts: true }, workerUserId)
     const stepReceipt = run(runId).output.evidenceReceipt
@@ -273,11 +274,6 @@ describe('job hand-offs', () => {
     expect(receipt.photoUri).toBeUndefined()
     expect(receipt.record).toEqual({ id: 'vc-receipt-1', type: 'ReceiptVC', label: 'Receipt from Paint Shop' })
 
-    await workflowService.resumeWorkflow(
-      runId,
-      { evidenceHash: 'b3', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
-      workerUserId,
-    )
     await workflowService.resumeWorkflow(runId, { phase: 'receipt', usePurchaseReceipts: true }, workerUserId)
     expect(run(runId).output.evidenceReceipt.vcId).toBe('vc-receipt-1')
     expect(run(runId).output.evidenceReceipt.vcType).toBe('ReceiptVC')
@@ -411,7 +407,7 @@ describe('job hand-offs', () => {
 
     // The job is held.
     await expect(
-      workflowService.resumeWorkflow(runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg' }),
+      workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true }),
     ).rejects.toThrow(/Buy materials/i)
     expect(run(runId).output.waitingForHandoffs).toEqual(['field_buy_materials'])
 
@@ -421,11 +417,6 @@ describe('job hand-offs', () => {
     expect(workflowHandoffService.waitingFor(runId)).toHaveLength(0)
     expect(run(runId).output.handoffs[0].status).toBe('completed')
 
-    await workflowService.resumeWorkflow(
-      runId,
-      { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
-      workerUserId,
-    )
     // The receipts for the materials just bought come next, before the work.
     expect(run(runId).output.pauseReason).toBe('await_evidence_receipt')
     void org
@@ -486,6 +477,11 @@ describe('job hand-offs', () => {
       },
       org.orgTenantId,
     )
+    await workflowService.resumeWorkflow(
+      start.runId,
+      { evidenceHash: 'bm-before', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
+      workerUserId,
+    )
     await workflowService.resumeWorkflow(start.runId, {}, workerUserId)
     expect(workflowHandoffService.availableFor(run(start.runId)).map((h) => h.key)).toContain('field_buy_materials')
 
@@ -505,11 +501,6 @@ describe('job hand-offs', () => {
       receiptRecord: { id: 'vc-receipt-m1', vc_type: 'ReceiptVC', issuer_name: 'Sand Yard' },
     })
     await waitFor(() => workflowHandoffService.waitingFor(start.runId).length === 0)
-    await workflowService.resumeWorkflow(
-      start.runId,
-      { evidenceHash: 'bm', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
-      workerUserId,
-    )
     expect(run(start.runId).output.pauseReason).toBe('await_evidence_receipt')
     await workflowService.resumeWorkflow(start.runId, { phase: 'receipt', usePurchaseReceipts: true }, workerUserId)
     expect(run(start.runId).output.evidenceReceipt.vcId).toBe('vc-receipt-m1')

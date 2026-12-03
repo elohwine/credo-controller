@@ -57,6 +57,15 @@ export default function SettingsHome() {
       title: 'Support',
       rows: [
         { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide, tours and feedback', onSelect: go('/help?from=settings') },
+        {
+          key: 'guides',
+          icon: <IconHelpCircle size={20} />,
+          title: guides.guideMode ? 'Guides stay on' : 'Show guides',
+          summary: guides.guideMode
+            ? 'They stay until the practice job is finished and you choose Do not show again'
+            : 'Show the guide again',
+          onSelect: guides.guideMode ? go('/inbox') : () => void guides.setGuideMode(true),
+        },
       ],
     },
   ]

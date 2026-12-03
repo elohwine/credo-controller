@@ -48,12 +48,25 @@ export class WorkEventService {
     return DatabaseManager.getDatabase()
   }
 
+  /** A practice job is a real run, and it does not count in the process report. */
+  private isPracticeCase(caseId: string): boolean {
+    try {
+      const row = this.db()
+        .prepare(`SELECT 1 AS hit FROM workflow_runs WHERE id = ? AND json_extract(input, '$.practice') = 1`)
+        .get(caseId) as { hit?: number } | undefined
+      return Boolean(row)
+    } catch {
+      return false
+    }
+  }
+
   /** Never throws. A missing table or a locked database leaves the caller's step alone. */
   public record(input: WorkEventInput): void {
     const orgTenantId = String(input.orgTenantId || '').trim()
     const caseId = String(input.caseId || '').trim()
     const activity = String(input.activity || '').trim()
     if (!orgTenantId || !caseId || !activity) return
+    if (this.isPracticeCase(caseId)) return
     try {
       this.db()
         .prepare(

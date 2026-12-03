@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Drawer, Group, Modal, Stack, Text, Title, Tour } from '@mantine/core'
 import { prefersReducedMotion } from './cardMotion'
 import styles from './GuidedTour.module.css'
-import type { GuideKey, GuideStatus, TourKey } from './guides'
-import { firstTourFor, onTourPage, tourByKey, toursFor, tourSteps, type TourContext, type TourDef, type TourStep, type TourSurface } from './tours'
+import { guidesAreShowing, type GuideKey, type GuideStatus, type TourKey } from './guides'
+import { firstTourFor, onTourPage, tourByKey, tourTarget, toursFor, tourSteps, type TourContext, type TourDef, type TourStep, type TourSurface } from './tours'
 
 /**
  * Runs the guided tours from `tours.ts` on Mantine's Tour. A tour never starts by itself: it is
@@ -15,6 +15,7 @@ const START_EVENT = 'credentis:start-tour'
 /** Sent with the target id of the step on screen, and null when the tour closes. */
 export const TOUR_STEP_EVENT = 'credentis:tour-step'
 const PENDING_KEY = 'credentisTourPending'
+const HIGHLIGHT_KEY = 'credentisHighlight'
 const LAST_PAGE_KEY = 'credentisLastContentPage'
 const WAIT_FOR_PAGE_MS = 5000
 /** On the phone these sit in the bottom bar, so the words go above them, clear of the bar and the safe area. */
@@ -23,6 +24,43 @@ const PHONE_BAR_TARGETS = new Set(['menu', 'inbox', 'scan', 'jobs'])
 export function requestTour(candidates: TourKey[]) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(START_EVENT, { detail: candidates }))
+}
+
+export interface HighlightStep {
+  /** `data-tour` id of the control to ring. */
+  target: string
+  title: string
+  body: string
+}
+
+/** Points at real controls with the same glowing ring as a tour. It is not saved as a finished tour. */
+export function requestHighlight(steps: HighlightStep[]) {
+  if (typeof window === 'undefined' || !steps.length) return
+  try {
+    sessionStorage.setItem(HIGHLIGHT_KEY, JSON.stringify(steps))
+  } catch {
+    /* the event still starts it on this page */
+  }
+  window.dispatchEvent(new CustomEvent('credentis:highlight', { detail: steps }))
+  window.dispatchEvent(new Event('credentis:tour-pending'))
+}
+
+const GLOW_SEEN_KEY = 'credentisGlowSeen'
+
+/**
+ * The same ring, once for this sign-in. A new job, a section or a job the person has not opened
+ * yet. It does nothing once guides are off, and it waits to count until guides are showing.
+ */
+export function glowOnce(key: string, steps: HighlightStep[]): void {
+  if (typeof window === 'undefined' || !key || !steps.length || !guidesAreShowing()) return
+  try {
+    const seen = JSON.parse(sessionStorage.getItem(GLOW_SEEN_KEY) || '[]') as string[]
+    if (seen.includes(key)) return
+    sessionStorage.setItem(GLOW_SEEN_KEY, JSON.stringify([...seen, key].slice(-40)))
+  } catch {
+    return
+  }
+  requestHighlight(steps)
 }
 
 let available: TourDef[] = []
@@ -45,15 +83,21 @@ export function useAvailableTours(): TourDef[] {
   )
 }
 
+/** The first copy of a control that is actually on screen. A folded menu item is skipped for the one on the page. */
+function shownElement(selector: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+    const box = element.getBoundingClientRect()
+    if (box.width < 8 || box.height < 8) continue
+    const style = getComputedStyle(element)
+    if (style.visibility === 'hidden' || style.display === 'none') continue
+    if (box.right > 8 && box.left < window.innerWidth - 8) return element
+  }
+  return null
+}
+
 /** On screen enough to point at. Below the fold counts: the tour scrolls there. A menu slid off the side does not. */
 function visible(selector: string): boolean {
-  const element = document.querySelector<HTMLElement>(selector)
-  if (!element) return false
-  const box = element.getBoundingClientRect()
-  if (box.width < 8 || box.height < 8) return false
-  const style = getComputedStyle(element)
-  if (style.visibility === 'hidden' || style.display === 'none') return false
-  return box.right > 8 && box.left < window.innerWidth - 8
+  return Boolean(shownElement(selector))
 }
 
 function targetId(selector: string): string {
@@ -88,7 +132,7 @@ export function TourHost({
   offer?: boolean
 }) {
   const { surface } = context
-  const [running, setRunning] = useState<{ key: TourKey; steps: TourStep[] } | null>(null)
+  const [running, setRunning] = useState<{ key: TourKey | null; steps: TourStep[]; highlight?: boolean } | null>(null)
   const [step, setStep] = useState(0)
   const [offerOpen, setOfferOpen] = useState(false)
   const contextRef = useRef(context)
@@ -168,6 +212,47 @@ export function TourHost({
     return () => window.clearInterval(timer)
   }, [path, surface, running, pendingTick, notify])
 
+  // A guide step points at one control with the same ring. It waits until the control is on screen.
+  useEffect(() => {
+    if (running) return undefined
+    let raw = ''
+    try {
+      raw = sessionStorage.getItem(HIGHLIGHT_KEY) || ''
+    } catch {
+      return undefined
+    }
+    if (!raw) return undefined
+    let steps: TourStep[] = []
+    try {
+      steps = (JSON.parse(raw) as HighlightStep[]).map((step) => ({
+        target: tourTarget(step.target),
+        title: step.title,
+        body: step.body,
+      }))
+    } catch {
+      sessionStorage.removeItem(HIGHLIGHT_KEY)
+      return undefined
+    }
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => {
+      const shown = steps.filter((item) => visible(item.target))
+      const card = shown.find((item) => item.target.includes('practice-card'))
+      const wantsCard = steps.some((item) => item.target.includes('practice-card'))
+      const ready = Boolean(card) || (!wantsCard && shown.length > 0 && Date.now() - startedAt >= 700) || Date.now() - startedAt >= WAIT_FOR_PAGE_MS
+      if (!ready) return
+      window.clearInterval(timer)
+      sessionStorage.removeItem(HIGHLIGHT_KEY)
+      if (!shown.length) {
+        notify('That control is not on this screen.')
+        return
+      }
+      const ordered = card ? [card, ...shown.filter((item) => item !== card)] : shown
+      setStep(0)
+      setRunning({ key: null, steps: ordered, highlight: true })
+    }, 300)
+    return () => window.clearInterval(timer)
+  }, [path, running, pendingTick, notify])
+
   // The one offer, after the welcome screen and any open sheet are gone.
   useEffect(() => {
     if (!offer || !guides.ready || guides.isDone('tour_orientation') || running) return undefined
@@ -199,9 +284,9 @@ export function TourHost({
     if (!running) return
     const finished = finishRef.current
     finishRef.current = false
-    void guides.mark(running.key, finished ? 'done' : 'dismissed')
+    if (running.key && !running.highlight) void guides.mark(running.key, finished ? 'done' : 'dismissed')
     setRunning(null)
-    if (finished) notify('Tour finished. Help & Feedback can show it again.')
+    if (finished && !running.highlight) notify('Tour finished. Help & Feedback can show it again.')
   }
 
   const declineOffer = () => {
@@ -282,7 +367,7 @@ export function TourHost({
               target={item.target}
               title={
                 <>
-                  <span className={styles.eyebrow}>{tourByKey(running!.key)?.label} tour</span>
+                  <span className={styles.eyebrow}>{running!.highlight ? 'Guide' : `${tourByKey(running!.key as TourKey)?.label || 'Guide'} tour`}</span>
                   {item.title}
                 </>
               }
@@ -307,7 +392,7 @@ function TourRing({ target, radius }: { target: string; radius: number }) {
     let frame = 0
     let last = ''
     const measure = () => {
-      const element = document.querySelector<HTMLElement>(target)
+      const element = shownElement(target)
       const rect = element?.getBoundingClientRect()
       if (rect && rect.width > 0) {
         const next = { top: rect.top - 10, left: rect.left - 10, width: rect.width + 20, height: rect.height + 20 }

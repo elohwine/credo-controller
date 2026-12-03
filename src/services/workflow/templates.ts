@@ -904,8 +904,8 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
   steps: [
     {
       action: 'field.transition',
-      config: { to: 'REQUEST_CREATED' },
-      description: 'Move workflow to request created state',
+      config: { to: 'REQUEST_CREATED', checksBeforeStart: true },
+      description: 'Move workflow to request created state. Arrival and the safety checks come before the job is started.',
     },
     {
       action: 'field.pause',
@@ -942,16 +942,6 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
         },
       },
       description: 'Issue the job assignment record to the assigned field worker',
-    },
-    {
-      action: 'field.pause',
-      config: { reason: 'await_worker_start' },
-      description: 'Pause until the worker accepts the job and heads out',
-    },
-    {
-      action: 'field.transition',
-      config: { to: 'IN_PROGRESS' },
-      description: 'Move workflow to in progress once the worker heads out',
     },
     {
       action: 'field.pause',
@@ -1009,6 +999,16 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
       action: 'field.capture_evidence',
       config: { phase: 'before', requireGps: true },
       description: 'Capture BEFORE evidence (site state prior to work)',
+    },
+    {
+      action: 'field.pause',
+      config: { reason: 'await_worker_start' },
+      description: 'The job starts only after arrival, the site check, the safety check and the before photos',
+    },
+    {
+      action: 'field.transition',
+      config: { to: 'IN_PROGRESS' },
+      description: 'Move workflow to in progress once the on-site checks and before photos are done',
     },
     {
       action: 'field.pause',
@@ -1085,6 +1085,17 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
       action: 'field.checkpoint',
       config: { checkpoint: 'completion_review' },
       description: 'Record the completion review (approved / approved with notes; rework holds the job)',
+    },
+    {
+      action: 'field.pause',
+      config: { reason: 'await_attendance_report' },
+      description:
+        'A store order waits for the contractor attendance report, and its PDF, before anyone signs the job off',
+    },
+    {
+      action: 'field.record_attendance_report',
+      config: {},
+      description: 'Keep the contractor attendance report on the job',
     },
     {
       action: 'field.pause',

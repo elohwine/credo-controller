@@ -1,3 +1,4 @@
+import { beginGuideSession } from '../../shared/guides'
 import { clearCurrentSession, currentAccountId, rememberCurrentAccount } from './savedAccounts'
 import { clearStoredOrganizationContext } from '../utils/organizationContext'
 
@@ -27,5 +28,6 @@ export function applyPersonalLogin(result: PersonalLoginResult, identifier?: str
   }
   if (email) localStorage.setItem('walletEmail', email)
   rememberCurrentAccount(name || identifier)
+  beginGuideSession()
   window.dispatchEvent(new Event('credo:workflow-context-updated'))
 }

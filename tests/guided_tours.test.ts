@@ -1,7 +1,8 @@
 import { readFileSync } from 'fs'
 import { describe, expect, test } from '@jest/globals'
 import { GUIDE_KEYS } from '../src/services/GuideProgressService'
-import { firstTourFor, onTourPage, tourForPage, tourKeysForTip, TOURS, toursFor, tourSteps } from '../credo-ui/shared/tours'
+import { SHOW_REQUEST_MENUS } from '../credo-ui/shared/requestCatalog'
+import { firstTourFor, GUIDE_HIGHLIGHTS, onTourPage, tourForPage, tourKeysForTip, TOURS, toursFor, tourSteps } from '../credo-ui/shared/tours'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 const PORTAL = [
@@ -59,6 +60,21 @@ describe('guided tours (both apps)', () => {
     }
   })
 
+  test('the website guide points at the same glowing controls as the phone', () => {
+    const portal = read('credo-ui/portal/components/guides/SectionGuides.tsx')
+    const phone = read('credo-ui/mobile/components/guides/SectionGuides.tsx')
+    for (const key of ['GUIDE_HIGHLIGHTS.practice', 'GUIDE_HIGHLIGHTS.inbox', 'GUIDE_HIGHLIGHTS.account', 'GUIDE_HIGHLIGHTS.team', 'GUIDE_HIGHLIGHTS.mailbox']) {
+      expect(portal.includes(key)).toBe(true)
+      expect(phone.includes(key)).toBe(true)
+    }
+    expect(read('credo-ui/portal/pages/index.tsx').includes('InboxGettingStarted')).toBe(true)
+    expect(read('credo-ui/portal/pages/inbox/index.tsx').includes('InboxGettingStarted')).toBe(true)
+    expect(read('credo-ui/mobile/pages/inbox.tsx').includes('InboxGettingStarted')).toBe(true)
+    expect(read('credo-ui/portal/pages/discover/index.tsx').includes('tip_network')).toBe(true)
+    expect(read('credo-ui/mobile/pages/organizations.tsx').includes('tip_network')).toBe(true)
+    expect(read('credo-ui/mobile/pages/scan.tsx').includes('tip_scan')).toBe(true)
+  })
+
   test('the phone and the website use the same words, apart from the control that looks different', () => {
     const orientation = TOURS.find((tour) => tour.key === 'tour_orientation')!
     const portal = tourSteps(orientation, 'portal')
@@ -74,7 +90,7 @@ describe('guided tours (both apps)', () => {
     expect(keys(true, 'dispatcher')).toEqual(['tour_orientation', 'tour_jobs'])
     expect(keys(true, 'accountant')).toEqual(['tour_orientation', 'tour_money'])
     expect(keys(true, 'field_worker')).toEqual(['tour_orientation', 'tour_field'])
-    expect(keys(false)).toEqual(['tour_orientation', 'tour_requests'])
+    expect(keys(false)).toEqual(SHOW_REQUEST_MENUS ? ['tour_orientation', 'tour_requests'] : ['tour_orientation'])
   })
 
   test('"Show me" on the Jobs tip opens the jobs tour for the office and the field tour for a worker', () => {
@@ -90,8 +106,21 @@ describe('guided tours (both apps)', () => {
     expect(tourForPage(office, '/finance/job-cards')?.key).toBe('tour_jobs')
     expect(tourForPage(office, '/finance?tab=ar')?.key).toBe('tour_money')
     expect(tourForPage({ surface: 'phone', inOrg: true, role: 'field_worker' }, '/finance?tab=field')?.key).toBe('tour_field')
-    expect(tourForPage({ surface: 'portal', inOrg: false }, '/')?.key).toBe('tour_requests')
+    expect(tourForPage({ surface: 'portal', inOrg: false }, '/')?.key).toBe(SHOW_REQUEST_MENUS ? 'tour_requests' : undefined)
     expect(tourForPage(office, '/help')).toBeNull()
+  })
+
+  test('the getting-started guide points at controls that exist on both apps', () => {
+    const portal = read('credo-ui/portal/components/Layout.tsx') + read('credo-ui/portal/components/requests/RequestWorkspace.tsx') + read('credo-ui/portal/pages/hr/index.tsx') + read('credo-ui/portal/pages/integrations.tsx') + read('credo-ui/portal/components/workflows/JobCardDetail.tsx') + read('credo-ui/shared/operations/PracticeJobBanner.tsx')
+    const phone = read('credo-ui/mobile/components/layout/BottomNav.tsx') + read('credo-ui/mobile/components/layout/AppShellMobile.tsx') + read('credo-ui/mobile/pages/inbox.tsx') + read('credo-ui/mobile/pages/people.tsx') + read('credo-ui/mobile/pages/integrations.tsx') + read('credo-ui/mobile/pages/finance.tsx') + read('credo-ui/shared/operations/PracticeJobBanner.tsx')
+    for (const step of Object.values(GUIDE_HIGHLIGHTS)) {
+      expect(step.title.trim().length).toBeGreaterThan(0)
+      expect(step.body.trim().length).toBeGreaterThan(20)
+      expect(marked(portal, step.target) || marked(phone, step.target)).toBe(true)
+      if (step.target !== 'team') expect(marked(phone, step.target)).toBe(true)
+    }
+    expect(marked(portal, 'team')).toBe(true)
+    expect(marked(phone, 'team')).toBe(true)
   })
 
   test('a tour runs on its page, with or without a trailing slash or extra query', () => {

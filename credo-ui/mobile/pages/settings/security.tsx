@@ -271,7 +271,14 @@ export default function AccountSecurity() {
           Settings
         </Button>
         <Paper p="md" radius="md" withBorder>
-          <SignInMethods api={signInApi} surface="phone" />
+          <SignInMethods
+            api={signInApi}
+            surface="phone"
+            onSignInAgain={() => {
+              clearAuth();
+              void router.replace('/login');
+            }}
+          />
         </Paper>
         <DeviceSecurityPanel key={panelKey} load={load} remove={remove}>
           <Text size="sm">These are your own phones, even when an organisation is selected.</Text>

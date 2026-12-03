@@ -204,7 +204,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(repeatedDispatch.runId).toBe(runId)
     let state = runState(runId)
     expect(runStatus(runId).status).toBe('paused')
-    expect(state.pauseReason).toBe('await_worker_start')
+    expect(state.pauseReason).toBe('await_arrival')
     expect(state.workflowStage).toBe('ASSIGNED')
     expect(state.assignment?.assigneeId).toBe(workerUserId)
     expect(state.issuedCredentials?.JobAssignmentVC).toBeDefined()
@@ -213,15 +213,8 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(issued[0].claims.requisitionId).toBe(intake.id)
     expect(reconciliationEvents(reference)).toContain('AGENT_ASSIGNED')
 
-    // 2a. The worker accepts and heads out. Nothing on site has been checked yet.
-    await workflowService.resumeWorkflow(runId, {})
-    state = runState(runId)
-    expect(runStatus(runId).status).toBe('paused')
-    expect(state.workflowStage).toBe('IN_PROGRESS')
-    expect(state.pauseReason).toBe('await_arrival')
-    expect(reconciliationEvents(reference)).toContain('JOB_STARTED')
-
     // 2b. Arrival without a location is rejected. A location moves the job to the site check.
+    //     The job has not started yet: arrival, the site check and the safety check come first.
     await expect(workflowService.resumeWorkflow(runId, { arrival: { method: 'gps' } })).rejects.toThrow(/Arrival proof/)
     await workflowService.resumeWorkflow(runId, { arrival: { gps: { lat: -17.8, lng: 31.0, accuracy: 12 } } })
     state = runState(runId)
@@ -243,7 +236,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
       siteInspection: { outcome: 'passed_with_notes', accessConfirmed: true, findings: 'Tight access, bring ladder' },
     })
     state = runState(runId)
-    expect(state.workflowStage).toBe('IN_PROGRESS')
+    expect(state.workflowStage).toBe('ASSIGNED')
     expect(state.pauseReason).toBe('await_risk_assessment')
     expect(state.checkpoints?.site_inspection?.status).toBe('completed')
     expect(reconciliationEvents(reference)).toContain('SITE_INSPECTION_COMPLETED')
@@ -433,7 +426,14 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     })
     state = runState(runId)
     expect(state.evidenceBefore?.evidenceHash).toBe('hash-before')
-    // Materials are bought during the job: receipts come right after the before photos.
+    // The job starts only once arrival, the checks and the before photos are done.
+    expect(state.pauseReason).toBe('await_worker_start')
+    expect(state.workflowStage).toBe('ASSIGNED')
+    await workflowService.resumeWorkflow(runId, {})
+    state = runState(runId)
+    expect(state.workflowStage).toBe('IN_PROGRESS')
+    expect(reconciliationEvents(reference)).toContain('JOB_STARTED')
+    // Materials are bought during the job: receipts come right after the job starts.
     expect(state.pauseReason).toBe('await_evidence_receipt')
     expect(reconciliationEvents(reference)).toContain('WORK_EVIDENCE_BEFORE')
 
@@ -700,9 +700,7 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       org.orgTenantId,
     )
     const runId = start.runId
-    // Waived checkpoints are skipped entirely: the run waits only for the worker to start.
-    expect(runState(runId).pauseReason).toBe('await_worker_start')
-    await workflowService.resumeWorkflow(runId, {})
+    // Waived checks are skipped. The before photos still come before the job starts.
     expect(runState(runId).pauseReason).toBe('await_evidence_before')
     // "No materials bought" before the before photos is refused like any other out-of-order step.
     const tooEarly = await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true })
@@ -717,6 +715,8 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       photoUri: 'b.jpg',
       gps: '-17.8,31.0',
     })
+    expect(runState(runId).pauseReason).toBe('await_worker_start')
+    await workflowService.resumeWorkflow(runId, {})
     expect(runState(runId).pauseReason).toBe('await_evidence_receipt')
     // No materials were bought: the worker says so and the job moves on to the work.
     await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true, notes: 'Used stock from the van' })
@@ -778,13 +778,13 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       org.orgTenantId,
     )
     const runId = start.runId
-    await workflowService.resumeWorkflow(runId, {})
     await workflowService.resumeWorkflow(runId, {
       evidenceHash: 'b1',
       phase: 'before',
       photoUri: 'b.jpg',
       gps: '-17.8,31.0',
     })
+    await workflowService.resumeWorkflow(runId, {})
     await workflowService.resumeWorkflow(runId, { evidenceHash: 'r1', phase: 'receipt', photoUri: 'r.jpg' })
     await workflowService.resumeWorkflow(runId, {
       evidenceHash: 'a1',
@@ -837,8 +837,8 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
       org.orgTenantId,
     )
     const runId = start.runId
-    await workflowService.resumeWorkflow(runId, {})
     await workflowService.resumeWorkflow(runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' })
+    await workflowService.resumeWorkflow(runId, {})
     await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true })
     await workflowService.resumeWorkflow(runId, { evidenceHash: 'a1', phase: 'after', photoUri: 'a.jpg', gps: '-17.8,31.0' })
     return runId
@@ -906,8 +906,8 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
       paymentCadence: 'monthly',
     })
     expect(saved.billing).toBe('saved')
-    await workflowService.resumeWorkflow(start.runId, {})
     await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' })
+    await workflowService.resumeWorkflow(start.runId, {})
     await workflowService.resumeWorkflow(start.runId, { phase: 'receipt', noReceipt: true })
     await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'a1', phase: 'after', photoUri: 'a.jpg', gps: '-17.8,31.0' })
     expect(runStatus(start.runId).status).toBe('completed')
@@ -990,8 +990,8 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
         { reference, amount: 70, currency: 'USD', clientName: 'Chipo', ...quick, ...extra },
         org.orgTenantId,
       )
-      await workflowService.resumeWorkflow(start.runId, {})
       await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' })
+      await workflowService.resumeWorkflow(start.runId, {})
       await workflowService.resumeWorkflow(start.runId, { phase: 'receipt', noReceipt: true })
       await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'a1', phase: 'after', photoUri: 'a.jpg', gps: '-17.8,31.0' })
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1132,8 +1132,8 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
       { reference: 'PO-PRICED', amount: 80, clientName: 'Acme', customerMsisdn: '263771234567', ...quick },
       org.orgTenantId,
     )
-    await workflowService.resumeWorkflow(start.runId, {})
     await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' })
+    await workflowService.resumeWorkflow(start.runId, {})
     await workflowService.resumeWorkflow(start.runId, { phase: 'receipt', noReceipt: true })
     await workflowService.resumeWorkflow(start.runId, { evidenceHash: 'a1', phase: 'after', photoUri: 'a.jpg', gps: '-17.8,31.0' })
     expect(runStatus(start.runId).status).toBe('completed')
@@ -1190,13 +1190,13 @@ describe('FEPT chain — recovery', () => {
         org.orgTenantId,
       )
       const runId = start.runId
-      await workflowService.resumeWorkflow(runId, {})
       await workflowService.resumeWorkflow(runId, {
         evidenceHash: 'b1',
         phase: 'before',
         photoUri: 'b.jpg',
         gps: '-17.8,31.0',
       })
+      await workflowService.resumeWorkflow(runId, {})
       await workflowService.resumeWorkflow(runId, { evidenceHash: 'r1', phase: 'receipt', photoUri: 'r.jpg' })
       await workflowService.resumeWorkflow(runId, {
         evidenceHash: 'a1',

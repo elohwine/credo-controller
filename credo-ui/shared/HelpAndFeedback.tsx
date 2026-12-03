@@ -15,6 +15,7 @@ export function HelpAndFeedback({
   onOpenSetting,
   onOpenSetup,
   onShowGuides,
+  onTurnOffGuides,
   places,
   surface,
   onOpenPlace,
@@ -29,6 +30,7 @@ export function HelpAndFeedback({
   onOpenSetting: (id: OrgSettingsItemId) => void
   onOpenSetup?: () => void
   onShowGuides?: () => void
+  onTurnOffGuides?: () => void
 }) {
   const placesId = useId()
   const topicsId = useId()
@@ -118,6 +120,11 @@ export function HelpAndFeedback({
         {onShowGuides && (
           <button type="button" className={styles.secondary} onClick={onShowGuides}>
             Show tips and the tour again
+          </button>
+        )}
+        {onTurnOffGuides && (
+          <button type="button" className={styles.secondary} onClick={onTurnOffGuides}>
+            Turn off guides
           </button>
         )}
       </section>

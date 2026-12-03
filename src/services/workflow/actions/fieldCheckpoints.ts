@@ -283,6 +283,7 @@ function validateArrival(raw: any): CheckpointValidation {
   const accuracy = Number(raw.gps?.accuracy ?? raw.accuracy)
   // The site the worker said they are at; the server adds how far the phone was from it.
   const siteAddress = text(raw.site?.address, 300)
+  const offSiteReason = text(raw.offSiteReason, 500)
   return {
     ok: true,
     value: {
@@ -290,6 +291,8 @@ function validateArrival(raw: any): CheckpointValidation {
       gps: hasGps ? { lat, lng, accuracy: Number.isFinite(accuracy) ? accuracy : undefined } : undefined,
       qrToken: qrToken || undefined,
       site: siteAddress ? { name: text(raw.site?.name, 120) || undefined, address: siteAddress } : undefined,
+      acceptedOffSite: raw.acceptedOffSite === true && Boolean(offSiteReason) ? true : undefined,
+      offSiteReason: raw.acceptedOffSite === true ? offSiteReason || undefined : undefined,
       arrivedAt: new Date().toISOString(),
     },
   }

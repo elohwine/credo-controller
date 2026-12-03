@@ -311,8 +311,9 @@ type ContactKind = 'phone' | 'email'
 /** Calls to the server for "How you sign in", made with the person's own session. */
 export interface SignInMethodsApi {
   status: () => Promise<SecurityStatus>
-  start: (body: { kind: ContactKind; value: string }) => Promise<{ changeId: string; sentTo: string }>
-  finish: (body: { changeId: string; code: string; pin: string }) => Promise<unknown>
+  /** `joins` is set when that phone or email already opens another account of this person. */
+  start: (body: { kind: ContactKind; value: string }) => Promise<{ changeId: string; sentTo: string; joins?: { needsSecret: boolean } }>
+  finish: (body: { changeId: string; code: string; pin: string; otherPin?: string }) => Promise<{ joined?: boolean; signInAgain?: boolean } | unknown>
 }
 
 const errorText = (err: any, fallback: string) => err?.response?.data?.message ?? err?.message ?? fallback
@@ -322,7 +323,17 @@ const errorText = (err: any, fallback: string) => err?.response?.data?.message ?
  * goes with them. Only the person adds or changes them, here: a code goes to the new phone or email
  * and their PIN or password confirms it. An organisation cannot change them.
  */
-export function SignInMethods({ api, surface }: { api: SignInMethodsApi; surface: 'phone' | 'web' }) {
+export function SignInMethods({
+  api,
+  surface,
+  onSignInAgain,
+}: {
+  api: SignInMethodsApi
+  surface: 'phone' | 'web'
+  /** Two accounts were joined and the other one was kept: this session ends and they sign in again. */
+  onSignInAgain?: () => void
+}) {
+  const [signInAgain, setSignInAgain] = useState(false)
   const [status, setStatus] = useState<SecurityStatus | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState<ContactKind | null>(null)
@@ -399,14 +410,25 @@ export function SignInMethods({ api, surface }: { api: SignInMethodsApi; surface
           {message}
         </Alert>
       )}
+      {signInAgain && onSignInAgain && (
+        <Button radius="xl" h={phone ? 48 : undefined} onClick={onSignInAgain}>
+          Sign in again
+        </Button>
+      )}
       <ContactChangeSheet
         kind={editing}
         replacing={editing ? Boolean(editing === 'phone' ? status?.hasPhone : status?.hasEmail) : false}
         surface={surface}
         api={api}
         onClose={() => setEditing(null)}
-        onDone={(kind) => {
+        onDone={(kind, result) => {
           setEditing(null)
+          if (result?.joined) {
+            setMessage('Joined. Your phone number and your email now open the same account, with every team you are on.')
+            if (result.signInAgain) setSignInAgain(true)
+            else reload()
+            return
+          }
           setMessage(
             kind === 'phone'
               ? 'Saved. You sign in with your new phone number from now on.'
@@ -433,12 +455,13 @@ function ContactChangeSheet({
   surface: 'phone' | 'web'
   api: SignInMethodsApi
   onClose: () => void
-  onDone: (kind: ContactKind) => void
+  onDone: (kind: ContactKind, result?: { joined?: boolean; signInAgain?: boolean }) => void
 }) {
   const [value, setValue] = useState('')
-  const [sent, setSent] = useState<{ changeId: string; sentTo: string } | null>(null)
+  const [sent, setSent] = useState<{ changeId: string; sentTo: string; joins?: { needsSecret: boolean } } | null>(null)
   const [code, setCode] = useState('')
   const [secret, setSecret] = useState('')
+  const [otherSecret, setOtherSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -447,6 +470,7 @@ function ContactChangeSheet({
     setSent(null)
     setCode('')
     setSecret('')
+    setOtherSecret('')
     setError(null)
   }, [kind])
 
@@ -472,8 +496,13 @@ function ContactChangeSheet({
     setBusy(true)
     setError(null)
     try {
-      await api.finish({ changeId: sent.changeId, code, pin: secret })
-      onDone(kind)
+      const result = (await api.finish({
+        changeId: sent.changeId,
+        code,
+        pin: secret,
+        ...(sent.joins?.needsSecret ? { otherPin: otherSecret } : {}),
+      })) as { joined?: boolean; signInAgain?: boolean } | undefined
+      onDone(kind, result)
     } catch (err) {
       setError(errorText(err, 'Could not save it'))
     } finally {
@@ -513,6 +542,12 @@ function ContactChangeSheet({
       ) : (
         <>
           <Text size="sm">Enter the 6-digit code sent to {sent.sentTo}.</Text>
+          {sent.joins && (
+            <Alert color="blue" variant="light" icon={<IconAlertCircle size={16} />}>
+              {kind === 'phone' ? 'That number' : 'That email'} already opens another account. If it is yours too, we
+              join the two: one sign-in, and every team you are on.
+            </Alert>
+          )}
           <PinInput
             length={6}
             type="number"
@@ -523,14 +558,21 @@ function ContactChangeSheet({
             aria-label="Code"
           />
           <SecretField label="Your PIN or password, to confirm it is you" value={secret} onChange={setSecret} />
+          {sent.joins?.needsSecret && (
+            <SecretField
+              label={kind === 'phone' ? 'The PIN or password you use with that number' : 'The PIN or password you use with that email'}
+              value={otherSecret}
+              onChange={setOtherSecret}
+            />
+          )}
           <Button
             radius="xl"
             h={phone ? 48 : undefined}
             loading={busy}
-            disabled={code.length !== 6 || secret.length < 4}
+            disabled={code.length !== 6 || secret.length < 4 || Boolean(sent.joins?.needsSecret && otherSecret.length < 4)}
             onClick={() => void confirm()}
           >
-            Save
+            {sent.joins ? 'Join my accounts' : 'Save'}
           </Button>
           <Button variant="subtle" radius="xl" h={phone ? 48 : undefined} onClick={() => setSent(null)}>
             Send a new code

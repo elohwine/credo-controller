@@ -26,6 +26,10 @@ export type GuideKey =
   | 'records_seen'
   | 'device_signin'
   | 'next_use'
+  | 'org_opened'
+  | 'where_jobs'
+  | 'invite_team'
+  | 'connect_mailbox'
   | TourKey
 
 /** Guided tours (see `tours.ts`). Kept with the other guides so Help resets them together. */
@@ -38,6 +42,7 @@ export type GuideStatus = 'done' | 'dismissed'
 export interface GuideClient {
   get<T>(path: string): Promise<T>
   put<T>(path: string, body: unknown): Promise<T>
+  post?<T>(path: string, body: unknown): Promise<T>
 }
 
 export interface GettingStartedOrg {
@@ -58,6 +63,12 @@ export interface GettingStartedStatus {
   staffCardWaiting?: (GettingStartedOrg & { offerId: string }) | null
   /** An organisation this person runs whose setup questions are not answered yet. */
   setupToFinish?: GettingStartedOrg | null
+  /** An organisation this person can open (owner or admin). The guide ends by switching into it. */
+  orgToOpen?: GettingStartedOrg | null
+  /** The organisation this person works in, and the role they hold there. */
+  workplace?: (GettingStartedOrg & { role: string }) | null
+  /** Their practice job, once they have started one. */
+  practice?: { runId: string; done: boolean } | null
 }
 
 export interface HolderSettings {
@@ -70,7 +81,58 @@ export const GUIDE_PATHS = {
   holderSettings: '/api/wallet/credentials/holder-settings',
 }
 
-export type TipKey = Exclude<GuideKey, 'welcome' | 'getting_started' | 'records_seen' | 'device_signin' | 'next_use' | TourKey>
+export type TipKey = Exclude<
+  GuideKey,
+  'welcome' | 'getting_started' | 'records_seen' | 'device_signin' | 'next_use' | 'org_opened' | 'where_jobs' | 'invite_team' | 'connect_mailbox' | TourKey
+>
+
+const SIGN_IN_SESSION = 'credoSignInSession'
+const GUIDES_HIDDEN_FOR = 'credoGuidesHiddenFor'
+
+/** A new sign-in. "Not now" only hides the guide until the next one. */
+export function beginGuideSession(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(SIGN_IN_SESSION, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+  } catch {
+    /* the guide still shows */
+  }
+}
+
+/** Hides the getting-started guide until the next sign-in. Finished steps stay finished. */
+export function hideGuidesThisSignIn(): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (!window.localStorage.getItem(SIGN_IN_SESSION)) beginGuideSession()
+    window.localStorage.setItem(GUIDES_HIDDEN_FOR, window.localStorage.getItem(SIGN_IN_SESSION) || '')
+  } catch {
+    /* the guide stays up */
+  }
+}
+
+/** The guide is on. It stays on until the person chooses Do not show again after the steps are finished. */
+export function guidesAreShowing(): boolean {
+  return snapshot.guideMode !== false
+}
+
+export function guidesHiddenThisSignIn(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const session = window.localStorage.getItem(SIGN_IN_SESSION)
+    return Boolean(session) && window.localStorage.getItem(GUIDES_HIDDEN_FOR) === session
+  } catch {
+    return false
+  }
+}
+
+export function clearGuideHide(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(GUIDES_HIDDEN_FOR)
+  } catch {
+    /* it shows again on the next sign-in anyway */
+  }
+}
 
 /** One short line per section: what this place is for and the one thing to do first. */
 export const TIP_COPY: Record<TipKey, { title: string; body: string }> = {
@@ -182,11 +244,17 @@ interface Snapshot {
   account: string | null
   ready: boolean
   progress: Progress
+  guideMode: boolean
+}
+
+interface GuideCache {
+  progress: Progress
+  guideMode: boolean
 }
 
 const CACHE_PREFIX = 'credoGuides:'
 const listeners = new Set<() => void>()
-let snapshot: Snapshot = { account: null, ready: false, progress: {} }
+let snapshot: Snapshot = { account: null, ready: false, progress: {}, guideMode: true }
 let loading: string | null = null
 
 function emit(next: Snapshot) {
@@ -194,18 +262,23 @@ function emit(next: Snapshot) {
   listeners.forEach((listener) => listener())
 }
 
-function readCache(account: string): Progress | null {
+function readCache(account: string): GuideCache | null {
   try {
     const raw = window.localStorage.getItem(CACHE_PREFIX + account)
-    return raw ? (JSON.parse(raw) as Progress) : null
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as GuideCache | Progress
+    if (parsed && typeof parsed === 'object' && 'progress' in parsed) {
+      return { progress: parsed.progress || {}, guideMode: parsed.guideMode !== false }
+    }
+    return { progress: parsed as Progress, guideMode: true }
   } catch {
     return null
   }
 }
 
-function writeCache(account: string, progress: Progress) {
+function writeCache(account: string, progress: Progress, guideMode: boolean) {
   try {
-    window.localStorage.setItem(CACHE_PREFIX + account, JSON.stringify(progress))
+    window.localStorage.setItem(CACHE_PREFIX + account, JSON.stringify({ progress, guideMode }))
   } catch {
     /* storage full or blocked: the server copy still counts */
   }
@@ -227,11 +300,13 @@ export async function loadGuides(client: GuideClient, account: string) {
   loading = account
   const revisionAtStart = guideRevision
   try {
-    const progress = fromServer(await client.get(GUIDE_PATHS.guides))
+    const loaded = await client.get<{ guides?: Record<string, { status?: GuideStatus }>; guideMode?: boolean }>(GUIDE_PATHS.guides)
+    const progress = fromServer(loaded)
+    const guideMode = loaded?.guideMode !== false
     // A guide marked while this load was in flight is newer than the server copy.
     if (guideRevision !== revisionAtStart) return
-    writeCache(account, progress)
-    if (snapshot.account === account) emit({ account, ready: true, progress })
+    writeCache(account, progress, guideMode)
+    if (snapshot.account === account) emit({ account, ready: true, progress, guideMode })
   } catch {
     // Offline or signed out: keep the cache. With no cache, stay quiet rather than repeat guides.
     if (snapshot.account === account && !snapshot.ready) emit({ ...snapshot, ready: Boolean(readCache(account)) })
@@ -248,10 +323,11 @@ export async function markGuide(
 ) {
   guideRevision += 1
   const progress = { ...(snapshot.account === account ? snapshot.progress : {}) }
+  const guideMode = snapshot.account === account ? snapshot.guideMode : true
   if (status === 'reset') delete progress[key]
   else progress[key] = status
-  writeCache(account, progress)
-  emit({ account, ready: true, progress })
+  writeCache(account, progress, guideMode)
+  emit({ account, ready: true, progress, guideMode })
   try {
     await client.put(`${GUIDE_PATHS.guides}/${key}`, { status })
   } catch {
@@ -264,7 +340,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-const serverSnapshot: Snapshot = { account: null, ready: false, progress: {} }
+const serverSnapshot: Snapshot = { account: null, ready: false, progress: {}, guideMode: true }
 
 export function useGuides(client: GuideClient | null, account: string | null) {
   const state = useSyncExternalStore(subscribe, () => snapshot, () => serverSnapshot)
@@ -273,7 +349,7 @@ export function useGuides(client: GuideClient | null, account: string | null) {
     if (!client || !account) return
     if (snapshot.account !== account) {
       const cached = readCache(account)
-      emit({ account, ready: Boolean(cached), progress: cached || {} })
+      emit({ account, ready: Boolean(cached), progress: cached?.progress || {}, guideMode: cached?.guideMode !== false })
     }
     void loadGuides(client, account)
   }, [client, account])
@@ -288,11 +364,31 @@ export function useGuides(client: GuideClient | null, account: string | null) {
     [client, account],
   )
 
+  const setGuideMode = useCallback(
+    async (on: boolean) => {
+      if (!account || !client) return
+      guideRevision += 1
+      const progress = snapshot.account === account ? snapshot.progress : {}
+      writeCache(account, progress, on)
+      emit({ account, ready: true, progress, guideMode: on })
+      if (on) clearGuideHide()
+      try {
+        await client.put(`${GUIDE_PATHS.guides}/guide_mode`, { status: on ? 'done' : 'dismissed' })
+      } catch {
+        /* kept locally; the next load reconciles with the server */
+      }
+    },
+    [client, account],
+  )
+
   return {
     ready: current.ready,
+    /** On until this person turns guides off. */
+    guideMode: current.guideMode !== false,
     /** True when this guide should not be shown again. Unknown until ready, so nothing flashes. */
     isDone: (key: GuideKey) => !current.ready || Boolean(current.progress[key]),
     mark,
+    setGuideMode,
   }
 }
 
@@ -347,7 +443,7 @@ export function phoneSecuritySteps(server: GettingStartedStatus, withDevice: boo
 }
 
 /** Server state plus progress only the app knows, such as having looked at Records. */
-export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWaiting' | 'setupToFinish' | 'moneyConfirm' | 'handlesMoney'> {
+export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWaiting' | 'setupToFinish' | 'orgToOpen' | 'moneyConfirm' | 'handlesMoney'> {
   /** Ticked once this phone confirms money steps with fingerprint or face. */
   moneyConfirm: boolean
   records: boolean
@@ -357,6 +453,18 @@ export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWa
   staffCard: boolean
   /** Ticked when this person chose to keep cards only, with no organisation. */
   nextUse: boolean
+  /** Ticked when there is no organisation to open, or this person already opened it from the guide. */
+  openOrg: boolean
+  /** Ticked when the practice job is finished. */
+  practiceJob: boolean
+  /** Ticked when the person has seen where their real jobs arrive. */
+  whereJobs: boolean
+  /** Ticked when an owner or admin has seen which organisation they are in. */
+  youAreIn: boolean
+  /** Ticked when the person has opened the team page. */
+  inviteTeam: boolean
+  /** Ticked when the person has opened Integrations. */
+  connectMailbox: boolean
 }
 
 export interface ChecklistChoice {
@@ -380,7 +488,7 @@ export interface ChecklistCopy {
  */
 export function checklistFor(
   server: GettingStartedStatus,
-  local: { records: boolean; withDevice: boolean; nextUse: boolean },
+  local: { records: boolean; withDevice: boolean; nextUse: boolean; orgOpened?: boolean },
 ): { status: ChecklistStatus; steps: ChecklistStep[]; copy: Partial<Record<ChecklistStep, ChecklistCopy>> } {
   const status: ChecklistStatus = {
     identityCard: server.identityCard,
@@ -392,6 +500,12 @@ export function checklistFor(
     orgSetup: !server.setupToFinish,
     staffCard: !server.staffCardWaiting,
     nextUse: local.nextUse || server.organisation,
+    openOrg: !server.orgToOpen || Boolean(local.orgOpened),
+    practiceJob: false,
+    whereJobs: false,
+    youAreIn: false,
+    inviteTeam: false,
+    connectMailbox: false,
   }
   const copy: Partial<Record<ChecklistStep, ChecklistCopy>> = {}
   if (!server.identityCard) {
@@ -412,10 +526,106 @@ export function checklistFor(
       detail: 'A few short questions decide which work it runs. You can stop and come back.',
       action: 'Continue',
     }
+  } else if (server.orgToOpen) {
+    // Last: the person belongs to an organisation they can open and is still in their own space.
+    steps.push('openOrg')
+    copy.openOrg = {
+      title: `Open ${server.orgToOpen.orgName}`,
+      detail: `You are in your own space. Your team's jobs, people and money are in ${server.orgToOpen.orgName}. Switch to it now. You can switch back from the menu.`,
+      action: 'Open it',
+    }
   } else if (!server.organisation) {
     steps.push('nextUse')
   }
   return { status, steps, copy }
+}
+
+const FIELD_GUIDE_ROLES = new Set(['field_worker', 'worker', 'technician', 'member'])
+const OFFICE_GUIDE_ROLES = new Set(['owner', 'admin', 'dispatcher', 'supervisor', 'manager'])
+
+/**
+ * The guide this person sees. A field worker is shown their staff card, then a practice job, then
+ * where real jobs arrive. An owner or admin is shown the organisation they are in, the practice job,
+ * then inviting the team and connecting the jobs mailbox. Everyone else keeps the general list.
+ */
+export function guidePathFor(
+  server: GettingStartedStatus,
+  local: { records: boolean; withDevice: boolean; nextUse: boolean; orgOpened?: boolean; whereJobs?: boolean; inviteTeam?: boolean; connectMailbox?: boolean },
+  context: { inOrg: boolean } = { inOrg: false },
+): { status: ChecklistStatus; steps: ChecklistStep[]; copy: Partial<Record<ChecklistStep, ChecklistCopy>> } {
+  const base = checklistFor(server, local)
+  const role = String(server.workplace?.role || '').toLowerCase()
+  const name = server.workplace?.orgName
+  if (!server.identityCard || !name) return base
+
+  if (FIELD_GUIDE_ROLES.has(role)) {
+    const steps = base.steps.filter((step) => step !== 'openOrg' && step !== 'nextUse')
+    steps.push('practiceJob', 'whereJobs')
+    return {
+      status: {
+        ...base.status,
+        practiceJob: Boolean(server.practice?.done),
+        whereJobs: Boolean(local.whereJobs),
+      },
+      steps,
+      copy: {
+        ...base.copy,
+        practiceJob: {
+          title: 'Try a practice job',
+          detail: 'A sample job lands in your inbox. Start it, arrive, take the photos and mark it done. Nothing is billed or paid.',
+          action: server.practice && !server.practice.done ? 'Continue' : 'Start',
+        },
+        whereJobs: {
+          title: 'Where your real jobs arrive',
+          detail: 'Jobs given to you wait in Inbox. The list of your jobs is under Operations.',
+          action: 'Show me',
+        },
+      },
+    }
+  }
+
+  if (OFFICE_GUIDE_ROLES.has(role)) {
+    const steps = base.steps.filter((step) => step !== 'openOrg' && step !== 'nextUse')
+    if (!server.staffCardWaiting && !server.setupToFinish) steps.push('youAreIn')
+    steps.push('practiceJob', 'inviteTeam', 'connectMailbox')
+    return {
+      status: {
+        ...base.status,
+        youAreIn: Boolean(local.orgOpened),
+        practiceJob: Boolean(server.practice?.done),
+        inviteTeam: Boolean(local.inviteTeam),
+        connectMailbox: Boolean(local.connectMailbox),
+      },
+      steps,
+      copy: {
+        ...base.copy,
+        youAreIn: {
+          title: `You are in ${name}`,
+          detail: context.inOrg
+            ? 'This is your team\'s space. Your own cards and requests are one tap away, under Switch.'
+            : `Your team's jobs, people and money are in ${name}. Open it from the menu. Your own cards stay one tap away.`,
+          action: context.inOrg ? 'Show me' : 'Open it',
+        },
+        practiceJob: {
+          title: 'Try a practice job',
+          detail: 'A sample job lands in your inbox, the same steps a field worker walks. Nothing is billed, paid or counted.',
+          action: server.practice && !server.practice.done ? 'Continue' : 'Start',
+        },
+        inviteTeam: {
+          title: 'Invite your team',
+          detail: 'Add the people who do the jobs. They get a staff card, and their jobs arrive in Inbox.',
+          action: 'Open team',
+        },
+        connectMailbox: {
+          title: 'Connect the jobs mailbox',
+          detail: 'Emails to the jobs mailbox become jobs. Connect it under Integrations.',
+          action: 'Open Integrations',
+        },
+      },
+    }
+  }
+
+  return base
 }
 
 export const CHECKLIST_COPY: Record<ChecklistStep, ChecklistCopy> = {
@@ -454,6 +664,11 @@ export const CHECKLIST_COPY: Record<ChecklistStep, ChecklistCopy> = {
     detail: 'Only if you want to run one. You can keep cards here without it.',
     action: 'Start',
   },
+  openOrg: {
+    title: 'Open your organisation',
+    detail: 'You are in your own space. Your team\'s jobs, people and money are in your organisation. Switch to it now. You can switch back from the menu.',
+    action: 'Open it',
+  },
   nextUse: {
     title: 'What do you want to do?',
     detail: 'You can keep cards here with no organisation. Or find a business to ask for a service, or start an organisation.',
@@ -463,6 +678,31 @@ export const CHECKLIST_COPY: Record<ChecklistStep, ChecklistCopy> = {
       { id: 'find', label: 'Find a business' },
       { id: 'start', label: 'Start an organisation' },
     ],
+  },
+  practiceJob: {
+    title: 'Try a practice job',
+    detail: 'A sample job lands in your inbox. Nothing is billed, paid or counted.',
+    action: 'Start',
+  },
+  whereJobs: {
+    title: 'Where your real jobs arrive',
+    detail: 'Jobs given to you wait in Inbox. The list of your jobs is under Operations.',
+    action: 'Show me',
+  },
+  youAreIn: {
+    title: 'You are in your organisation',
+    detail: 'This is your team\'s space. Your own cards and requests are one tap away, under Switch.',
+    action: 'Got it',
+  },
+  inviteTeam: {
+    title: 'Invite your team',
+    detail: 'Add the people who do the jobs. They get a staff card, and their jobs arrive in Inbox.',
+    action: 'Open team',
+  },
+  connectMailbox: {
+    title: 'Connect the jobs mailbox',
+    detail: 'Emails to the jobs mailbox become jobs. Connect it under Integrations.',
+    action: 'Open Integrations',
   },
   cardSaving: {
     title: 'Save some cards for you?',

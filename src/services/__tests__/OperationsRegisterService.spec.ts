@@ -449,7 +449,13 @@ describe('Stores, attendants and vans', () => {
             }),
           )
         }
-        if (address.includes('/messages/n0/attachments')) throw new Error('a machine report is not read')
+        if (address.includes('/messages/n0/attachments')) {
+          return new Response(
+            JSON.stringify({
+              value: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: 'Attendance-624962772.pdf', contentType: 'application/pdf', contentBytes: Buffer.from('%PDF-1.4 attendance report').toString('base64') }],
+            }),
+          )
+        }
         if (address.includes('/attachments')) return new Response(JSON.stringify({ value: [] }))
         if (address.includes('/mailFolders/inbox/')) {
           return new Response(JSON.stringify({ value: [reply], '@odata.deltaLink': `${GRAPH_DELTA}?token=po` }))
@@ -459,8 +465,13 @@ describe('Stores, attendants and vans', () => {
       const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
       expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
       const [intake] = jobIntakeRepository.listForTenant(ORG)
-      expect(intake.attachments.map((file) => file.filename).sort()).toEqual(['31336455_GB1514.pdf', 'Screenshot_2026-11-23_163541.png'])
-      expect(jobIntakeRepository.mailThread(ORG, intake.id)).toHaveLength(3)
+      expect(intake.attachments.map((file) => file.filename).sort()).toEqual([
+        '31336455_GB1514.pdf',
+        'Attendance-624962772.pdf',
+        'Screenshot_2026-11-23_163541.png',
+      ])
+      expect(jobIntakeRepository.mailThread(ORG, intake.id)).toHaveLength(4)
+      expect(jobIntakeRepository.mailThread(ORG, intake.id).some((mail) => /contractor attendance report/i.test(mail.subject))).toBe(true)
       jobIntakeOpeningService.keepEmailDescriptions(ORG)
       expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.payload.description).toBe('Tiles in the warehouse are broken')
     })
@@ -593,6 +604,61 @@ describe('Stores, attendants and vans', () => {
       expect(poFetches.map((url) => url.includes('/from-search/'))).toEqual([false])
       const [intake] = jobIntakeRepository.listForTenant(ORG)
       expect(intake.attachments.map((file) => file.filename)).toEqual(['624822417_GB1250.pdf'])
+    })
+
+    it('keeps a pasted photo and the purchase order when Outlook says there are no attachments', async () => {
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20_000, 7)]).toString('base64')
+      const pdf = Buffer.from('%PDF-1.4 order').toString('base64')
+      const photo = {
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: 'image001.png',
+        contentType: 'image/png',
+        isInline: true,
+        contentBytes: png,
+      }
+      const order = {
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: '624900001_GB1042.pdf',
+        contentType: 'application/pdf',
+        contentBytes: pdf,
+      }
+      const fetcher = (async (url: string) => {
+        const address = String(url)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (address.includes('/attachments') && address.includes('page=2')) return new Response(JSON.stringify({ value: [order] }))
+        if (address.includes('/attachments')) {
+          return new Response(JSON.stringify({ value: [photo], '@odata.nextLink': `${address}${address.includes('?') ? '&' : '?'}page=2` }))
+        }
+        if (address.includes('conversationId eq') || address.includes('$search=') || address.includes('internetMessageId eq')) {
+          return new Response(JSON.stringify({ value: [] }))
+        }
+        if (address.includes('/mailFolders/inbox/')) {
+          return new Response(
+            JSON.stringify({
+              value: [
+                {
+                  ...message(
+                    'inline',
+                    'PO Operational Costs - Store: GB1042 - Order No. - 624900001',
+                    'Hi\nETA 1: tomorrow 09:00\nDescription: fix the lobby door\nThanks',
+                  ),
+                  hasAttachments: false,
+                  conversationId: 'conv-inline',
+                },
+              ],
+              '@odata.deltaLink': `${GRAPH_DELTA}?token=inline`,
+            }),
+          )
+        }
+        return new Response(JSON.stringify({ value: [] }))
+      }) as unknown as typeof fetch
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(intake.payload.description).toBe('fix the lobby door')
+      expect(intake.attachments.map((file) => file.filename).sort()).toEqual(['624900001_GB1042.pdf', 'image001.png'])
+      expect(intake.attachments.find((file) => file.filename === 'image001.png')?.mediaType).toBe('image/png')
     })
 
     it('reads the store from the PO file name and drops a dash after the number', () => {

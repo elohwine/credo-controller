@@ -52,6 +52,22 @@ describe('GuideProgressService', () => {
     expect(service.get('wallet-1').guides.tour_orientation).toBeUndefined()
   })
 
+  it('remembers that the person opened their organisation from the guide', () => {
+    service.set('wallet-1', 'org_opened', 'done')
+    expect(service.get('wallet-1').guides.org_opened?.status).toBe('done')
+    service.set('wallet-1', 'org_opened', 'reset')
+    expect(service.get('wallet-1').guides.org_opened).toBeUndefined()
+  })
+
+  it('keeps guides on until the person turns them off', () => {
+    expect(service.get('wallet-1').guideMode).toBe(true)
+    service.setMode('wallet-1', false)
+    expect(service.get('wallet-1').guideMode).toBe(false)
+    expect(service.get('wallet-1').guides.getting_started).toBeUndefined()
+    service.setMode('wallet-1', true)
+    expect(service.get('wallet-1').guideMode).toBe(true)
+  })
+
   it('refuses unknown guides and statuses', () => {
     expect(() => service.set('wallet-1', 'anything', 'done')).toThrow('Unknown guide')
     expect(() => service.set('wallet-1', 'welcome', 'maybe')).toThrow('status must be')
@@ -141,7 +157,7 @@ describe('GettingStartedService', () => {
     db.exec(`CREATE TABLE wallet_pending_offers (id TEXT, tenant_id TEXT, source_type TEXT, resolved_at TEXT, accepted_at TEXT);
       CREATE TABLE device_keys (id TEXT, wallet_tenant_id TEXT, revoked_at TEXT, key_usage TEXT NOT NULL DEFAULT 'login');
       CREATE TABLE ssi_users (id TEXT, tenant_id TEXT);
-      CREATE TABLE org_memberships (user_id TEXT, org_tenant_id TEXT, status TEXT, role TEXT);`)
+      CREATE TABLE org_memberships (user_id TEXT, org_tenant_id TEXT, status TEXT, role TEXT, created_at TEXT, updated_at TEXT);`)
     DatabaseManager.setDatabase(db)
   })
 
@@ -156,6 +172,9 @@ describe('GettingStartedService', () => {
       cardSaving: false,
       staffCardWaiting: null,
       setupToFinish: null,
+      orgToOpen: null,
+      workplace: null,
+      practice: null,
     })
   })
 
@@ -164,7 +183,7 @@ describe('GettingStartedService', () => {
       INSERT INTO device_keys VALUES ('k1', 'wallet-1', NULL, 'login');
       INSERT INTO device_keys VALUES ('k2', 'wallet-1', NULL, 'payment');
       INSERT INTO ssi_users VALUES ('u1', 'wallet-1');
-      INSERT INTO org_memberships VALUES ('u1', 'org-1', 'active', 'owner');`)
+      INSERT INTO org_memberships (user_id, org_tenant_id, status, role) VALUES ('u1', 'org-1', 'active', 'owner');`)
     new HolderSettingsService().set('wallet-1', { autoSaveCards: false })
     expect(service.status('wallet-1')).toEqual({
       identityCard: true,
@@ -175,6 +194,9 @@ describe('GettingStartedService', () => {
       cardSaving: true,
       staffCardWaiting: null,
       setupToFinish: null,
+      orgToOpen: { orgTenantId: 'org-1', orgName: 'your organisation' },
+      workplace: { orgTenantId: 'org-1', orgName: 'your organisation', role: 'owner' },
+      practice: null,
     })
   })
 
@@ -182,7 +204,7 @@ describe('GettingStartedService', () => {
     beforeEach(() => {
       db.exec(`DROP TABLE wallet_pending_offers; DROP TABLE org_memberships;
         CREATE TABLE wallet_pending_offers (id TEXT, tenant_id TEXT, source_type TEXT, resolved_at TEXT, accepted_at TEXT, issuer_tenant_id TEXT, created_at TEXT);
-        CREATE TABLE org_memberships (user_id TEXT, org_tenant_id TEXT, status TEXT, role TEXT, created_at TEXT);
+        CREATE TABLE org_memberships (user_id TEXT, org_tenant_id TEXT, status TEXT, role TEXT, created_at TEXT, updated_at TEXT);
         CREATE TABLE org_setup_profiles (org_tenant_id TEXT, answered_at TEXT);
         CREATE TABLE organizations (tenant_id TEXT, name TEXT);
         INSERT INTO ssi_users VALUES ('u1', 'wallet-1');
@@ -191,19 +213,19 @@ describe('GettingStartedService', () => {
 
     it('names the organisation whose staff card is waiting', () => {
       db.exec(`INSERT INTO wallet_pending_offers VALUES ('card-1', 'wallet-1', 'org_employee', NULL, NULL, 'org-1', '2026-01-01');
-        INSERT INTO org_memberships VALUES ('u1', 'org-1', 'active', 'field_worker', '2026-01-01');`)
+        INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at) VALUES ('u1', 'org-1', 'active', 'field_worker', '2026-01-01');`)
       expect(service.status('wallet-1').staffCardWaiting).toEqual({ offerId: 'card-1', orgTenantId: 'org-1', orgName: 'Harare Field Co' })
       expect(service.status('wallet-1').setupToFinish).toBeNull()
     })
 
     it('ignores a staff card from an organisation the person has left', () => {
       db.exec(`INSERT INTO wallet_pending_offers VALUES ('card-1', 'wallet-1', 'org_employee', NULL, NULL, 'org-1', '2026-01-01');
-        INSERT INTO org_memberships VALUES ('u1', 'org-1', 'suspended', 'field_worker', '2026-01-01');`)
+        INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at) VALUES ('u1', 'org-1', 'suspended', 'field_worker', '2026-01-01');`)
       expect(service.status('wallet-1').staffCardWaiting).toBeNull()
     })
 
     it('asks an owner to finish setup until the setup questions are answered', () => {
-      db.exec(`INSERT INTO org_memberships VALUES ('u1', 'org-1', 'active', 'owner', '2026-01-01');
+      db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at) VALUES ('u1', 'org-1', 'active', 'owner', '2026-01-01');
         INSERT INTO org_setup_profiles VALUES ('org-1', NULL);`)
       setEditionPresetSetup(null)
       try {
@@ -215,8 +237,31 @@ describe('GettingStartedService', () => {
       }
     })
 
+    it('points an admin who was added to a team at the organisation they can open', () => {
+      db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at, updated_at) VALUES ('u1', 'org-1', 'active', 'admin', '2026-01-01', '2026-01-01');`)
+      expect(service.status('wallet-1').orgToOpen).toEqual({ orgTenantId: 'org-1', orgName: 'Harare Field Co' })
+    })
+
+    it('opens the team the person worked in last', () => {
+      db.exec(`INSERT INTO organizations VALUES ('org-2', 'Second Co');
+        INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at, updated_at) VALUES ('u1', 'org-1', 'active', 'owner', '2026-01-01', '2026-01-02');
+        INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at, updated_at) VALUES ('u1', 'org-2', 'active', 'admin', '2026-01-01', '2026-02-01');`)
+      expect(service.status('wallet-1').orgToOpen?.orgTenantId).toBe('org-2')
+    })
+
+    it('offers nothing to a field worker: their jobs come to Inbox, and the organisation does not open for them', () => {
+      db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at, updated_at) VALUES ('u1', 'org-1', 'active', 'field_worker', '2026-01-01', '2026-01-01');`)
+      expect(service.status('wallet-1').orgToOpen).toBeNull()
+      expect(service.status('wallet-1').organisation).toBe(true)
+    })
+
+    it('offers nothing after the person was taken off the team', () => {
+      db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at, updated_at) VALUES ('u1', 'org-1', 'suspended', 'admin', '2026-01-01', '2026-01-01');`)
+      expect(service.status('wallet-1').orgToOpen).toBeNull()
+    })
+
     it('never asks an SGK owner to finish setup: there are no questions', () => {
-      db.exec(`INSERT INTO org_memberships VALUES ('u1', 'org-1', 'active', 'owner', '2026-01-01');
+      db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role, created_at) VALUES ('u1', 'org-1', 'active', 'owner', '2026-01-01');
         INSERT INTO org_setup_profiles VALUES ('org-1', NULL);`)
       expect(service.status('wallet-1').setupToFinish).toBeNull()
     })
@@ -247,16 +292,16 @@ describe('GettingStartedService', () => {
   it('ignores removed phones and suspended memberships', () => {
     db.exec(`INSERT INTO device_keys VALUES ('k1', 'wallet-1', '2026-01-02', 'login');
       INSERT INTO ssi_users VALUES ('u1', 'wallet-1');
-      INSERT INTO org_memberships VALUES ('u1', 'org-1', 'suspended', 'owner');`)
+      INSERT INTO org_memberships (user_id, org_tenant_id, status, role) VALUES ('u1', 'org-1', 'suspended', 'owner');`)
     expect(service.status('wallet-1')).toMatchObject({ deviceSignIn: false, organisation: false, handlesMoney: false })
   })
 
   it('keeps phone sign-in and money confirmation apart, and asks only people who handle money', () => {
     db.exec(`INSERT INTO device_keys VALUES ('k1', 'wallet-1', NULL, 'payment');
       INSERT INTO ssi_users VALUES ('u1', 'wallet-1');
-      INSERT INTO org_memberships VALUES ('u1', 'org-1', 'active', 'field_worker');`)
+      INSERT INTO org_memberships (user_id, org_tenant_id, status, role) VALUES ('u1', 'org-1', 'active', 'field_worker');`)
     expect(service.status('wallet-1')).toMatchObject({ deviceSignIn: false, moneyConfirm: true, handlesMoney: false })
-    db.exec(`INSERT INTO org_memberships VALUES ('u1', 'org-2', 'active', 'accountant')`)
+    db.exec(`INSERT INTO org_memberships (user_id, org_tenant_id, status, role) VALUES ('u1', 'org-2', 'active', 'accountant')`)
     expect(service.status('wallet-1').handlesMoney).toBe(true)
   })
 })

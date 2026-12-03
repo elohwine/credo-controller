@@ -63,6 +63,7 @@ const LayoutNestingContext = React.createContext(false)
 /** Menu items a tour step points at. */
 const NAV_TOUR_TARGETS: Record<string, string> = {
   '/inbox': 'inbox',
+  '/hr?tab=team': 'team',
   '/finance/job-cards': 'jobs',
   '/finance?tab=ar': 'money-in',
   '/finance?tab=ap': 'money-out',

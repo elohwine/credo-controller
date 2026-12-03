@@ -416,7 +416,9 @@ A job booked from Discover has no amount. It used to skip the client bill (`has_
 
 ## 2026-11-21 — Compared with MyMobileWorkers, besides the jobs mailbox
 
-SGK uses MyMobileWorkers (Asolvi) today. The client login is https://live.mymobileworkers.com/. Signing in with the address SGK gave was refused twice ("Incorrect details"), so this comparison is against their published job, fleet and customer features and against the meeting notes, not against a live walk of SGK's own account. The password was not saved.
+SGK uses MyMobileWorkers (Asolvi) today. The client login is https://live.mymobileworkers.com/. Signing in with the address SGK gave was refused twice ("Incorrect details"), so the notes below that date are against their published features and the meeting notes. The password was not saved.
+
+2026-12-03: the jobs list was opened signed in. Job 624968911 is titled "2035 Brierley Hill__Ceiling tiles". Special instructions are "Ceiling tiles in lobby area need replacing and located in place". External ID is 624968911. Attachments are the three email screenshots and `31347166_GB2035.pdf` (noted "PO MT"). Media is the sixteen photos taken on the job, not the email files. Our job keeps the same special instructions, shows those screenshots under Photos and the purchase order under Documents, and does not copy their job title or their column set.
 
 Already in this branch, on both apps unless noted:
 

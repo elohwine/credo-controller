@@ -61,6 +61,8 @@ import { CARD_TARGET_ATTR, celebrateSaved } from '../../shared/cardMotion';
 import { milestone } from '@/components/feedback/Milestone';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { InboxGettingStarted } from '@/components/guides/SectionGuides';
+import { glowOnce } from '../../shared/GuidedTour';
+import { jobAlertHighlight } from '../../shared/tours';
 import BrandedDocumentView from '@/components/records/BrandedDocumentView';
 import { documentFromClaims } from '@/lib/brandedDocument';
 import { requestFamily } from '../../../src/config/requestExperience';
@@ -917,13 +919,15 @@ interface WorkflowGroupRowProps {
   onToggleExpand: () => void
   onItemClick: (item: InboxItemData) => void
   attention?: InboxAttention
+  /** Glow target for a new job. Practice cards keep `practice-card`. */
+  tour?: string
   /** New, opened or done for one step, using the read marks kept on the server. */
   attentionOf?: (item: InboxItemData) => InboxAttention
   /** Kind of work (Jobs, Receipts, ...), shown on the All list. */
   kindLabel?: string
 }
 
-function WorkflowGroupRow({ group, isExpanded, onToggleExpand, onItemClick, attention: attentionProp, attentionOf, kindLabel }: WorkflowGroupRowProps) {
+function WorkflowGroupRow({ group, isExpanded, onToggleExpand, onItemClick, attention: attentionProp, attentionOf, kindLabel, tour }: WorkflowGroupRowProps) {
   const { colorScheme } = useMantineColorScheme()
   const theme = useMantineTheme()
   const isDark = colorScheme === 'dark'
@@ -944,6 +948,7 @@ function WorkflowGroupRow({ group, isExpanded, onToggleExpand, onItemClick, atte
     <Paper
       radius="md"
       withBorder
+      data-tour={tour || (String(primaryItem.title || '').startsWith('Practice') ? 'practice-card' : undefined)}
       style={{
         overflow: 'hidden',
         cursor: 'default',
@@ -3742,6 +3747,21 @@ export default function InboxPage() {
     feed.push(entry);
   }
   while (feed.length && feed[feed.length - 1].kind !== 'item') feed.pop();
+  let jobAlertKey = '';
+  let jobAlertPractice = false;
+  for (const entry of feed) {
+    if (entry.kind !== 'item') continue;
+    const item = entry.item.type === 'standalone' ? entry.item.data : entry.item.data.primaryItem;
+    const title = String(item.title || '');
+    if (itemAttention(item) !== 'new' || !/job|practice/i.test(title)) continue;
+    jobAlertKey = getInboxItemKey(item);
+    jobAlertPractice = title.startsWith('Practice');
+    break;
+  }
+  useEffect(() => {
+    if (!jobAlertKey) return;
+    glowOnce(`job-alert:${jobAlertKey}`, [jobAlertHighlight(jobAlertPractice)]);
+  }, [jobAlertKey, jobAlertPractice]);
   const hiddenEntries = groupedEntries.length - shownEntries;
   const newInView = filteredItems.filter((item) => itemAttention(item) === 'new');
   const markAllRead = () => {
@@ -3764,7 +3784,7 @@ export default function InboxPage() {
       <Stack gap="md" px="md" pt="md">
         <Group justify="space-between" align="center">
           <Box>
-            <Title order={3}>Inbox</Title>
+            <Title order={3} data-tour="inbox">Inbox</Title>
             <Text size="sm" c="dimmed">
               {attentionCounts.new > 0
                 ? `${attentionCounts.new} new`
@@ -3803,8 +3823,7 @@ export default function InboxPage() {
           </Group>
         </Group>
 
-        {getContextMode() !== 'org' && (
-          <InboxGettingStarted
+        <InboxGettingStarted
             refreshKey={pendingCount}
             onShowIdentityCard={() => {
               const card = items.find((item) => item.sourceType === 'platform_identity' && item.status === 'pending');
@@ -3812,7 +3831,6 @@ export default function InboxPage() {
               else void syncAndFetch();
             }}
           />
-        )}
 
         {filter !== 'archived' && (
           <SegmentedControl
@@ -3966,6 +3984,7 @@ export default function InboxPage() {
                 const unit = entry.item;
                 const rowKey = `${entry.pinned ? 'pin:' : ''}${entry.key}`;
                 if (unit.type === 'standalone') {
+                  const alert = jobAlertKey && getInboxItemKey(unit.data) === jobAlertKey;
                   const row = (
                     <InboxItem
                       key={rowKey}
@@ -3975,6 +3994,9 @@ export default function InboxPage() {
                       onClick={openInboxItem}
                     />
                   );
+                  if (alert) {
+                    return <div key={rowKey} data-tour={jobAlertPractice ? 'practice-card' : 'job-alert'}>{row}</div>;
+                  }
                   // The welcome screen's card flies into this row.
                   return unit.data.sourceType === 'platform_identity' && unit.data.status === 'pending'
                     ? <div key={rowKey} {...{ [CARD_TARGET_ATTR]: 'identity' }} style={{ borderRadius: 16 }}>{row}</div>
@@ -3987,6 +4009,7 @@ export default function InboxPage() {
                     attention={itemAttention(unit.data.primaryItem)}
                     attentionOf={itemAttention}
                     kindLabel={kindLabelOf(unit.data.primaryItem)}
+                    tour={jobAlertKey && getInboxItemKey(unit.data.primaryItem) === jobAlertKey ? (jobAlertPractice ? 'practice-card' : 'job-alert') : undefined}
                     isExpanded={expandedGroupKey === rowKey}
                     onToggleExpand={() => setExpandedGroupKey((prev) => (prev === rowKey ? null : rowKey))}
                     onItemClick={openInboxItem}

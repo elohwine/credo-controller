@@ -139,7 +139,7 @@ describe('booked field job', () => {
 
     current = run(runId)
     expect(current.status).toBe('paused')
-    expect(current.state.pauseReason).toBe('await_worker_start')
+    expect(current.state.pauseReason).toBe('await_arrival')
     expect(current.state.workflowStage).toBe('ASSIGNED')
     expect(current.state.assignment?.assigneeId).toBe(workerUserId)
     expect(current.state.reassignments?.[0]).toMatchObject({ to: workerUserId, by: org.ownerUserId })

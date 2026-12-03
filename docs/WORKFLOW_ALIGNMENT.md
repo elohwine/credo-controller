@@ -1,3 +1,25 @@
+## 2026-12-03 — Guides stay on, and a practice job never bills
+
+Field jobs only. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- An owner or admin lands in the organisation they last opened after sign-in. A field worker stays in their own space. The account line says Working as, or Your own space.
+- The getting-started guide stays on the website Home and Inbox and on the phone Inbox until every step is finished and the practice job is done. The only way to hide it after that is Do not show again. Show me, a new job, the first opening of a section and the first opening of a job use the same glowing ring. A new job says Tap to open. Discover on the website shows the same organisations tip as Orgs + Contacts on the phone. Scan stays on the phone.
+- A field worker's guide ends with a practice job, then where real jobs arrive. An owner or admin is shown the organisation they are in, the practice job, inviting the team, and the jobs mailbox.
+- The practice job is a real field job flagged Practice. It is left out of bills, payouts, the ledger, Xero, work counts, the Jobs list, store files and reports. The person who started it can see it. Arrival is not refused for being away from a site. A second start reuses the open one.
+
+## 2026-12-03 — A pasted photo and the purchase order both stay on the job
+
+Field jobs from the mailbox. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- A photo pasted into the email is kept even when Outlook says the email has no attachments, and a long list of files is read page by page. The purchase order stays under Documents. The photo stays under Photos, on the website and the phone. The job's words stay the "Description:" line, not an arrival time. A hire notice, a Microsoft security mail, a quote and an invoice query are still not jobs. Jobs already read are checked once more on the next mailbox read.
+- Checked against MyMobileWorkers on job 624968911. Their special instructions are the same sentence. Their attachments are the same three screenshots and the same purchase order. Their Media tab is the photos taken on site. Our Photos and Documents tabs stay as they are.
+
+## 2026-12-03 — A field worker opens a job from the inbox
+
+Field jobs, purchases, school fees, counter sales, collection plans and payroll. The phone already kept a one-item pass. The website now does the same.
+
+- Opening a job, request, purchase or fee from the inbox asks to continue as the organisation, then opens that item. A field worker is not sent back to the inbox, and does not see "Only owners and admins can open the organisation." Owners and admins still open the organisation itself.
+
 ## 2026-12-03 — A removed person invited again is back on the team
 
 Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged. Leave and the other request menus stay hidden.
@@ -1961,6 +1983,8 @@ export {}
 - 2026-11-29 — Jobs mailbox times keep their zone, both apps. "Last sync" is the mailbox's own clock: a `.co.uk` mailbox reads as UK time (19:51 UK, not 21:51 on a UTC+2 computer). An email whose Date header carries a zone is stored and shown with that zone (`originalMailStamp`), for example "29 Nov 2026, 16:29 (UTC-8)". Outlook's mailbox setting itself is not readable with the current sign-in. The portal image copies `mailClock.ts` beside `src/config`, because that is the only server code the image contains. The line under Last sync that said there was nothing to check is gone: an empty intake queue is not the Jobs list, and unassigned jobs stay on that list. Reaches the jobs mailbox card, the email thread and Last sync only. Excluded: typed-in, booked and imported job dates, and every other list's times.
 
 - 2026-11-29 — Guided tours mark the control clearly, both apps: the page behind dims more, the control is scrolled to the middle and gets a ring in the theme colour that grows in and pulses, and the ring follows it as the page moves. Each step names its tour above the title ("Jobs tour"). When a tour has to open another page first, a note says "Opening Jobs for the tour…". With reduced motion the ring stays still and nothing scrolls smoothly. `GuidedTour.tsx` + `GuidedTour.module.css` only; no workflow changes.
+
+- 2026-12-03 — A new field job arrives, checks the site, does the safety check and takes the before photos, and only then is the job started. Jobs already underway keep the order they started with. A store order (a reference of six digits or more) waits for the contractor attendance report, and its PDF, before anyone signs the job off. The report email is kept (it used to be left out as machine mail) and the PDF stays with the job's other files. A phone that the map places clearly away from the site cannot confirm arrival unless the office accepts it with a reason; a map that does not answer does not block the worker. The store file lists that store's jobs and its contractor attendance reports. Reaches new field jobs only. Excluded: purchases, payables, school fees, counter sales, collection plans, payroll and jobs already in progress.
 
 - 2026-11-29 — SGK edition: Integrations is the only page for outside systems. Connected systems (sign-in partners, records sent from the organisation's own software, Zoho Books and fiscal receipts) is off (`editionHasPartnerSystems()`), and its addresses (`/organization/sign-in-partners`, `/connected-systems`, `/books-fiscal`) open `/integrations`. Settings on both apps lists Integrations instead. Zoho Books is no longer a holder in Who keeps what (`editionAllowsProvider`); a saved Zoho choice reads as Kept here. The multi-organisation platform keeps Connected systems and Zoho unchanged. No workflow changes.
 

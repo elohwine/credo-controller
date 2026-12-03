@@ -14,6 +14,24 @@ export type HelpTopic = {
 /** Most-asked setup questions first (Android help pattern: common topics at the top). */
 const ALL_HELP_TOPICS: HelpTopic[] = [
   {
+    id: 'guides',
+    question: 'Why do I see a guide every time I sign in?',
+    answer:
+      'The guide stays until the steps are finished and the practice job is done. Then Do not show again is the only way to hide it. Opening a section, a new job or a job step glows the first time. Show tips and the tour again turns it back on.',
+  },
+  {
+    id: 'working-as',
+    question: 'Which account am I in?',
+    answer:
+      'The top of the screen says Working as and the organisation name, or Your own space. An owner or admin lands in the organisation after sign-in. Your own cards are one tap away under Switch. A field worker stays in their own space, and jobs arrive in Inbox.',
+  },
+  {
+    id: 'practice-job',
+    question: 'What is a practice job?',
+    answer:
+      'A real job you can walk through: start, arrive, photos and done. It is marked Practice. Nothing is billed, paid or counted in reports. Your real jobs are unchanged.',
+  },
+  {
     id: 'finish-now',
     question: 'Do I have to finish setup before I can work?',
     answer:

@@ -1,6 +1,12 @@
 import axios from 'axios'
 import { captureOrganizationSwitchContext } from '../../shared/taskContext'
-import { readMemberships, persistMemberships, refreshMemberships } from '../../shared/organizationMemberships'
+import {
+  membershipOpensOrganization,
+  readMemberships,
+  persistMemberships,
+  refreshMemberships,
+  rememberOpenedOrganization,
+} from '../../shared/organizationMemberships'
 
 export type OrganizationMembership = {
   orgTenantId: string
@@ -160,6 +166,50 @@ export async function switchOrganizationContext(params: {
   return orgToken
 }
 
+export type OrgTaskPurpose = 'job' | 'request' | 'requisition' | 'payable' | 'collection'
+
+/**
+ * Opens the organisation for one inbox item. Owners and admins get the organisation context;
+ * other members get a task pass bound to the item (the server decides). Same call as the phone
+ * (`credo-ui/mobile/lib/orgTaskAccess.ts`).
+ */
+export async function openOrganizationForTask(params: {
+  backendUrl: string
+  orgTenantId: string
+  orgName?: string
+  personalToken: string
+  purpose: OrgTaskPurpose
+  refs: Array<string | null | undefined>
+}): Promise<{ token: string; taskPass: boolean }> {
+  const { backendUrl, orgTenantId, orgName, personalToken, purpose } = params
+  const refs = Array.from(new Set(params.refs.map((ref) => (typeof ref === 'string' ? ref.trim() : '')).filter(Boolean)))
+  if (refs.length === 0) throw new Error('This item is not ready yet. Refresh your inbox and try again.')
+  const assertContextUnchanged =
+    typeof window === 'undefined' ? undefined : captureOrganizationSwitchContext(window.localStorage)
+
+  const response = await axios.post(
+    `${backendUrl}/api/organizations/${encodeURIComponent(orgTenantId)}/task-access`,
+    { purpose, refs },
+    { headers: { Authorization: `Bearer ${personalToken}` } },
+  )
+  const token = response.data?.token
+  if (!token) throw new Error('Could not open this task. Try again.')
+
+  if (typeof window !== 'undefined') {
+    assertContextUnchanged?.()
+    applyOrganizationSession(orgTenantId, response.data, orgName)
+    if (response.data?.taskPass) {
+      setPortalTaskPass({
+        orgId: orgTenantId,
+        purpose: response.data.purpose || purpose,
+        refs: Array.isArray(response.data.refs) ? response.data.refs : refs,
+        expiresAt: response.data.expiresAt,
+      })
+    }
+  }
+  return { token, taskPass: Boolean(response.data?.taskPass) }
+}
+
 export function applyOrganizationSession(
   orgTenantId: string,
   session: {
@@ -193,12 +243,50 @@ export function applyOrganizationSession(
   else window.localStorage.removeItem('credoActiveWorkflowTypes')
 
   persistActiveOrganization({ orgTenantId, name: resolvedName, role })
+  if (membershipOpensOrganization({ role })) {
+    rememberOpenedOrganization(window.localStorage, getPersonalToken(), orgTenantId)
+  }
   const cached = readOrganizationsFromCache()
   persistOrganizationsToCache([
     { orgTenantId, name: resolvedName, role },
     ...cached.filter((org) => org.orgTenantId !== orgTenantId),
   ])
+  // A full organisation session is not a one-item pass. The task opener sets the pass afterwards.
+  setPortalTaskPass(null)
   window.dispatchEvent(new Event('credo:workflow-context-updated'))
+}
+
+const TASK_PASS_KEY = 'credoTaskPass'
+
+export interface PortalTaskPass {
+  orgId: string
+  purpose: string
+  refs: string[]
+  expiresAt?: string
+}
+
+/** Same record the phone keeps (`credoTaskPass`): this session works for one item, not the whole organisation. */
+export function setPortalTaskPass(pass: PortalTaskPass | null): void {
+  if (typeof window === 'undefined') return
+  if (!pass) {
+    window.localStorage.removeItem(TASK_PASS_KEY)
+    return
+  }
+  window.localStorage.setItem(TASK_PASS_KEY, JSON.stringify(pass))
+}
+
+export function getPortalTaskPass(): PortalTaskPass | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(TASK_PASS_KEY)
+    const pass = raw ? (JSON.parse(raw) as PortalTaskPass) : null
+    if (!pass?.orgId || !Array.isArray(pass.refs)) return null
+    if (window.localStorage.getItem('credoContextMode') !== 'org') return null
+    if (readActiveOrganization()?.orgTenantId !== pass.orgId) return null
+    return pass
+  } catch {
+    return null
+  }
 }
 
 /** True when the session is already acting as this organization. */

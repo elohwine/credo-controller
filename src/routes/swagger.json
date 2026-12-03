@@ -9752,10 +9752,35 @@
 							"$ref": "#/components/schemas/GuideState"
 						},
 						"type": "object"
+					},
+					"guideMode": {
+						"type": "boolean",
+						"description": "On until the person turns guides off. Missing means on."
 					}
 				},
 				"required": [
-					"guides"
+					"guides",
+					"guideMode"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"PracticeJobResult": {
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"reference": {
+						"type": "string"
+					},
+					"reused": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"runId",
+					"reference",
+					"reused"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -9826,6 +9851,52 @@
 						],
 						"nullable": true,
 						"description": "An organisation this person owns or runs whose setup questions are not answered yet."
+					},
+					"orgToOpen": {
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/GettingStartedOrg"
+							}
+						],
+						"nullable": true,
+						"description": "The organisation this person can open and work in (owner or admin; other roles work from their\nInbox). The guide ends by switching them into it, so nobody stays in personal context by accident."
+					},
+					"workplace": {
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/GettingStartedOrg"
+							},
+							{
+								"properties": {
+									"role": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"role"
+								],
+								"type": "object"
+							}
+						],
+						"nullable": true,
+						"description": "The organisation this person works in, and the role they hold there."
+					},
+					"practice": {
+						"properties": {
+							"done": {
+								"type": "boolean"
+							},
+							"runId": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"done",
+							"runId"
+						],
+						"type": "object",
+						"nullable": true,
+						"description": "Their open or finished practice job, when they have started one."
 					}
 				},
 				"required": [
@@ -17872,6 +17943,14 @@
 							"import"
 						]
 					},
+					"practice": {
+						"type": "boolean",
+						"description": "A practice job uses the real steps and never bills, pays or counts."
+					},
+					"practiceFor": {
+						"type": "string",
+						"description": "The person this practice job belongs to."
+					},
 					"importedWorkerName": {
 						"type": "string",
 						"description": "Name of the worker in the old system, for a job brought in from a file. Not a team member."
@@ -18132,6 +18211,14 @@
 							"email",
 							"import"
 						]
+					},
+					"practice": {
+						"type": "boolean",
+						"description": "A practice job uses the real steps and never bills, pays or counts."
+					},
+					"practiceFor": {
+						"type": "string",
+						"description": "The person this practice job belongs to."
 					},
 					"importedWorkerName": {
 						"type": "string",
@@ -19222,6 +19309,34 @@
 				"type": "object",
 				"additionalProperties": false
 			},
+			"StoreAttendanceReport": {
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"reference": {
+						"type": "string"
+					},
+					"filename": {
+						"type": "string"
+					},
+					"receivedAt": {
+						"type": "string"
+					},
+					"waived": {
+						"type": "boolean"
+					},
+					"reason": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"runId",
+					"reference"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"StoreFile": {
 				"properties": {
 					"store": {
@@ -19274,6 +19389,12 @@
 							"$ref": "#/components/schemas/PendingIntakeSummary"
 						},
 						"type": "array"
+					},
+					"attendanceReports": {
+						"items": {
+							"$ref": "#/components/schemas/StoreAttendanceReport"
+						},
+						"type": "array"
 					}
 				},
 				"required": [
@@ -19285,7 +19406,8 @@
 					"completed",
 					"quotes",
 					"invoices",
-					"waitingToBook"
+					"waitingToBook",
+					"attendanceReports"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -34605,6 +34727,107 @@
 				}
 			}
 		},
+		"/api/wallet/credentials/practice-job": {
+			"post": {
+				"operationId": "StartPracticeJob",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PracticeJobResult"
+								}
+							}
+						}
+					}
+				},
+				"description": "Starts this person's practice job, or returns the one already open.",
+				"tags": [
+					"Wallet-Credentials"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					},
+					{
+						"jwt": [
+							"wallet"
+						]
+					}
+				],
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"orgTenantId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"orgTenantId"
+								],
+								"type": "object"
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "CancelPracticeJob",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"cancelled": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"cancelled"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Cancels this person's open practice job.",
+				"tags": [
+					"Wallet-Credentials"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					},
+					{
+						"jwt": [
+							"wallet"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "orgTenantId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
 		"/api/wallet/credentials/getting-started": {
 			"get": {
 				"operationId": "GetGettingStarted",
@@ -36166,6 +36389,17 @@
 							"application/json": {
 								"schema": {
 									"properties": {
+										"joins": {
+											"properties": {
+												"needsSecret": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"needsSecret"
+											],
+											"type": "object"
+										},
 										"expiresAt": {
 											"type": "string"
 										},
@@ -36235,6 +36469,12 @@
 							"application/json": {
 								"schema": {
 									"properties": {
+										"signInAgain": {
+											"type": "boolean"
+										},
+										"joined": {
+											"type": "boolean"
+										},
 										"kind": {
 											"type": "string",
 											"enum": [
@@ -36252,7 +36492,7 @@
 						}
 					}
 				},
-				"description": "Finishes the change with the code that was sent and the person's current PIN or password.",
+				"description": "Finishes the change with the code that was sent and the person's current PIN or password.\nWhen the phone or email opens another account of theirs, `otherPin` is that account's PIN or\npassword and the two accounts become one. `signInAgain` means the other account was kept.",
 				"tags": [
 					"Wallet-Auth"
 				],
@@ -36268,6 +36508,9 @@
 						"application/json": {
 							"schema": {
 								"properties": {
+									"otherPin": {
+										"type": "string"
+									},
 									"pin": {
 										"type": "string"
 									},

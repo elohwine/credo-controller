@@ -472,6 +472,10 @@ function StoreFileView({
           <Text size="sm" c="dimmed">
             {[file.store.phone, file.store.email].filter(Boolean).join(' · ') || 'No contact details yet'}
           </Text>
+          <Text size="sm">
+            {file.outstanding.length} open · {file.completed.length} finished ·{' '}
+            {(file.attendanceReports || []).filter((report) => report.receivedAt).length} attendance reports
+          </Text>
         </Stack>
         {canEdit && (
           <Button size={surface === 'phone' ? 'md' : 'sm'} variant="light" radius="xl" onClick={() => onEdit(file.store)}>
@@ -497,6 +501,31 @@ function StoreFileView({
         </Section>
         <Section value="cancelled" label="Cancelled jobs" count={file.cancelled.length}>
           <JobRows jobs={file.cancelled} names={names} onOpenJob={onOpenJob} surface={surface} />
+        </Section>
+        <Section value="attendance" label="Contractor attendance reports" count={(file.attendanceReports || []).length}>
+          {(file.attendanceReports || []).length === 0 ? (
+            <Text size="sm" c="dimmed">No contractor attendance report on this store's jobs yet.</Text>
+          ) : (
+            <Stack gap="xs">
+              {(file.attendanceReports || []).map((report) => (
+                <Group key={report.runId} justify="space-between" wrap="nowrap">
+                  <Stack gap={0}>
+                    <Text size="sm" fw={500}>{report.reference}</Text>
+                    <Text size="sm" c="dimmed">
+                      {report.waived
+                        ? report.reason || 'Not needed for this job'
+                        : report.filename || 'Report received'}
+                    </Text>
+                  </Stack>
+                  {onOpenJob && (
+                    <Button size="sm" variant="subtle" onClick={() => onOpenJob(report.runId)}>
+                      Open job
+                    </Button>
+                  )}
+                </Group>
+              ))}
+            </Stack>
+          )}
         </Section>
         <Section value="waiting" label="Possible repeats to check" count={file.waitingToBook.length}>
           <WaitingRows items={file.waitingToBook} surface={surface} />

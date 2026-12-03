@@ -1,6 +1,8 @@
 import { PRODUCT_NAME } from '../../src/config/productEdition'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styles from './Guides.module.css'
+import { glowOnce } from './GuidedTour'
+import { SECTION_GLOWS } from './tours'
 import {
   CHECKLIST_COPY,
   GUIDE_PATHS,
@@ -30,6 +32,10 @@ const Bulb = () => (
 /** A one-time, dismissible hint at the top of a section. */
 export function GuideTip({ tip, onDismiss, role, onShowMe }: { tip: TipKey; onDismiss: () => void; role?: string | null; onShowMe?: () => void }) {
   const copy = tipCopyFor(tip, role)
+  const glow = SECTION_GLOWS[tip]
+  useEffect(() => {
+    if (glow) glowOnce(`section:${tip}`, [glow])
+  }, [tip, glow])
   return (
     <aside className={`${styles.root} ${styles.tip}`} role="region" aria-label={`Tip: ${copy.title}`}>
       <span className={styles.tipIcon}><Bulb /></span>
@@ -75,12 +81,19 @@ export function GettingStartedChecklist({
   status,
   steps,
   onDismiss,
+  onTurnOff,
+  persist,
   celebration,
   copy,
 }: {
   status: ChecklistStatus
   steps: ChecklistAction[]
+  /** Hides a short prompt, such as the phone security steps. */
   onDismiss: () => void
+  /** After the guide and the practice job are finished, this is the only way to stop the guide. */
+  onTurnOff?: () => void
+  /** Stays on screen until every step is done. Then the only button is Do not show again. */
+  persist?: boolean
   celebration?: ReactNode
   /** Wording for steps that name an organisation, from `checklistFor`. */
   copy?: Partial<Record<ChecklistStep, ChecklistCopy>>
@@ -88,6 +101,7 @@ export function GettingStartedChecklist({
   const copyOf = (step: ChecklistStep): ChecklistCopy => copy?.[step] ?? CHECKLIST_COPY[step]
   const done = steps.filter((step) => status[step.step]).length
   const next = steps.find((step) => !status[step.step])
+  const practiced = steps.some((step) => step.step === 'practiceJob')
   const [showAll, setShowAll] = useState(false)
   if (!next) {
     return (
@@ -96,9 +110,19 @@ export function GettingStartedChecklist({
           {celebration ? <div aria-hidden="true">{celebration}</div> : null}
           <div style={{ flex: 1 }}>
             <h2 style={{ fontSize: 16, fontWeight: 650 }}>You are all set</h2>
-            <p style={{ color: 'var(--muted)', fontSize: 13 }}>Your account is ready for everyday use.</p>
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>
+              {persist && practiced
+                ? 'The practice job is done. Do not show again is the only way to hide this guide.'
+                : persist
+                  ? 'Do not show again is the only way to hide this guide.'
+                  : 'Your account is ready for everyday use.'}
+            </p>
           </div>
-          <button type="button" className={styles.ghost} onClick={onDismiss}>Close</button>
+          {persist && onTurnOff ? (
+            <button type="button" className={styles.ghost} onClick={onTurnOff}>Do not show again</button>
+          ) : !persist ? (
+            <button type="button" className={styles.ghost} onClick={onDismiss}>Close</button>
+          ) : null}
         </div>
       </section>
     )
@@ -113,7 +137,9 @@ export function GettingStartedChecklist({
           <h2 id="getting-started-title">Get started</h2>
           <p>{done} of {steps.length} done</p>
         </div>
-        <button type="button" className={styles.ghost} onClick={onDismiss} aria-label="Hide getting started">Hide</button>
+        {!persist ? (
+          <button type="button" className={styles.ghost} onClick={onDismiss} aria-label="Hide getting started">Not now</button>
+        ) : null}
       </div>
       {/* Only the next step is open, so the inbox stays in view; the rest are one tap away. */}
       <div key={next.step} className={`${styles.nextStep} ${reveal.stagger}`}>

@@ -12,6 +12,7 @@ export function makeGuideClient(backend: string): GuideClient {
   return {
     get: async (path) => (await axios.get(`${backend}${path}`, { headers: headers() })).data,
     put: async (path, body) => (await axios.put(`${backend}${path}`, body, { headers: headers() })).data,
+    post: async (path, body) => (await axios.post(`${backend}${path}`, body, { headers: headers() })).data,
   }
 }
 

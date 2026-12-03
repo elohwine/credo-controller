@@ -533,7 +533,7 @@ export default function AppShellMobile({ children, inboxCount, minimalHeader = f
                     </Avatar>
                     <Box style={{ minWidth: 0, flex: 1 }}>
                       <Text size="xs" c="dimmed" lh={1} truncate>
-                        {contextLine ?? (orgLabel ? 'Organisation' : 'Personal')}
+                        {contextLine ?? (orgLabel ? 'Working as' : 'Your own space')}
                       </Text>
                       <Group gap={4} align="center" wrap="nowrap">
                         <Text size="sm" fw={650} truncate style={{ minWidth: 0 }}>

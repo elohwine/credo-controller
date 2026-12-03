@@ -47,7 +47,14 @@ export default function AccountSecurity() {
           ← Settings
         </Anchor>
         <Paper withBorder radius="md" p="lg" mb="lg">
-          <SignInMethods api={signInApi} surface="web" />
+          <SignInMethods
+            api={signInApi}
+            surface="web"
+            onSignInAgain={() => {
+              clearCurrentSession()
+              void router.replace('/auth/login')
+            }}
+          />
         </Paper>
         <Paper withBorder radius="md" p="lg" mb="lg">
           <Stack gap="sm">

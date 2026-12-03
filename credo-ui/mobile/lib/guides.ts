@@ -9,6 +9,7 @@ const headers = () => ({ Authorization: `Bearer ${getPersonalWalletToken() || ''
 export const guideClient: GuideClient = {
   get: async (path) => (await api.get(path, { headers: headers() })).data,
   put: async (path, body) => (await api.put(path, body, { headers: headers() })).data,
+  post: async (path, body) => (await api.post(path, body, { headers: headers() })).data,
 }
 
 export const TIP_KEYS: GuideKey[] = SECTION_TIP_KEYS

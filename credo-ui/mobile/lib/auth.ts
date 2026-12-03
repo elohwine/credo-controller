@@ -3,7 +3,13 @@
  */
 import { currentAccountId } from '../../shared/savedAccounts'
 import { resolveMobileApiBaseUrl } from './baseUrl'
-import { refreshMemberships } from '../../shared/organizationMemberships'
+import { beginGuideSession } from '../../shared/guides'
+import {
+  organizationToOpenAtSignIn,
+  readMemberships,
+  refreshMemberships,
+  rememberOpenedOrganization,
+} from '../../shared/organizationMemberships'
 import {
   isBoundTaskPath,
   readInboxTask,
@@ -391,6 +397,7 @@ export function applyPersonalWalletContext(token: string, tenantId?: string | nu
 
   localStorage.setItem('credoTenantId', normalizedTenantId)
   localStorage.setItem('tenantId', normalizedTenantId)
+  beginGuideSession()
   announceContextChanged()
 }
 
@@ -420,6 +427,7 @@ export function applyOrgContext({
   // features removed (migration 062) - no longer stored in localStorage
 
   if (orgRole && String(orgRole).trim().length > 0) localStorage.setItem('credoUserRole', orgRole)
+  if (mayOpenOrgContext(orgRole)) rememberOpenedOrganization(localStorage, getPersonalWalletToken(), orgId)
 
   if (workflowTypes && Array.isArray(workflowTypes)) {
     localStorage.setItem('credoActiveWorkflowTypes', JSON.stringify(workflowTypes))
@@ -629,5 +637,40 @@ export async function syncOrgContextFromServer(): Promise<boolean> {
   } catch (error) {
     console.warn('Could not reconcile organisation context with the server', error)
     return false
+  }
+}
+
+/**
+ * After sign-in an owner or admin lands in their organisation (the one used last), so their team's
+ * jobs, people and money are in front of them. Their own space stays one tap away in the account menu.
+ * Field workers stay in their own inbox. Returns the organisation's name when it was opened.
+ */
+export async function openOrganizationAfterSignIn(): Promise<string | null> {
+  if (typeof window === 'undefined' || getContextMode() === 'org') return null
+  const walletToken = getPersonalWalletToken()
+  if (!walletToken) return null
+  const target = organizationToOpenAtSignIn(localStorage, walletToken, readMemberships(localStorage, walletToken))
+  if (!target) return null
+  try {
+    const response = await fetch(`${resolveMobileApiBaseUrl()}/api/organizations/${encodeURIComponent(target.orgTenantId)}/switch`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${walletToken}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    if (!response.ok) return null
+    const switched = await response.json()
+    if (!switched?.token) return null
+    applyOrgContext({
+      orgId: target.orgTenantId,
+      orgName: switched.orgName || target.name,
+      orgToken: switched.token,
+      orgRole: switched.orgRole || target.role,
+      sector: switched.sector,
+      workflowTypes: switched.workflowTypes,
+    })
+    return switched.orgName || target.name
+  } catch (error) {
+    console.warn('Could not open the organisation after sign-in', error)
+    return null
   }
 }

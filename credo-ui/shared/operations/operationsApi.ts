@@ -140,6 +140,16 @@ export interface StoreFile {
   quotes: BillSummary[]
   invoices: BillSummary[]
   waitingToBook: PendingIntakeSummary[]
+  attendanceReports?: StoreAttendanceReport[]
+}
+
+export interface StoreAttendanceReport {
+  runId: string
+  reference: string
+  filename?: string
+  receivedAt?: string
+  waived?: boolean
+  reason?: string
 }
 
 export type JobSource = 'email' | 'office' | 'booking' | 'import'
@@ -1349,6 +1359,7 @@ export const LEAVE_WORDS: Record<string, string> = {
 export function jobLine(job: JobSummary, names: Record<string, string> = {}): string {
   return [
     job.scheduledDate || 'No date',
+    job.completedAt ? `Closed ${readableDate(job.completedAt)}` : '',
     job.assigneeId ? names[job.assigneeId] || 'Assigned' : 'Not assigned',
     job.vehicle,
   ]

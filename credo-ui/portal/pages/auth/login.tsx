@@ -28,16 +28,18 @@ import {
 import { IconAlertCircle, IconCheck, IconWallet, IconCopy, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 import { applyPersonalLogin } from '@/lib/personalSession'
+import { fetchOrganizations, switchOrganizationContext } from '@/utils/organizationContext'
+import { organizationToOpenAtSignIn } from '../../../shared/organizationMemberships'
 import { PIN_CHANGE_FLAG } from '../../../shared/security/AccountSecurity'
 import { SecretField, rememberSignInKind } from '../../../shared/security/SecretField'
 import { PRODUCT_NAME } from '@/utils/orgProfile'
 import { BrandMark } from '../../../shared/BrandMark'
 
-/** Only a path inside this site; anything else (another site, `//host`) goes home. */
+/** Only a path inside this site; anything else (another site, `//host`) opens Inbox, the same first screen as the phone. */
 function safeReturnUrl(value: unknown): string {
   return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')
     ? value
-    : '/'
+    : '/inbox'
 }
 
 export default function LoginPage() {
@@ -80,6 +82,23 @@ export default function LoginPage() {
   })
 
   const holderBackend = env.NEXT_PUBLIC_VC_REPO || 'http://localhost:3000'
+
+  /** An owner or admin lands in the organisation they used last. A field worker stays in their own space. */
+  const landInOrganization = async (token: string) => {
+    try {
+      const memberships = await fetchOrganizations(holderBackend, token)
+      const target = organizationToOpenAtSignIn(window.localStorage, token, memberships)
+      if (!target) return
+      await switchOrganizationContext({
+        backendUrl: holderBackend,
+        orgTenantId: target.orgTenantId,
+        orgName: target.name,
+        personalToken: token,
+      })
+    } catch {
+      /* Their own space stays open, and the account menu can switch. */
+    }
+  }
 
   useEffect(() => {
     if (!router.isReady || typeof window === 'undefined') return
@@ -137,6 +156,7 @@ export default function LoginPage() {
 
       // Store auth token and wallet info
       applyPersonalLogin(response.data, identifier)
+      if (!response.data?.mustChangePin) await landInOrganization(response.data.token)
 
       // Redirect to shop or dashboard; a temporary PIN must be replaced first.
       const returnUrl = safeReturnUrl(router.query.returnUrl)
@@ -221,10 +241,11 @@ export default function LoginPage() {
     }
   }
 
-  const completeLogin = (data: any, identifier?: string) => {
+  const completeLogin = async (data: any, identifier?: string) => {
     walletAttempt.current++
     if (pollTimer.current) clearTimeout(pollTimer.current)
     applyPersonalLogin(data, identifier)
+    if (!data?.mustChangePin && data?.token) await landInOrganization(data.token)
     setPendingSecondFactor(null)
     setSsiModalOpen(false)
     setSuccess(true)

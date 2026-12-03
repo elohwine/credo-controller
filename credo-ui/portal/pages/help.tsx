@@ -40,7 +40,7 @@ export default function HelpPage() {
             }}
             onOpenSetup={isOrg ? () => void router.push('/organization/setup') : undefined}
             onShowGuides={() => {
-              void showGuidesAgain(guides.mark).then(() =>
+              void guides.setGuideMode(true).then(() => showGuidesAgain(guides.mark)).then(() =>
                 notifications.show({ color: 'green', message: 'The guide is back at the top of Inbox, each section shows its tip again, and the tour is offered again.' }),
               )
             }}

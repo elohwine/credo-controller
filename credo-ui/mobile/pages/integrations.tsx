@@ -27,7 +27,7 @@ export default function IntegrationsPage() {
   const reason = typeof router.query.reason === 'string' ? router.query.reason : ''
   return (
     <AppShellMobile>
-      <Box p="md">
+      <Box p="md" data-tour="integrations">
         <Title order={3} fw={500}>
           Integrations
         </Title>

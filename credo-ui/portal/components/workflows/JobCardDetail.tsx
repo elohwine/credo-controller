@@ -64,6 +64,7 @@ import {
   holdIsLive,
   jobSheetEvidence,
   peopleOnJob,
+  isPracticeJob,
   jobHeading,
   jobSpecialInstructions,
   jobWorkLine,
@@ -89,6 +90,9 @@ import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
 import { canAddFilesForOthers, seesJobOffice, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../../shared/operations/EmailJobFiles'
+import { glowOnce } from '../../../shared/GuidedTour'
+import { GUIDE_HIGHLIGHTS } from '../../../shared/tours'
+import { PracticeJobBanner } from '../../../shared/operations/PracticeJobBanner'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../../shared/operations/openIntakeFile'
 
@@ -168,6 +172,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   useEffect(() => {
     setTab(initialTab === 'receipts' ? 'receipts' : 'details')
   }, [initialTab, job?.id])
+
+  useEffect(() => {
+    if (!opened || !job?.id) return
+    glowOnce(`job-open:${job.id}`, [GUIDE_HIGHLIGHTS.task])
+  }, [opened, job?.id])
 
   useEffect(() => {
     if (!opened || !backend) return
@@ -640,6 +649,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       padding="xl"
     >
       <Stack gap="sm" mb="md">
+        {isPracticeJob(input) && <PracticeJobBanner />}
         {job?.status === 'paused' && <Text fw={600}>Next step</Text>}
         {job?.status === 'paused' && (childWait || waitingFor[pauseReason]) && (
           <Text size="sm" c="dimmed">
@@ -672,6 +682,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             purchaseReceipts={purchaseReceiptsFromHandoffs(state?.handoffs)}
             resume={resumeWithOrgToken}
             onRefresh={onRefresh}
+            siteAddress={typeof input.location === 'string' ? input.location : undefined}
+            office={jobOffice}
           />
         )}
         {job?.status === 'failed' && (

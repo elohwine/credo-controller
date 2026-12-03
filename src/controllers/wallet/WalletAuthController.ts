@@ -440,7 +440,7 @@ export class WalletAuthController extends Controller {
   public async startContactChange(
     @Request() request: ExRequest,
     @Body() body: { kind: 'phone' | 'email'; value: string },
-  ): Promise<{ changeId: string; sentTo: string; expiresAt: string }> {
+  ): Promise<{ changeId: string; sentTo: string; expiresAt: string; joins?: { needsSecret: boolean } }> {
     const user = (request as ExRequest & { user?: { id?: string; orgRole?: string } }).user
     if (!user?.id) throw new StatusException('Sign in required', 401)
     if (user.orgRole) throw new StatusException('Switch to your personal account to change how you sign in.', 403)
@@ -448,18 +448,28 @@ export class WalletAuthController extends Controller {
     return this.ssiAuthService.startContactChange(user.id, body.kind, body.value)
   }
 
-  /** Finishes the change with the code that was sent and the person's current PIN or password. */
+  /**
+   * Finishes the change with the code that was sent and the person's current PIN or password.
+   * When the phone or email opens another account of theirs, `otherPin` is that account's PIN or
+   * password and the two accounts become one. `signInAgain` means the other account was kept.
+   */
   @Post('/contact/finish')
   @Security('jwt')
   public async finishContactChange(
     @Request() request: ExRequest,
-    @Body() body: { changeId: string; code: string; pin: string },
-  ): Promise<{ kind: 'phone' | 'email' }> {
+    @Body() body: { changeId: string; code: string; pin: string; otherPin?: string },
+  ): Promise<{ kind: 'phone' | 'email'; joined?: boolean; signInAgain?: boolean }> {
     const user = (request as ExRequest & { user?: { id?: string; orgRole?: string } }).user
     if (!user?.id) throw new StatusException('Sign in required', 401)
     if (user.orgRole) throw new StatusException('Switch to your personal account to change how you sign in.', 403)
     try {
-      return await this.ssiAuthService.finishContactChange(user.id, body?.changeId, body?.code, body?.pin)
+      return await this.ssiAuthService.finishContactChange(
+        user.id,
+        body?.changeId,
+        body?.code,
+        body?.pin,
+        body?.otherPin,
+      )
     } catch (e: any) {
       if (e instanceof PinLockedError) throw new StatusException(e.message, 429)
       throw e

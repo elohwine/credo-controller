@@ -82,6 +82,41 @@ export function persistMemberships(
   }
 }
 
+const LAST_ORG_PREFIX = 'credentisLastOrg:'
+const OPENABLE_ROLES = new Set(['owner', 'admin'])
+
+/** Owners and admins open the organisation itself; other members only get a one-item pass. */
+export function membershipOpensOrganization(membership: Pick<OrganizationMembership, 'role' | 'canOpenOrgContext'>): boolean {
+  return membership.canOpenOrgContext ?? OPENABLE_ROLES.has(String(membership.role || '').toLowerCase())
+}
+
+/** Kept per account, so the next sign-in opens the organisation this person used last. */
+export function rememberOpenedOrganization(storage: MembershipStorage, token: string | null, orgTenantId: string): void {
+  const account = membershipAccount(token)
+  if (!account || !orgTenantId) return
+  try {
+    storage.setItem(LAST_ORG_PREFIX + account, orgTenantId)
+  } catch {
+    /* only a preference */
+  }
+}
+
+/**
+ * The organisation an owner or admin lands in after signing in: the one used last, else the first
+ * one they can open. Null for a person who only works in organisations (field workers stay in their inbox).
+ */
+export function organizationToOpenAtSignIn(
+  storage: MembershipStorage,
+  token: string | null,
+  memberships: OrganizationMembership[],
+): OrganizationMembership | null {
+  const openable = memberships.filter(membershipOpensOrganization)
+  if (!openable.length) return null
+  const account = membershipAccount(token)
+  const last = account ? storage.getItem(LAST_ORG_PREFIX + account) : null
+  return openable.find((membership) => membership.orgTenantId === last) || openable[0]
+}
+
 export async function refreshMemberships(
   storage: MembershipStorage,
   token: string,

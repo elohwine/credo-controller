@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Button, Container, Group, Paper, Select, Stack, Text, TextInput, Title } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import Layout from '@/components/Layout'
+import { SectionTip } from '@/components/guides/SectionGuides'
 import OfferOptIn from '@/components/discover/OfferOptIn'
 import RequestSheet from '@/components/requests/RequestSheet'
 import { feedback } from '@/lib/feedback'
@@ -175,6 +176,7 @@ export default function DiscoverPage() {
             <Title order={2}>Discover services</Title>
             <Text size="sm" c="dimmed">Find a business and ask for a service. You do not have to belong to one.</Text>
           </div>
+          <SectionTip tip="tip_network" />
           <Paper withBorder radius="md" p="md">
             <Stack gap="sm">
               <Text fw={600}>What do you need?</Text>

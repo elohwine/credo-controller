@@ -42,6 +42,10 @@ export interface JobIntakeInput {
   priority?: 'urgent' | 'out_of_hours' | 'normal'
   requireConcealedWorkPhoto?: boolean
   sourceType?: 'manual' | 'email' | 'import'
+  /** A practice job uses the real steps and never bills, pays or counts. */
+  practice?: boolean
+  /** The person this practice job belongs to. */
+  practiceFor?: string
   /** Name of the worker in the old system, for a job brought in from a file. Not a team member. */
   importedWorkerName?: string
   /** What the old system said about the job, kept so nothing in the file is lost. */

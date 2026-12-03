@@ -1,5 +1,7 @@
 import { fieldStageOutcome, jobClientWait } from '../../shared/fieldJobOutcomes'
 
+export { PRACTICE_JOB_NOTICE, PRACTICE_JOB_STEPS } from '../../shared/operations/practiceJobCopy'
+
 type ActivityDetails = Record<string, any>
 
 type InboxLikeItem = {
@@ -125,6 +127,7 @@ export const FEPT_WAITING_LABEL: Record<string, string> = {
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
   await_completion_review: 'Work review',
+  await_attendance_report: 'Contractor attendance report',
   await_acknowledgement: 'Sign-off',
   await_job_price: 'The price for the client',
   await_payout_release: 'Worker payout',
@@ -918,15 +921,16 @@ export type JobStagePerson = { userId: string; role?: string; displayName?: stri
 const JOB_PROGRESS_STAGES: Array<Omit<JobStageView, 'status'>> = [
   { key: 'REQUEST_CREATED', label: 'Job created', proof: 'Record' },
   { key: 'ASSIGNED', label: 'Assigned', proof: 'SSI', stageAction: 'assign_field_worker' },
-  { key: 'IN_PROGRESS', label: 'Job started', proof: 'SSI', stageAction: 'start_job' },
   { key: 'ARRIVAL', label: 'Arrived on site', proof: 'Record', stageAction: 'confirm_arrival' },
   { key: 'SITE_INSPECTION', label: 'Site inspection', proof: 'Record', stageAction: 'inspect_site' },
   { key: 'RISK_ASSESSMENT', label: 'Safety check (field worker)', proof: 'Record', stageAction: 'assess_risk' },
   { key: 'BEFORE_EVIDENCE', label: 'Before photos', proof: 'SSI', stageAction: 'capture_evidence' },
+  { key: 'IN_PROGRESS', label: 'Job started', proof: 'SSI', stageAction: 'start_job' },
   { key: 'RECEIPTS', label: 'Receipts for materials (or none)', proof: 'OID4VCI', stageAction: 'capture_evidence' },
   { key: 'WORK', label: 'Work in progress', proof: 'Record', stageAction: 'start_job' },
   { key: 'EVIDENCE_CAPTURED', label: 'After photos (work done)', proof: 'SSI', stageAction: 'capture_evidence' },
   { key: 'COMPLETION_REVIEW', label: 'Work review', proof: 'Record', stageAction: 'review_completion' },
+  { key: 'ATTENDANCE_REPORT', label: 'Contractor attendance report', proof: 'Record' },
   { key: 'ACKNOWLEDGED', label: 'Sign-off', proof: 'OIDC4VP', stageAction: 'acknowledge_execution' },
   { key: 'CLIENT_INVOICE', label: 'Client invoice', proof: 'OID4VCI' },
   {
@@ -979,6 +983,7 @@ export function feptStages(stage?: string, output?: any): JobStageView[] {
     WORK: afterDone,
     EVIDENCE_CAPTURED: afterDone,
     COMPLETION_REVIEW: jobCheckpointDone(output, 'completion_review') || idx >= jobEngineIndex('ACKNOWLEDGED'),
+    ATTENDANCE_REPORT: Boolean(output?.attendanceReport?.receivedAt || output?.attendanceReport?.waived),
     ACKNOWLEDGED: idx >= jobEngineIndex('ACKNOWLEDGED'),
     CLIENT_INVOICE:
       Boolean(output?.startedWorkflows?.['tpl-payment-collection']) || idx >= jobEngineIndex('PAYMENT_TRIGGERED'),
@@ -987,7 +992,16 @@ export function feptStages(stage?: string, output?: any): JobStageView[] {
     RECONCILED: idx >= jobEngineIndex('RECONCILED'),
   }
   let activeAssigned = false
-  return JOB_PROGRESS_STAGES.map((item) => {
+  const legacyOrder = [
+    'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL', 'SITE_INSPECTION', 'RISK_ASSESSMENT',
+    'BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
+    'CLIENT_INVOICE', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED',
+  ]
+  const byKey = new Map(JOB_PROGRESS_STAGES.map((item) => [item.key, item]))
+  const stages = (output?.checksBeforeStart ? JOB_PROGRESS_STAGES.map((item) => item.key) : legacyOrder)
+    .map((key) => byKey.get(key))
+    .filter((item): item is Omit<JobStageView, 'status'> => Boolean(item))
+  return stages.map((item) => {
     const outcome = fieldStageOutcome(item.key, output)
     if (outcome) return { ...item, ...outcome }
     if (done[item.key]) return { ...item, status: 'done' }

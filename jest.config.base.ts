@@ -12,6 +12,7 @@ const config: Config.InitialOptions = {
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
     '^webcrypto-core$': '<rootDir>/node_modules/webcrypto-core/build/webcrypto-core.js',
+    '^react$': '<rootDir>/tests/utils/reactStub.ts',
   },
   transformIgnorePatterns: ['/node_modules/'],
   coveragePathIgnorePatterns: ['/build/', '/node_modules/', '/__tests__/', 'tests'],

@@ -30,6 +30,7 @@ import {
   type GuideProgress,
   type HolderSettings,
 } from '../../services/GuideProgressService'
+import { practiceJobService, type PracticeJobResult } from '../../services/PracticeJobService'
 import {
   clampDoneDays,
   finishedOutcome,
@@ -595,9 +596,43 @@ export class WalletCredentialsController extends Controller {
   ): Promise<GuideProgress> {
     const owner = this.guideOwner(request)
     try {
+      if (key === 'guide_mode') return guideProgressService.setMode(owner, body?.status !== 'dismissed')
       return guideProgressService.set(owner, key, body?.status)
     } catch (error: any) {
       throw new StatusException(error?.message || 'Invalid guide update', 400)
+    }
+  }
+
+  /** Starts this person's practice job, or returns the one already open. */
+  @Post('/practice-job')
+  @Security('jwt', [SCOPES.TENANT_AGENT])
+  @Security('jwt', ['wallet'])
+  public async startPracticeJob(
+    @Request() request: ExRequest,
+    @Body() body: { orgTenantId: string },
+  ): Promise<PracticeJobResult> {
+    const orgTenantId = String(body?.orgTenantId || '').trim()
+    if (!orgTenantId) throw new StatusException('Choose an organisation', 400)
+    try {
+      return await practiceJobService.start(this.guideOwner(request), orgTenantId)
+    } catch (error: any) {
+      throw new StatusException(error?.message || 'The practice job could not be started', 400)
+    }
+  }
+
+  /** Cancels this person's open practice job. */
+  @Delete('/practice-job')
+  @Security('jwt', [SCOPES.TENANT_AGENT])
+  @Security('jwt', ['wallet'])
+  public async cancelPracticeJob(
+    @Request() request: ExRequest,
+    @Query() orgTenantId: string,
+  ): Promise<{ cancelled: boolean }> {
+    if (!String(orgTenantId || '').trim()) throw new StatusException('Choose an organisation', 400)
+    try {
+      return practiceJobService.cancel(this.guideOwner(request), orgTenantId)
+    } catch (error: any) {
+      throw new StatusException(error?.message || 'The practice job could not be cancelled', 400)
     }
   }
 

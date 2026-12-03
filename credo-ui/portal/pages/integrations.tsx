@@ -29,7 +29,7 @@ export default function IntegrationsPage() {
         <title>{`Integrations | ${PRODUCT_NAME} Portal`}</title>
       </Head>
       <Stack gap="lg" p={{ base: 'sm', sm: 'lg' }} maw={1100}>
-        <div>
+        <div data-tour="integrations">
           <Title order={2}>Integrations</Title>
           <Text size="sm" c="dimmed" mt={4}>
             The systems you already use, whether each one is healthy, and which jobs each one still keeps.

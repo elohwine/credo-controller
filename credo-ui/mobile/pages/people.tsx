@@ -25,7 +25,7 @@ export default function PeoplePage() {
   return (
     <AppShellMobile>
       <Box p="md">
-        <Title order={3} fw={500}>
+        <Title order={3} fw={500} data-tour="team">
           HR operations
         </Title>
         <Text size="sm" c="dimmed" mb="md">

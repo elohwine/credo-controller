@@ -167,6 +167,12 @@ On Home, next to Scan, Receive, Pay and Share, there is **Request**. On the webs
 
 ---
 
+## Signing in (2026-12-03)
+
+An owner or admin opens in the organisation they last used. The line says Working as. Your own space is one tap away. A field worker stays in their own space and finds jobs in Inbox.
+
+The guide stays until the steps are finished and the practice job is done. Do not show again is the only way to hide it. A new job glows until they tap it open. A practice job walks the real job steps and never bills, pays or counts.
+
 ## 📊 Pilot Feedback Form
 
 Collect weekly feedback:

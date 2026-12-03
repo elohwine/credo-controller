@@ -8,6 +8,8 @@
 
 import { fieldStageOutcome, jobClientWait } from '../../../shared/fieldJobOutcomes'
 
+export { PRACTICE_JOB_NOTICE, PRACTICE_JOB_STEPS } from '../../../shared/operations/practiceJobCopy'
+
 export type StageStatus = 'done' | 'active' | 'pending' | 'skipped' | 'held'
 
 export type FinanceStageDef = {
@@ -229,14 +231,13 @@ export function requisitionNextStep(status: unknown, signMode?: 'one' | 'both'):
 }
 
 /**
- * FEPT timeline. The worker heads out, proves arrival, then the site is checked and the safety
- * check is done, then the photos. `workflowStage` stays ASSIGNED until the worker heads out and
- * IN_PROGRESS through arrival, the checks and the photos, so those milestones come from the run output.
+ * FEPT timeline. A new job arrives, checks the site, does the safety check and takes the before
+ * photos, and only then is the job started. The store's attendance report comes in before sign-off.
+ * A job already underway keeps the older order (start, then arrival).
  */
 export const FEPT_STAGES: FinanceStageDef[] = [
   { key: 'REQUEST_CREATED', label: 'Job created', proof: 'Record', vcType: 'RequisitionVC' },
   { key: 'ASSIGNED', label: 'Assigned', proof: 'SSI', vcType: 'AssignmentVC', stageAction: 'assign_field_worker' },
-  { key: 'IN_PROGRESS', label: 'Job started', proof: 'SSI', vcType: 'ExecutionProofVC', stageAction: 'start_job' },
   { key: 'ARRIVAL', label: 'Arrived on site', proof: 'Record', vcType: 'ArrivalProof', stageAction: 'confirm_arrival' },
   {
     key: 'SITE_INSPECTION',
@@ -259,6 +260,7 @@ export const FEPT_STAGES: FinanceStageDef[] = [
     vcType: 'EvidenceBundleVC',
     stageAction: 'capture_evidence',
   },
+  { key: 'IN_PROGRESS', label: 'Job started', proof: 'SSI', vcType: 'ExecutionProofVC', stageAction: 'start_job' },
   {
     key: 'RECEIPTS',
     label: 'Receipts for materials (or none)',
@@ -280,6 +282,12 @@ export const FEPT_STAGES: FinanceStageDef[] = [
     proof: 'Record',
     vcType: 'ReviewRecord',
     stageAction: 'review_completion',
+  },
+  {
+    key: 'ATTENDANCE_REPORT',
+    label: 'Contractor attendance report',
+    proof: 'Record',
+    vcType: 'AttendanceReport',
   },
   {
     key: 'ACKNOWLEDGED',
@@ -480,6 +488,7 @@ export function feptStages(stage?: string, output?: any): FinanceStageView[] {
     // The work happens between the BEFORE and AFTER checkpoints; it ends when AFTER evidence is captured.
     WORK: afterDone,
     COMPLETION_REVIEW: checkpointDone(output, 'completion_review') || idx >= engineIndex('ACKNOWLEDGED'),
+    ATTENDANCE_REPORT: Boolean(output?.attendanceReport?.receivedAt || output?.attendanceReport?.waived),
     EVIDENCE_CAPTURED: afterDone,
     // The client is invoiced at sign-off; a job with no client or no payment setup has no invoice.
     CLIENT_INVOICE:
@@ -489,7 +498,17 @@ export function feptStages(stage?: string, output?: any): FinanceStageView[] {
     RECEIPT_ISSUED: idx >= engineIndex('RECEIPT_ISSUED') || output?.receipt?.status === 'not_needed',
   }
   let activeAssigned = false
-  return FEPT_STAGES.map((item) => {
+  // Jobs already underway keep the order they started with: start, then arrival.
+  const legacyOrder = [
+    'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL', 'SITE_INSPECTION', 'RISK_ASSESSMENT',
+    'BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
+    'CLIENT_INVOICE', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED',
+  ]
+  const byKey = new Map(FEPT_STAGES.map((item) => [item.key, item]))
+  const stages = (output?.checksBeforeStart ? FEPT_STAGES.map((item) => item.key) : legacyOrder)
+    .map((key) => byKey.get(key))
+    .filter((item): item is FinanceStageDef => Boolean(item))
+  return stages.map((item) => {
     const outcome = fieldStageOutcome(item.key, output)
     if (outcome) return { ...item, ...outcome }
     const isDone = item.key in done ? done[item.key] : idx >= engineIndex(item.key)
@@ -514,6 +533,7 @@ export const JOB_WAITING_LABEL: Record<string, string> = {
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
   await_completion_review: 'Work review',
+  await_attendance_report: 'Contractor attendance report',
   await_acknowledgement: 'Sign-off',
   await_job_price: 'The price for the client',
   await_payout_release: 'Worker payout',

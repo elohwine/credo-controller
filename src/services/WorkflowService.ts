@@ -92,6 +92,7 @@ ActionRegistry.register('field.trigger_payment', FieldExecutionActions.triggerPa
 ActionRegistry.register('field.payment.trigger', FieldExecutionActions.triggerPayment) // legacy alias
 ActionRegistry.register('field.mark_receipt_issued', FieldExecutionActions.markReceiptIssued)
 ActionRegistry.register('field.reconcile', FieldExecutionActions.reconcile)
+ActionRegistry.register('field.record_attendance_report', FieldExecutionActions.recordAttendanceReport)
 
 // Note: workflow.trigger is registered after WorkflowService class definition
 
@@ -205,7 +206,7 @@ export class WorkflowService {
     }
 
     // Reject a bad checkpoint submission while the run is still paused (it must not fail the run).
-    FieldExecutionActions.prepareResume(runId, resumeData, actedByUserId)
+    await FieldExecutionActions.prepareResume(runId, resumeData, actedByUserId)
     if (actedByUserId) {
       resumeData = { ...(resumeData && typeof resumeData === 'object' ? resumeData : {}), actedByUserId }
     }

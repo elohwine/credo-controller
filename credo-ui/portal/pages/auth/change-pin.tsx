@@ -12,7 +12,7 @@ import { ChangePinForm, PIN_CHANGE_FLAG } from '../../../shared/security/Account
 function safeReturnUrl(value: unknown): string {
   return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/auth')
     ? value
-    : '/'
+    : '/inbox'
 }
 
 /**

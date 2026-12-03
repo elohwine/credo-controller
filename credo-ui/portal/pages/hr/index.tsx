@@ -121,7 +121,7 @@ export default function HRHub() {
 
       <Stack gap="lg" p={{ base: 'sm', sm: 'lg' }}>
         <div>
-          <Title order={2}>Team</Title>
+          <Title order={2} data-tour="team">Team</Title>
           <Text size="sm" c="dimmed" mt={4}>
             The people who work for {org?.name || 'this organisation'}: their details, what they can do in the app, and what is waiting on them.
           </Text>

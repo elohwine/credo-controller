@@ -193,6 +193,16 @@ export interface StoreFile {
   quotes: BillSummary[]
   invoices: BillSummary[]
   waitingToBook: PendingIntakeSummary[]
+  attendanceReports: StoreAttendanceReport[]
+}
+
+export interface StoreAttendanceReport {
+  runId: string
+  reference: string
+  filename?: string
+  receivedAt?: string
+  waived?: boolean
+  reason?: string
 }
 
 export interface VanRecord {
@@ -367,6 +377,7 @@ export class OperationsRegisterService {
       if (normalizeWorkflowTypeAlias(workflowType) !== FIELD_JOB_TEMPLATE) continue
       const run = { status: row.status, input: parse(row.input), output: parse(row.output) }
       const input = fieldJobInput(run)
+      if (input.practice === true || input.practice === 1) continue
       // Jobs saved before store numbers had their own field put the store in the PO box.
       const po = clean(input.poNumber, 120)
       const storeNumber =
@@ -933,7 +944,34 @@ export class OperationsRegisterService {
       quotes: bills.filter((bill) => bill.kind === 'quote'),
       invoices: bills.filter((bill) => bill.kind === 'invoice'),
       waitingToBook: waiting.map(({ storeNumber: _store, ...item }) => item),
+      attendanceReports: this.attendanceReports(orgTenantId, jobs),
     }
+  }
+
+  /** Contractor attendance reports filed on this store's jobs. */
+  private attendanceReports(orgTenantId: string, jobs: JobSummary[]): StoreAttendanceReport[] {
+    if (jobs.length === 0) return []
+    const byId = new Map(jobs.map((job) => [job.runId, job]))
+    const rows = this.db
+      .prepare(
+        `SELECT id, output FROM workflow_runs WHERE tenant_id = ? AND id IN (${jobs.map(() => '?').join(',')})`,
+      )
+      .all(orgTenantId, ...jobs.map((job) => job.runId)) as Array<{ id: string; output?: string }>
+    const reports: StoreAttendanceReport[] = []
+    for (const row of rows) {
+      const report = (parse(row.output) as { attendanceReport?: Record<string, unknown> } | undefined)?.attendanceReport
+      if (!report?.receivedAt && !report?.waived) continue
+      const job = byId.get(row.id)
+      reports.push({
+        runId: row.id,
+        reference: job?.reference || job?.poNumber || row.id,
+        filename: typeof report.filename === 'string' ? report.filename : undefined,
+        receivedAt: typeof report.receivedAt === 'string' ? report.receivedAt : undefined,
+        waived: report.waived === true,
+        reason: typeof report.reason === 'string' ? report.reason : undefined,
+      })
+    }
+    return reports
   }
 
   // ─── Attendants ────────────────────────────────────────────────────────

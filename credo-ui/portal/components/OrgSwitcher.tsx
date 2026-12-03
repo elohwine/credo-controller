@@ -8,8 +8,9 @@ import { clearPortalTask, CONTEXT_UPDATED_EVENT, OPEN_ORG_SWITCHER_EVENT } from 
 import { roleLabel } from '../../shared/orgPeople'
 import { beginAddAccount, currentAccountId, isSavedAccountsKey, isSessionStorageKey, listSavedAccounts, loadSavedAccountNames, rememberCurrentAccount, restoreAccount } from '@/lib/savedAccounts'
 import { isOrgContextActive } from '@/utils/portalTenant'
+import { getPortalTaskPass } from '@/utils/organizationContext'
 import { captureOrganizationSwitchContext } from '../../shared/taskContext'
-import { readMemberships, persistMemberships, refreshMemberships } from '../../shared/organizationMemberships'
+import { persistMemberships, readMemberships, refreshMemberships, rememberOpenedOrganization } from '../../shared/organizationMemberships'
 import { EnvContext } from '@/pages/_app'
 
 export interface OrgInfo {
@@ -175,7 +176,14 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
         setOrganizations(orgs)
 
         const current = getActiveOrg()
-        if (current && !orgs.some((org: OrgInfo) => org.orgTenantId === current.orgTenantId && canOpenOrg(org))) {
+        const taskPass = getPortalTaskPass()
+        // A field worker cannot open the organisation, but a task pass is the session for the one
+        // job they just opened. The phone keeps that pass (auth.ts syncOrgContextFromServer).
+        if (
+          current &&
+          taskPass?.orgId !== current.orgTenantId &&
+          !orgs.some((org: OrgInfo) => org.orgTenantId === current.orgTenantId && canOpenOrg(org))
+        ) {
           clearActiveOrg()
           localStorage.removeItem('credoOrgName')
           localStorage.removeItem('credoTenantSector')
@@ -294,6 +302,7 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
           localStorage.setItem('tenantId', org.orgTenantId)
           localStorage.setItem('credoOrgName', org.name)
           persistOrganizationsToCache([org, ...organizations.filter((entry) => entry.orgTenantId !== org.orgTenantId)])
+          if (canOpenOrg(org)) rememberOpenedOrganization(localStorage, getPersonalToken(), org.orgTenantId)
           window.dispatchEvent(new Event('credo:workflow-context-updated'))
           setActiveOrg(org)
           router.reload()
@@ -335,6 +344,7 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
       }
 
       persistOrganizationsToCache([org, ...organizations.filter((entry) => entry.orgTenantId !== org.orgTenantId)])
+      if (canOpenOrg(org)) rememberOpenedOrganization(localStorage, personalToken, org.orgTenantId)
       // Chosen in the account picker, so it is no longer a one-task switch.
       clearPortalTask()
 
@@ -433,11 +443,14 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
         >
           <Group gap="xs" wrap="nowrap">
             {currentIcon}
-            {!compact && (
-              <Text size="sm" fw={500} lineClamp={1} style={{ maxWidth: 170 }}>
+            <Box style={{ minWidth: 0 }}>
+              <Text size="xs" c="dimmed" lh={1.1}>
+                {activeOrg ? 'Working as' : 'Your own space'}
+              </Text>
+              <Text size="sm" fw={500} lineClamp={1} style={{ maxWidth: compact ? 120 : 170 }}>
                 {currentLabel}
               </Text>
-            )}
+            </Box>
             {activeOrg && (
               <Badge size="xs" variant="light" color="blue">
                 {roleLabel(activeOrg.role)}

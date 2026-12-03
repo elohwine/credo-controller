@@ -73,7 +73,7 @@ export function bestEmailDescription(messages: JobEmailInput[]): string | undefi
  * The reading of an email's files the jobs currently hold. Raise it when the rules change (a format
  * that was skipped, a limit that was too small) and the next mailbox read checks every job again.
  */
-export const EMAIL_FILES_READING = 7
+export const EMAIL_FILES_READING = 8
 
 export const JOB_FILE_LIMITS = {
   /** One file. A phone photo or a scanned PO fits; a long video does not. */

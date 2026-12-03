@@ -133,6 +133,7 @@ import {
   jobWorkLine,
   jobSpecialInstructions,
   jobSourceWords,
+  isPracticeJob,
   jobSheetEvidence,
   liveHoldOf,
   purchaseReceiptsFromHandoffs,
@@ -149,6 +150,9 @@ import {
   type JobSheetPhoto,
   type StageMediaItem,
 } from '@/lib/jobAuditTrail'
+import { glowOnce } from '../../shared/GuidedTour'
+import { GUIDE_HIGHLIGHTS } from '../../shared/tours'
+import { PracticeJobBanner } from '../../shared/operations/PracticeJobBanner'
 import { relatedWorkLine, requestStatusWords } from '@/lib/uxCopy'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { captureHashedPhoto } from '@/lib/evidenceHash'
@@ -1981,6 +1985,7 @@ export default function FinancePage() {
   // Who fixes the problem when the job is put on hold. The organisation by default.
   const [cpFixBy, setCpFixBy] = useState<SafetyHoldFixBy>('organisation')
   const [cpSiteCode, setCpSiteCode] = useState('')
+  const [cpOffSiteReason, setCpOffSiteReason] = useState('')
   // Arrival: which site the worker says they are at, and what the map said about the phone's position.
   const [cpSite, setCpSite] = useState('')
   const [cpSiteStores, setCpSiteStores] = useState<StoreSummary[]>([])
@@ -2015,6 +2020,10 @@ export default function FinancePage() {
     const token = getPreferredToken()
     return token ? operationsApi(API_BASE_URL, token) : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFieldRun?.id])
+  useEffect(() => {
+    if (!selectedFieldRun?.id) return
+    glowOnce(`job-open:${selectedFieldRun.id}`, [GUIDE_HIGHLIGHTS.task])
   }, [selectedFieldRun?.id])
   const refreshSelectedFieldRun = async () => {
     const runId = normalizeRunId(String(selectedFieldRun?.id || ''))
@@ -4718,7 +4727,11 @@ export default function FinancePage() {
         }
         const chosen = arrivalSites.find((item) => item.value === cpSite)
         const site = chosen ? { name: chosen.name, address: chosen.value } : undefined
-        payload = { arrival: siteCode ? { qrToken: siteCode, site } : { gps, site } }
+        const offSiteReason = cpOffSiteReason.trim()
+        const officeAccept = offSiteReason && seesJobOffice(getOrgRoleClaim())
+          ? { acceptedOffSite: true, offSiteReason }
+          : {}
+        payload = { arrival: siteCode ? { qrToken: siteCode, site, ...officeAccept } : { gps, site, ...officeAccept } }
       }
 
       const { data } = await api.post(`/workflows/runs/${encodeURIComponent(normalizedRunId)}/resume`, payload, {
@@ -8542,7 +8555,11 @@ export default function FinancePage() {
                               distanceMeters: cpSiteResult.distanceMeters,
                               atSite: cpSiteResult.atSite,
                               approximate: cpSiteResult.approximate,
-                            })} (checked on the map)`
+                            })} (checked on the map)${
+                              cpSiteResult.atSite === false && !cpSiteResult.approximate
+                                ? ' The office can accept this arrival with a reason.'
+                                : ''
+                            }`
                           : `${cpSiteResult.reason || 'The map could not place this address.'} You can still confirm arrival.`}
                       </Alert>
                     )}
@@ -8551,6 +8568,14 @@ export default function FinancePage() {
                       value={cpSiteCode}
                       onChange={(e) => setCpSiteCode(e.currentTarget.value)}
                     />
+                    {seesJobOffice(getOrgRoleClaim()) && (
+                      <TextInput
+                        label="Accept away from the site (office only)"
+                        description="A reason is required when the phone is not at the site."
+                        value={cpOffSiteReason}
+                        onChange={(e) => setCpOffSiteReason(e.currentTarget.value)}
+                      />
+                    )}
                   </>
                 )}
                 {reason === 'await_completion_review' && (
@@ -8731,6 +8756,9 @@ export default function FinancePage() {
         radius="lg"
         styles={{ content: { borderRadius: '16px 16px 0 0' } }}
       >
+        {selectedFieldRun && isPracticeJob(selectedFieldRun.output?.workflowInput || selectedFieldRun.input) && (
+          <PracticeJobBanner />
+        )}
         {feptActionLoading && !fieldStepSavedRunId && (
           <Alert color="blue" mb="md" role="status" aria-live="polite" aria-busy="true" icon={<Loader size="sm" />}>
             Updating this job and loading its next step. Please stay here until it is ready.

@@ -65,7 +65,7 @@ export const TOURS: TourDef[] = [
       {
         target: 'inbox',
         title: 'Inbox',
-        body: 'Tasks, cards and requests that need you land here. The number shows how many are new.',
+        body: 'Jobs given to you, including a practice job, land here. The number shows how many are new.',
       },
       {
         target: 'scan',
@@ -75,8 +75,8 @@ export const TOURS: TourDef[] = [
       },
       {
         target: 'account',
-        title: 'Your account or your organisation',
-        body: 'Switch between your own account and the organisation you work for here.',
+        title: 'Working as',
+        body: 'This says Working as and the organisation, or Your own space. Switch between them here.',
       },
       {
         target: 'help',
@@ -180,7 +180,7 @@ export const TOURS: TourDef[] = [
       {
         target: 'job-sheet',
         title: 'The steps on a job',
-        body: 'Start the job, say when you arrive, add photos and receipts, then mark it done.',
+        body: 'Start the job, say when you arrive, add photos and receipts, then mark it done. A practice job uses these same steps.',
       },
     ],
   },
@@ -225,6 +225,73 @@ const TIP_TOURS: Partial<Record<TipKey, TourKey[]>> = {
   tip_books: ['tour_money'],
   tip_integrations: ['tour_money'],
   tip_requests: ['tour_requests'],
+}
+
+/** One glowing step from the getting-started guide. Same ring as the tours. */
+export const GUIDE_HIGHLIGHTS = {
+  account: {
+    target: 'account',
+    title: 'Working as',
+    body: 'This says Working as and the organisation, or Your own space. Switch here. Your own cards stay one tap away.',
+  },
+  inbox: {
+    target: 'inbox',
+    title: 'Inbox',
+    body: 'Jobs given to you wait here. A practice job is marked Practice. Open it and walk the steps.',
+  },
+  practice: {
+    target: 'practice-card',
+    title: 'Your practice job',
+    body: 'Open this card. Nothing is billed or paid. The steps are the same as a real job.',
+  },
+  sheet: {
+    target: 'practice-job',
+    title: 'Practice job',
+    body: 'Walk these steps. Nothing is billed, paid or reported. A real job uses the same ones.',
+  },
+  team: {
+    target: 'team',
+    title: 'Your team',
+    body: 'Add the people who do the jobs. They get a staff card, and their jobs arrive in Inbox.',
+  },
+  mailbox: {
+    target: 'integrations',
+    title: 'The jobs mailbox',
+    body: 'Integrations is where the jobs mailbox is connected. Sign in as the mailbox. Emails to it become jobs.',
+  },
+  tapOpen: {
+    target: 'job-alert',
+    title: 'Tap to open',
+    body: 'A new job is waiting. Tap the card to open it and do the step.',
+  },
+  task: {
+    target: 'job-sheet',
+    title: 'This step',
+    body: 'Tap the step to do it. A practice job uses the same steps, and nothing is billed or paid.',
+  },
+}
+
+/** First time a section opens, point at the control on that page. */
+export const SECTION_GLOWS: Partial<Record<TipKey, { target: string; title: string; body: string }>> = {
+  tip_home: GUIDE_HIGHLIGHTS.account,
+  tip_inbox: GUIDE_HIGHLIGHTS.inbox,
+  tip_people: GUIDE_HIGHLIGHTS.team,
+  tip_integrations: GUIDE_HIGHLIGHTS.mailbox,
+  tip_scan: {
+    target: 'scan',
+    title: 'Scan',
+    body: 'Point the camera at a QR code. You see who is asking before anything is shared.',
+  },
+}
+
+/** The glow on a new job card. A practice job uses the practice card, which is already on the inbox. */
+export function jobAlertHighlight(practice: boolean): { target: string; title: string; body: string } {
+  if (!practice) return GUIDE_HIGHLIGHTS.tapOpen
+  return {
+    target: 'practice-card',
+    title: 'Tap to open',
+    body: 'A practice job is waiting. Tap the card to open it. Nothing is billed or paid.',
+  }
 }
 
 export function tourTarget(id: string): string {

@@ -115,6 +115,13 @@ function isLegacyFept(steps: WorkflowTemplateDefinition['steps']): boolean {
   const pauseIndex = (reason: string) =>
     steps.findIndex((step) => step.action === 'field.pause' && String(step.config?.reason || '') === reason)
   if (pauseIndex('await_evidence_receipt') > pauseIndex('await_evidence_after')) return true
+  // Arrival, the site check, the safety check and the before photos come before the job starts.
+  const arrivalPause = pauseIndex('await_arrival')
+  const startPause = pauseIndex('await_worker_start')
+  if (arrivalPause === -1 || startPause === -1 || arrivalPause > startPause) return true
+  // The contractor attendance report is received before sign-off.
+  const reportPause = pauseIndex('await_attendance_report')
+  if (reportPause === -1 || reportPause > pauseIndex('await_acknowledgement')) return true
   const collectionIndex = steps.findIndex((step) => step.action === 'workflow.start')
   if (collectionIndex > pauseIndex('await_payout_release')) return true
 

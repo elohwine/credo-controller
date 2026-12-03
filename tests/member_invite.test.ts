@@ -308,6 +308,106 @@ describe('member invite links', () => {
     ).toEqual({ role: 'admin' })
   })
 
+  test('an email invite and a WhatsApp invite are one account, and both sign in', async () => {
+    setEditionStaffCardSignsIn(true)
+    delete process.env.SMS_API_KEY
+    delete process.env.AT_API_KEY
+    delete process.env.SMS_GATEWAY_URL
+    const did = jest
+      .spyOn(SSIAuthService.prototype as any, 'provisionTenantDid')
+      .mockResolvedValue('did:key:dual-invite')
+    const agent = container.resolve(Agent) as any
+    agent.modules = {
+      tenants: {
+        createTenant: async () => ({ id: `wallet-dual-${Math.random().toString(36).slice(2)}` }),
+        getTenantById: async () => {
+          throw new Error('none')
+        },
+      },
+    }
+    const issued: string[] = []
+    const issue = jest.spyOn(memberInviteService, 'issueCode').mockImplementation((inviteId: string) => {
+      const real = Object.getPrototypeOf(memberInviteService).issueCode.call(memberInviteService, inviteId) as
+        | string
+        | undefined
+      if (real) issued.push(real)
+      return real
+    })
+    // This check is the account, not the mail provider. Email is left unsent so the link is in hand.
+    const email = jest.spyOn(notificationService, 'queueInviteEmail').mockResolvedValue(false)
+    try {
+      const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+      const organizations = container.resolve(OrganizationService)
+      const auth = new SSIAuthService({} as any)
+      const emailFirst = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Nyasha Dube',
+        email: 'Nyasha.Dube@example.com',
+      })
+      const whatsappSecond = await organizations.inviteMemberByPhone(
+        org.orgTenantId,
+        '0779001122',
+        'field_worker',
+        org.ownerUserId,
+        { name: 'Nyasha Dube', email: 'nyasha.dube@example.com', whatsappConsent: true },
+      )
+      expect(whatsappSecond.targetUserId).toBe(emailFirst.targetUserId)
+      expect(whatsappSecond.accountCreated).toBe(false)
+
+      const byEmail = await organizations.resendMemberInvite(org.orgTenantId, emailFirst.targetUserId, org.ownerUserId, {
+        channel: 'email',
+        email: 'nyasha.dube@example.com',
+      })
+      const byWhatsapp = await organizations.resendMemberInvite(org.orgTenantId, emailFirst.targetUserId, org.ownerUserId, {
+        channel: 'whatsapp',
+        whatsappConsent: true,
+      })
+      expect(byEmail.channel === 'email' || byEmail.channel === 'link').toBe(true)
+      expect(['whatsapp', 'sms', 'link']).toContain(byWhatsapp.channel)
+      const code = issued[issued.length - 1]
+      expect(memberInviteService.findOpenByCode(code)?.user_id).toBe(emailFirst.targetUserId)
+
+      await auth.acceptInvite({ code, name: 'Nyasha Dube', phone: '0779001122', pin: '2468' })
+      const phoneLogin = await auth.loginWithPin({ phone: '263779001122', pin: '2468' })
+      const emailLogin = await auth.loginWithPin({ email: 'nyasha.dube@example.com', pin: '2468' })
+      expect(phoneLogin.tenantId).toBe(emailLogin.tenantId)
+      expect(phoneLogin.mustChangePin).toBe(false)
+      await expect(auth.loginWithPin({ email: 'nyasha.dube@example.com', pin: '1357' })).rejects.toThrow(
+        'Invalid credentials',
+      )
+      await expect(auth.loginWithPin({ phone: '0779001122', pin: '1357' })).rejects.toThrow('Invalid credentials')
+
+      const whatsappFirst = await organizations.inviteMemberByPhone(
+        org.orgTenantId,
+        '0779001133',
+        'field_worker',
+        org.ownerUserId,
+        { name: 'Tariro Ncube', whatsappConsent: true },
+      )
+      const emailSecond = await organizations.inviteMemberByPhone(
+        org.orgTenantId,
+        '0779001133',
+        'field_worker',
+        org.ownerUserId,
+        { name: 'Tariro Ncube', email: 'tariro.ncube@example.com' },
+      )
+      expect(emailSecond.targetUserId).toBe(whatsappFirst.targetUserId)
+      expect(emailSecond.accountCreated).toBe(false)
+      expect(['email', 'whatsapp', 'sms', 'link', 'none']).toContain(emailSecond.invite.channel)
+      const emailCode = issued[issued.length - 1]
+      await auth.acceptInvite({ code: emailCode, name: 'Tariro Ncube', phone: '263779001133', pin: '2580' })
+      const tariroPhone = await auth.loginWithPin({ phone: '0779001133', pin: '2580' })
+      const tariroEmail = await auth.loginWithPin({ email: 'Tariro.Ncube@example.com', pin: '2580' })
+      expect(tariroPhone.tenantId).toBe(tariroEmail.tenantId)
+      expect(tariroPhone.tenantId).not.toBe(phoneLogin.tenantId)
+    } finally {
+      email.mockRestore()
+      issue.mockRestore()
+      did.mockRestore()
+      delete agent.modules
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
   test('typed names are cleaned and placeholders refused', () => {
     expect(OrganizationService.cleanPersonName('  Tendai   Moyo ')).toBe('Tendai Moyo')
     expect(OrganizationService.cleanPersonName('Team member')).toBeUndefined()

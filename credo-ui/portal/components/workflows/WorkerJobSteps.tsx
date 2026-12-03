@@ -7,7 +7,7 @@ import { SAFETY_HOLD_COPY } from '../finance/financeStages';
 import { holdWaitsForOrganisation, purchaseReceiptLine, type AuditHold, type PurchaseReceipt } from '../finance/jobAuditTrail';
 import LiveJobPhoto, { readJobLocation } from './LiveJobPhoto';
 
-export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold, purchaseReceipts, resume, onRefresh }: {
+export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold, purchaseReceipts, resume, onRefresh, siteAddress, office }: {
     pauseReason: string;
     canWork: boolean;
     held: boolean;
@@ -15,10 +15,13 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     purchaseReceipts: PurchaseReceipt[];
     resume: (payload: Record<string, unknown>) => Promise<void>;
     onRefresh: () => void;
+    siteAddress?: string;
+    office?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [siteCode, setSiteCode] = useState('');
+    const [offSiteReason, setOffSiteReason] = useState('');
     const [decision, setDecision] = useState<string | null>(null);
     const [hazards, setHazards] = useState('');
     const [controls, setControls] = useState('');
@@ -87,11 +90,27 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
             </>}
             {pauseReason === 'await_arrival' && <>
                 <Text fw={600}>Confirm arrival</Text>
-                <Text size="sm" c="dimmed">Share this device's location to confirm you are on site, or enter the site code.</Text>
+                <Text size="sm" c="dimmed">Share this device's location to confirm you are on site, or enter the site code. A location away from the site needs the office to accept it with a reason.</Text>
                 <TextInput label="Site code (optional)" value={siteCode} onChange={(event) => setSiteCode(event.currentTarget.value)} />
-                <Button loading={busy} disabled={held} onClick={() => void save(async () => ({
-                    arrival: siteCode.trim() ? { qrToken: siteCode.trim() } : { gps: await readJobLocation() },
-                }))}>Share location &amp; confirm</Button>
+                {office && (
+                    <TextInput
+                        label="Accept away from the site (office only)"
+                        description="A reason is required when the phone is not at the site."
+                        value={offSiteReason}
+                        onChange={(event) => setOffSiteReason(event.currentTarget.value)}
+                    />
+                )}
+                <Button loading={busy} disabled={held} onClick={() => void save(async () => {
+                    const site = siteAddress ? { address: siteAddress } : undefined
+                    const accepted = office && offSiteReason.trim()
+                        ? { acceptedOffSite: true, offSiteReason: offSiteReason.trim() }
+                        : {}
+                    return {
+                        arrival: siteCode.trim()
+                            ? { qrToken: siteCode.trim(), site, ...accepted }
+                            : { gps: await readJobLocation(), site, ...accepted },
+                    }
+                })}>Share location &amp; confirm</Button>
             </>}
             {pauseReason === 'await_risk_assessment' && <>
                 <Text fw={600}>Do the safety check</Text>

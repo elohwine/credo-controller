@@ -159,6 +159,8 @@ const LOGIN_OTP_MAX_SENDS = 3
 
 @injectable()
 export class SSIAuthService {
+  static readonly JOINED_ACCOUNT_MESSAGE =
+    'This account was joined to your other one. Sign in with your phone number or email.'
   private agent: Agent<RestMultiTenantAgentModules>
 
   constructor(@inject(Agent) agent: Agent) {
@@ -185,19 +187,19 @@ export class SSIAuthService {
     displayName: string,
   ): Promise<{ userId: string; tenantId: string; created: boolean }> {
     const phone = contact.phone?.trim() || undefined
-    // With a phone the account is keyed on it; the email only sends the link. Email alone keys on the email.
-    const email = phone ? undefined : contact.email?.trim().toLowerCase() || undefined
+    // Phone and email both sign in to this one account. The person uses whichever they have.
+    const email = normalizeContactEmail(contact.email || '') || undefined
     if (!phone && !email) throw new Error('Enter a phone number or an email address for the invite')
-    const lookup = () => this.findUserByContact(phone, email) as { id: string; tenant_id: string } | undefined
-    const existing = lookup()
+    const existing = this.accountForInvite(phone, email)
     if (existing?.id && existing.tenant_id) {
+      this.claimFreeSignIn(existing.id, phone, email)
       return { userId: existing.id, tenantId: existing.tenant_id, created: false }
     }
     await this.register(
       { username: displayName.trim() || 'Team member', phone, email },
       { quiet: true, identityCard: !editionStaffCardSignsIn() },
     )
-    const created = lookup()
+    const created = this.accountForInvite(phone, email)
     if (!created?.id || !created.tenant_id) {
       throw new Error(
         phone ? 'Could not open an account for that phone number' : 'Could not open an account for that email',
@@ -737,12 +739,34 @@ export class SSIAuthService {
 
     if (!credentials.phone?.trim() && !credentials.email?.trim()) throw new Error('Phone or Email required')
 
-    // Matches the keyed hash written today and the open digest an older account still holds.
-    const user = (
-      credentials.phone?.trim()
-        ? this.findUserByContact(credentials.phone)
-        : this.findUserByContact(undefined, credentials.email)
+    const typedPhone = credentials.phone?.trim() ? this.normalizePhone(credentials.phone) : undefined
+    const typedEmail = credentials.email?.trim() ? normalizeContactEmail(credentials.email) : undefined
+    const kind: 'phone' | 'email' = typedPhone ? 'phone' : 'email'
+    const typed = typedPhone || typedEmail || ''
+    // The hash matches the account that bound this phone or email. When the team saved it on a
+    // member and it was never bound, that member's account is the one. When it was bound to a
+    // second account that is on no team, the PIN stays the one they already use and the session
+    // is the team account, so signing in with either opens the organisation.
+    let user = (
+      typedPhone ? this.findUserByContact(typedPhone) : this.findUserByContact(undefined, typedEmail)
     ) as any
+    let sessionUser = user
+    let bindTypedContact = false
+    let openedTeamAccount = false
+    if (!user) {
+      const memberId = this.soleTeamMember(kind, typed)
+      user = memberId ? this.loadAccount(memberId) : undefined
+      if (!user) throw new Error('Invalid credentials')
+      sessionUser = user
+      bindTypedContact = true
+    } else if (!this.hasActiveMembership(user.id)) {
+      const memberId = this.soleTeamMember(kind, typed)
+      const member = memberId && memberId !== user.id ? this.loadAccount(memberId) : undefined
+      if (member) {
+        sessionUser = member
+        openedTeamAccount = true
+      }
+    }
 
     if (!user) throw new Error('Invalid credentials')
 
@@ -769,32 +793,37 @@ export class SSIAuthService {
     }
 
     this.clearPinFailures(user.id)
+    if (bindTypedContact) this.claimFreeSignIn(sessionUser.id, typedPhone, typedEmail)
+    else if (!openedTeamAccount) this.rememberTeamSignIn(user.id)
     this.upgradeContactHashes(
       user.id,
       credentials.phone ? this.normalizePhone(credentials.phone) : undefined,
-      credentials.email,
+      openedTeamAccount ? undefined : credentials.email,
     )
 
-    // Update last login
-    db.prepare('UPDATE ssi_users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), user.id)
+    // Update last login on the account the session opens. That is the team account when the
+    // phone or email they typed belongs to a second sign-in of the same person.
+    db.prepare('UPDATE ssi_users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), sessionUser.id)
 
     // Records issued before holder custody are rebound to this wallet's own key in the background.
     void import('./ssi/CustodyRebindService').then(({ custodyRebindService }) =>
-      custodyRebindService.scheduleRebind(user.tenant_id),
+      custodyRebindService.scheduleRebind(sessionUser.tenant_id),
     )
 
-    const mustChangePin = Number(user.pin_change_required || 0) === 1
-    const phoneSignIn = this.securityStatus(user.id).phoneSignIn
+    const mustChangePin = openedTeamAccount ? false : Number(user.pin_change_required || 0) === 1
+    // The other account's fingerprint is not on this sign-in. Asking for it would stop the email
+    // (or the phone) they already use from opening the team.
+    const phoneSignIn = openedTeamAccount ? false : this.securityStatus(sessionUser.id).phoneSignIn
     if (phoneSignIn) {
       return {
-        tenantId: user.tenant_id,
+        tenantId: sessionUser.tenant_id,
         mustChangePin,
-        secondFactor: this.createLoginSecondFactor(user.id, user.tenant_id),
+        secondFactor: this.createLoginSecondFactor(sessionUser.id, sessionUser.tenant_id),
       }
     }
 
-    const token = await this.generateSessionToken(user.id, user.tenant_id, user.did)
-    return { token, tenantId: user.tenant_id, mustChangePin }
+    const token = await this.generateSessionToken(sessionUser.id, sessionUser.tenant_id, sessionUser.did)
+    return { token, tenantId: sessionUser.tenant_id, mustChangePin }
   }
 
   private createLoginSecondFactor(
@@ -1060,26 +1089,20 @@ export class SSIAuthService {
     userId: string,
     kind: 'phone' | 'email',
     value: string,
-  ): Promise<{ changeId: string; sentTo: string; expiresAt: string }> {
+  ): Promise<{ changeId: string; sentTo: string; expiresAt: string; joins?: { needsSecret: boolean } }> {
     const db = DatabaseManager.getDatabase()
     const contact = this.cleanSignInContact(kind, value)
     const owner = (
       kind === 'phone' ? this.findUserByContact(contact) : this.findUserByContact(undefined, contact)
-    ) as { id: string } | undefined
+    ) as { id: string; pin_hash?: string | null } | undefined
     if (owner?.id === userId) {
       throw new StatusException(
         kind === 'phone' ? 'You already sign in with that number.' : 'You already sign in with that email.',
         400,
       )
     }
-    if (owner) {
-      throw new StatusException(
-        kind === 'phone'
-          ? 'That number already belongs to another account.'
-          : 'That email already belongs to another account.',
-        409,
-      )
-    }
+    // The number or email opens another account. If it is theirs too, finishing joins the two: the
+    // code proves they hold that phone or email, and that account's PIN or password proves the rest.
     const now = Date.now()
     const recent = db
       .prepare(
@@ -1114,8 +1137,8 @@ export class SSIAuthService {
     }
     db.prepare(
       `INSERT INTO contact_change_challenges
-         (id, user_id, kind, contact_value, code_hash, code_salt, attempts, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+         (id, user_id, kind, contact_value, code_hash, code_salt, attempts, expires_at, created_at, other_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
     ).run(
       changeId,
       userId,
@@ -1125,9 +1148,10 @@ export class SSIAuthService {
       salt,
       expiresAt,
       new Date(now).toISOString(),
+      owner?.id ?? null,
     )
     const sentTo = kind === 'phone' ? `****${contact.slice(-4)}` : maskEmail(contact)
-    return { changeId, sentTo, expiresAt }
+    return { changeId, sentTo, expiresAt, ...(owner ? { joins: { needsSecret: Boolean(owner.pin_hash) } } : {}) }
   }
 
   /** Finishes `startContactChange` with the code and the person's current PIN or password. */
@@ -1136,7 +1160,8 @@ export class SSIAuthService {
     changeId: string,
     code: string,
     secret: string,
-  ): Promise<{ kind: 'phone' | 'email' }> {
+    otherSecret?: string,
+  ): Promise<{ kind: 'phone' | 'email'; joined?: boolean; signInAgain?: boolean }> {
     const db = DatabaseManager.getDatabase()
     const user = db
       .prepare('SELECT id, pin_hash, pin_attempts, pin_locked_until FROM ssi_users WHERE id = ?')
@@ -1180,14 +1205,37 @@ export class SSIAuthService {
     const contact = this.decryptPII(row.contact_value)
     const owner = (
       row.kind === 'phone' ? this.findUserByContact(contact) : this.findUserByContact(undefined, contact)
-    ) as { id: string } | undefined
+    ) as
+      | { id: string; pin_hash?: string | null; pin_attempts?: number; pin_locked_until?: string | null }
+      | undefined
     if (owner && owner.id !== userId) {
-      throw new StatusException(
-        row.kind === 'phone'
-          ? 'That number already belongs to another account.'
-          : 'That email already belongs to another account.',
-        409,
-      )
+      if (owner.pin_hash) {
+        this.assertPinNotLocked(owner)
+        if (!String(otherSecret || '')) {
+          throw new StatusException(
+            row.kind === 'phone'
+              ? 'Enter the PIN or password you use with that number.'
+              : 'Enter the PIN or password you use with that email.',
+            400,
+          )
+        }
+        if (!verifyPin(String(otherSecret), owner.pin_hash)) {
+          this.notePinFailure(owner.id, Number(owner.pin_attempts || 0))
+          throw new StatusException(
+            row.kind === 'phone'
+              ? 'The PIN or password for that number is not right.'
+              : 'The PIN or password for that email is not right.',
+            401,
+          )
+        }
+        this.clearPinFailures(owner.id)
+      }
+      const spent = db
+        .prepare('UPDATE contact_change_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL')
+        .run(new Date().toISOString(), row.id)
+      if (spent.changes !== 1) throw new StatusException('That code was already used.', 410)
+      const kept = await this.joinAccounts(userId, owner.id, { kind: row.kind, contact })
+      return { kind: row.kind, joined: true, signInAgain: kept !== userId }
     }
     const now = new Date().toISOString()
     db.transaction(() => {
@@ -1208,6 +1256,121 @@ export class SSIAuthService {
       logger.warn({ error: error?.message }, 'Sign-in contact changed, but the team records were not updated')
     }
     return { kind: row.kind }
+  }
+
+  /**
+   * One person opened two accounts, one with a phone and one with an email, and has proved both are
+   * theirs. The account on more teams is kept (then the one with phone sign-in, then the one they
+   * are signed in to). Its teams, People records, phone and email become one sign-in. The other
+   * account is kept as a record pointing at it: its sessions and phone keys stop working.
+   * Returns the id of the account that was kept.
+   */
+  private async joinAccounts(
+    currentUserId: string,
+    otherUserId: string,
+    added: { kind: 'phone' | 'email'; contact: string },
+  ): Promise<string> {
+    const db = DatabaseManager.getDatabase()
+    type Account = { id: string; tenant_id: string; phone_hash: string | null; email_hash: string | null }
+    const read = (id: string) =>
+      db
+        .prepare('SELECT id, tenant_id, phone_hash, email_hash FROM ssi_users WHERE id = ? AND merged_into IS NULL')
+        .get(id) as Account | undefined
+    const current = read(currentUserId)
+    const other = read(otherUserId)
+    if (!current || !other) throw new StatusException('This account is unavailable.', 401)
+    const teams = (id: string) =>
+      (db.prepare(`SELECT COUNT(*) AS n FROM org_memberships WHERE user_id = ? AND status = 'active'`).get(id) as {
+        n: number
+      }).n
+    const phoneSignIn = (account: Account) =>
+      Boolean(
+        db
+          .prepare(
+            `SELECT 1 FROM device_keys WHERE wallet_tenant_id = ? AND key_usage = 'login'
+                AND revoked_at IS NULL AND verified_at IS NOT NULL LIMIT 1`,
+          )
+          .get(account.tenant_id),
+      )
+    const otherFirst =
+      teams(other.id) > teams(current.id) ||
+      (teams(other.id) === teams(current.id) && phoneSignIn(other) && !phoneSignIn(current))
+    const kept = otherFirst ? other : current
+    const dropped = otherFirst ? current : other
+    const addedHash = contactHash(added.contact)
+    const rank = (role: string) => (role === 'owner' ? 3 : role === 'admin' ? 2 : 1)
+    const now = new Date().toISOString()
+    const touchedOrgs = new Set<string>()
+
+    db.transaction(() => {
+      const keptRows = new Map(
+        (
+          db.prepare('SELECT id, org_tenant_id, role, status FROM org_memberships WHERE user_id = ?').all(kept.id) as Array<{
+            id: string
+            org_tenant_id: string
+            role: string
+            status: string
+          }>
+        ).map((row) => [row.org_tenant_id, row]),
+      )
+      const droppedRows = db
+        .prepare('SELECT id, org_tenant_id, role, status FROM org_memberships WHERE user_id = ?')
+        .all(dropped.id) as Array<{ id: string; org_tenant_id: string; role: string; status: string }>
+      for (const row of droppedRows) {
+        const mine = keptRows.get(row.org_tenant_id)
+        if (!mine) {
+          db.prepare('UPDATE org_memberships SET user_id = ?, updated_at = ? WHERE id = ?').run(kept.id, now, row.id)
+          if (row.status === 'active') touchedOrgs.add(row.org_tenant_id)
+          continue
+        }
+        if (row.status === 'active' && (mine.status !== 'active' || rank(row.role) > rank(mine.role))) {
+          const role = mine.status === 'active' && rank(mine.role) >= rank(row.role) ? mine.role : row.role
+          db.prepare(`UPDATE org_memberships SET status = 'active', role = ?, updated_at = ? WHERE id = ?`).run(
+            role,
+            now,
+            mine.id,
+          )
+          touchedOrgs.add(row.org_tenant_id)
+        }
+        db.prepare(`UPDATE org_memberships SET status = 'merged', updated_at = ? WHERE id = ?`).run(now, row.id)
+      }
+      // People records and the platform person behind authorisation follow the account, unless
+      // the kept account already has its own in that organisation.
+      db.prepare(
+        `UPDATE employees SET user_id = ? WHERE user_id = ?
+           AND tenant_id NOT IN (SELECT tenant_id FROM employees WHERE user_id = ?)`,
+      ).run(kept.id, dropped.id, kept.id)
+      db.prepare(
+        `UPDATE people SET subject_ref = ? WHERE subject_ref = ?
+           AND organization_id NOT IN (SELECT organization_id FROM people WHERE subject_ref = ?)`,
+      ).run(kept.id, dropped.id, kept.id)
+
+      const phone = added.kind === 'phone' && kept.id === currentUserId ? addedHash : kept.phone_hash || dropped.phone_hash
+      const email = added.kind === 'email' && kept.id === currentUserId ? addedHash : kept.email_hash || dropped.email_hash
+      db.prepare(
+        `UPDATE ssi_users SET phone_hash = NULL, email_hash = NULL, merged_into = ?, merged_at = ?,
+                session_version = session_version + 1, updated_at = ? WHERE id = ?`,
+      ).run(kept.id, now, now, dropped.id)
+      db.prepare('UPDATE ssi_users SET phone_hash = ?, email_hash = ?, updated_at = ? WHERE id = ?').run(
+        phone,
+        email,
+        now,
+        kept.id,
+      )
+      db.prepare('UPDATE device_keys SET revoked_at = ? WHERE wallet_tenant_id = ? AND revoked_at IS NULL').run(
+        now,
+        dropped.tenant_id,
+      )
+    })()
+    logger.info({ keptUserId: kept.id, droppedUserId: dropped.id, teams: touchedOrgs.size }, 'Two accounts joined')
+
+    try {
+      const { OrganizationService } = await import('./OrganizationService')
+      await container.resolve(OrganizationService).accountsJoined(kept.id, dropped.id, [...touchedOrgs])
+    } catch (error: any) {
+      logger.warn({ error: error?.message }, 'Accounts joined, but the team records were not refreshed')
+    }
+    return kept.id
   }
 
   /** A phone number or email typed by the person, in the form its hash is kept under. */
@@ -1336,7 +1499,7 @@ export class SSIAuthService {
     if (weakSecret) throw new Error(weakSecret)
     const db = DatabaseManager.getDatabase()
     const user = db
-      .prepare('SELECT id, tenant_id, did, phone_hash, email_hash, pin_hash FROM ssi_users WHERE id = ?')
+      .prepare('SELECT id, tenant_id, did, phone_hash, email_hash, pin_hash FROM ssi_users WHERE id = ? AND merged_into IS NULL')
       .get(invite.user_id) as
       | {
           id: string
@@ -1990,19 +2153,140 @@ export class SSIAuthService {
     return contactHash(data.trim().toLowerCase())
   }
 
+  /**
+   * The invited account. A phone and an email name one person: the account already on a team is
+   * kept when the two contacts were signed up separately. A contact that already signs another
+   * account in is left where it is.
+   */
+  private accountForInvite(phone?: string, email?: string): { id: string; tenant_id: string } | undefined {
+    const byPhone = phone ? (this.findUserByContact(phone) as { id: string; tenant_id: string } | undefined) : undefined
+    const byEmail = email
+      ? (this.findUserByContact(undefined, email) as { id: string; tenant_id: string } | undefined)
+      : undefined
+    if (byPhone && byEmail && byPhone.id !== byEmail.id) {
+      if (!this.hasActiveMembership(byPhone.id) && this.hasActiveMembership(byEmail.id)) return byEmail
+      return byPhone
+    }
+    return byPhone || byEmail
+  }
+
+  /** Writes a phone or email onto this account when no account signs in with it yet. */
+  private claimFreeSignIn(userId: string, phone?: string, email?: string): void {
+    if (phone) this.writeSignInHash(userId, 'phone', this.normalizePhone(phone))
+    if (email) this.writeSignInHash(userId, 'email', normalizeContactEmail(email))
+  }
+
+  /**
+   * After a sign-in, copy the phone and email the team saved for this person onto the account
+   * when that contact belongs to them alone and does not already sign someone in.
+   */
+  private rememberTeamSignIn(userId: string): void {
+    try {
+      const rows = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT phone, email FROM org_contacts
+            WHERE contact_scope = 'internal' AND (id LIKE ? OR id LIKE ?)`,
+        )
+        .all(`%:member:${userId}`, `%:owner:${userId}`) as Array<{ phone?: string | null; email?: string | null }>
+      for (const row of rows) {
+        const phone = row.phone?.trim() ? this.normalizePhone(row.phone) : undefined
+        const email = normalizeContactEmail(row.email || '') || undefined
+        if (phone && this.soleTeamMember('phone', phone) === userId) this.writeSignInHash(userId, 'phone', phone)
+        if (email && this.soleTeamMember('email', email) === userId) this.writeSignInHash(userId, 'email', email)
+      }
+    } catch (error) {
+      logger.warn({ userId, error: (error as Error).message }, 'Could not keep the team phone and email on the sign-in')
+    }
+  }
+
+  private writeSignInHash(userId: string, kind: 'phone' | 'email', value: string): void {
+    if (!value) return
+    const owner = (
+      kind === 'phone' ? this.findUserByContact(value) : this.findUserByContact(undefined, value)
+    ) as { id: string } | undefined
+    if (owner && owner.id !== userId) return
+    const column = kind === 'phone' ? 'phone_hash' : 'email_hash'
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE ssi_users SET ${column} = ?, updated_at = ? WHERE id = ? AND ${column} IS NULL`)
+      .run(contactHash(value), new Date().toISOString(), userId)
+  }
+
+  private hasActiveMembership(userId: string): boolean {
+    try {
+      return Boolean(
+        DatabaseManager.getDatabase()
+          .prepare(`SELECT 1 FROM org_memberships WHERE user_id = ? AND status = 'active' LIMIT 1`)
+          .get(userId),
+      )
+    } catch {
+      // A sign-in store without the team tables keeps today's account. It does not guess a team.
+      return true
+    }
+  }
+
+  private loadAccount(userId: string): any | undefined {
+    const row = DatabaseManager.getDatabase().prepare('SELECT * FROM ssi_users WHERE id = ?').get(userId) as any
+    if (!row || row.merged_into) return undefined
+    return row
+  }
+
+  /**
+   * The one active member whose team contact uses this phone or email. Two people sharing it,
+   * such as a company inbox, match nobody: that address must not open one person's organisation.
+   */
+  private soleTeamMember(kind: 'phone' | 'email', value: string): string | undefined {
+    try {
+      const wanted = kind === 'phone' ? this.normalizePhone(value) : normalizeContactEmail(value)
+      if (!wanted) return undefined
+      const rows = DatabaseManager.getDatabase()
+        .prepare(`SELECT id, phone, email FROM org_contacts WHERE contact_scope = 'internal'`)
+        .all() as Array<{ id: string; phone?: string | null; email?: string | null }>
+      const users = new Set<string>()
+      for (const row of rows) {
+        const hit =
+          kind === 'phone'
+            ? Boolean(row.phone?.trim()) && this.normalizePhone(row.phone || '') === wanted
+            : normalizeContactEmail(row.email || '') === wanted
+        if (!hit) continue
+        const userId = row.id.match(/:(?:member|owner):(.+)$/)?.[1]
+        if (!userId || !this.hasActiveMembership(userId)) continue
+        users.add(userId)
+      }
+      return users.size === 1 ? [...users][0] : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   /** The row for a phone number or email address, matching the keyed hash or an older digest. */
   private findUserByContact(phone?: string, email?: string): any | undefined {
     const candidates = contactHashCandidates(phone, email)
     if (candidates.length === 0) return undefined
     const db = DatabaseManager.getDatabase()
     const placeholders = candidates.map(() => '?').join(', ')
-    return db
-      .prepare(
-        `SELECT * FROM ssi_users
-          WHERE phone_hash IN (${placeholders}) OR email_hash IN (${placeholders})
-          LIMIT 1`,
-      )
-      .get(...candidates, ...candidates)
+    const values = [...candidates, ...candidates]
+    try {
+      return db
+        .prepare(
+          `SELECT * FROM ssi_users
+            WHERE (phone_hash IN (${placeholders}) OR email_hash IN (${placeholders}))
+              AND merged_into IS NULL
+            ORDER BY (
+              SELECT COUNT(*) FROM org_memberships m
+              WHERE m.user_id = ssi_users.id AND m.status = 'active'
+            ) DESC
+            LIMIT 1`,
+        )
+        .get(...values)
+    } catch {
+      return db
+        .prepare(
+          `SELECT * FROM ssi_users
+            WHERE phone_hash IN (${placeholders}) OR email_hash IN (${placeholders})
+            LIMIT 1`,
+        )
+        .get(...values)
+    }
   }
 
   /** Whether a stored hash belongs to this phone number, old shape or new. */
@@ -2161,6 +2445,10 @@ export class SSIAuthService {
     did?: string,
     deviceKeyId?: string,
   ): Promise<string> {
+    const joined = DatabaseManager.getDatabase()
+      .prepare('SELECT merged_into FROM ssi_users WHERE id = ?')
+      .get(userId) as { merged_into?: string | null } | undefined
+    if (joined?.merged_into) throw new StatusException(SSIAuthService.JOINED_ACCOUNT_MESSAGE, 401)
     let secret = process.env.JWT_SECRET
 
     if (!secret) {

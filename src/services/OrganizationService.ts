@@ -3586,6 +3586,40 @@ export class OrganizationService {
     this.offerEmployeeCredential(orgTenantId, userId, role, 'membership', { reason: 'details_changed' })
   }
 
+  /**
+   * Two accounts of one person became one. In every team the kept account now belongs to, the
+   * team contact points at the kept wallet and the staff card goes to it; the old contact goes.
+   */
+  async accountsJoined(keptUserId: string, droppedUserId: string, orgTenantIds: string[]): Promise<void> {
+    for (const orgTenantId of orgTenantIds) {
+      const role = this.getUserOrgRole(keptUserId, orgTenantId)
+      if (!role) continue
+      const keptId = role === 'owner' ? `${orgTenantId}:owner:${keptUserId}` : `${orgTenantId}:member:${keptUserId}`
+      const old =
+        getContactById(`${orgTenantId}:member:${droppedUserId}`, orgTenantId) ||
+        getContactById(`${orgTenantId}:owner:${droppedUserId}`, orgTenantId)
+      const mine = getContactById(keptId, orgTenantId)
+      if (old) {
+        upsertContact({
+          id: keptId,
+          orgTenantId,
+          contactScope: 'internal',
+          name: mine?.name || old.name,
+          phone: mine?.phone || old.phone,
+          email: mine?.email || old.email,
+          did: mine?.did || old.did,
+          walletTenantId: mine?.walletTenantId || old.walletTenantId,
+          linkedAt: new Date().toISOString(),
+          notes: mine?.notes || old.notes,
+        })
+      }
+      deleteContact(`${orgTenantId}:member:${droppedUserId}`, orgTenantId)
+      deleteContact(`${orgTenantId}:owner:${droppedUserId}`, orgTenantId)
+      await this.syncMemberContact(orgTenantId, keptUserId, role)
+      this.offerEmployeeCredential(orgTenantId, keptUserId, role, 'membership', { reason: 'accounts_joined' })
+    }
+  }
+
   private offerEmployeeCredential(
     orgTenantId: string,
     userId: string,

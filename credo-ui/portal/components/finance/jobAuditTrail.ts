@@ -13,6 +13,13 @@ import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '..
 import { stageAttachmentsOf, type StageAttachment } from '../../../../src/config/stageAttachment'
 import { emailSubjectLine, fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../../src/config/fieldJobSource'
 
+/** A practice job uses the real steps and never bills, pays or counts. */
+export function isPracticeJob(input: unknown): boolean {
+  if (!input || typeof input !== 'object') return false
+  const flag = (input as { practice?: unknown }).practice
+  return flag === true || flag === 1
+}
+
 export type AuditPerson = { userId: string; role?: string; displayName?: string; phone?: string }
 
 export type AuditStepStatus = 'done' | 'active' | 'pending' | 'held' | 'skipped'
@@ -628,6 +635,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       gpsWords(arrival?.data?.gps) || '',
       siteCheckWords(arrival?.data?.site) || '',
       arrival?.data?.qrToken ? `Site code: ${String(arrival.data.qrToken)}` : '',
+      arrival?.data?.acceptedOffSite ? `Accepted away from the site: ${String(arrival.data.offSiteReason || '')}` : '',
       arrival?.status === 'waived' ? 'Not needed for this job' : '',
     ],
   })
@@ -764,6 +772,21 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       review?.status === 'waived' ? 'Not needed for this job' : '',
     ],
   })
+
+  // The store's attendance report is on the job before anyone signs it off.
+  const report = state.attendanceReport
+  if (state.checksBeforeStart || report) {
+    push({
+      id: 'attendance_report',
+      title: 'Contractor attendance report',
+      status: report?.receivedAt || report?.waived ? (report?.waived ? 'skipped' : 'done') : pauseReason === 'await_attendance_report' ? 'active' : 'pending',
+      at: report?.receivedAt || report?.at,
+      details: [
+        report?.filename ? `File: ${String(report.filename)}` : '',
+        report?.waived ? String(report.reason || 'Not needed for this job') : '',
+      ],
+    })
+  }
 
   // 11. Sign-off
   const ack = state.ack || {}
@@ -911,6 +934,15 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       by: nameOf(entry.by, people)?.name,
     }))
 
+  if (state.checksBeforeStart) {
+    const order = [
+      'created', 'assigned', 'arrival', 'site_inspection', 'risk_assessment', 'before', 'started',
+      'receipt', 'concealed', 'after', 'completion_review', 'attendance_report', 'signoff',
+      'client_invoice', 'payment', 'receipt_issued', 'closed',
+    ]
+    const rank = new Map(order.map((id, index) => [id, index]))
+    steps.sort((a, b) => (rank.get(a.id) ?? 50) - (rank.get(b.id) ?? 50))
+  }
   for (const entry of steps) entry.related = handoffLinksForStep(state.handoffs, entry.id)
 
   return {

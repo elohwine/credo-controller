@@ -12,7 +12,7 @@ import { Alert, Box, Stack, Title, Text, TextInput, PasswordInput, Button, Divid
 import { useForm } from '@mantine/form'
 import { IconLock, IconFingerprint } from '@tabler/icons-react'
 import api from '@/lib/api'
-import { applyPersonalWalletContext, getPersonalWalletTenantId, syncOrgContextFromServer } from '@/lib/auth'
+import { applyPersonalWalletContext, getPersonalWalletTenantId, openOrganizationAfterSignIn, syncOrgContextFromServer } from '@/lib/auth'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 import { SecretField, rememberSignInKind, secretProblem } from '../../shared/security/SecretField'
 import {
@@ -153,11 +153,12 @@ export default function LoginPage() {
     }
     localStorage.removeItem(PIN_CHANGE_FLAG)
     await syncOrgContextFromServer()
+    // An owner or admin lands in the organisation. A field worker stays in their own inbox.
+    await openOrganizationAfterSignIn()
     // Read this person's name from their identity card now, so the account switcher shows it.
     void import('@/lib/offline/walletSnapshotSync')
       .then(({ syncWalletSnapshot }) => syncWalletSnapshot())
       .catch(() => undefined)
-    // Org context is NEVER set on login — user must manually switch via the org selector.
     return { mustChangePin }
   }
 
@@ -212,6 +213,7 @@ export default function LoginPage() {
     }
     localStorage.removeItem(PIN_CHANGE_FLAG)
     await syncOrgContextFromServer()
+    await openOrganizationAfterSignIn()
     void import('@/lib/offline/walletSnapshotSync')
       .then(({ syncWalletSnapshot }) => syncWalletSnapshot())
       .catch(() => undefined)
@@ -287,6 +289,7 @@ export default function LoginPage() {
       applyPersonalWalletContext(verified.token, verified.tenantId)
       rememberPhoneWallet(verified.tenantId)
       await syncOrgContextFromServer()
+      await openOrganizationAfterSignIn()
       const { rememberCurrentAccount } = await import('@/lib/savedAccounts')
       rememberCurrentAccount()
       const returnTo = router.query.returnTo as string | undefined

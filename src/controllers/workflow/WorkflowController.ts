@@ -21,6 +21,7 @@ import type { Request as ExRequest } from 'express'
 import { Controller, Post, Put, Get, Delete, Route, Tags, Body, Path, Query, Request, Security } from 'tsoa'
 
 import { StatusException } from '../../errors'
+import { practiceVisibleTo } from '../../services/practiceRun'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { orgWorkflowActorService } from '../../services/OrgWorkflowActorService'
@@ -1123,7 +1124,8 @@ export class WorkflowController extends Controller {
   ): Promise<any[]> {
     const tenantId = (request as any).user?.tenantId || 'default'
     const runs = await workflowService.listRuns(tenantId, workflowId, status as any, limit)
-    return runs.filter((run) => canAccessRun((request as any).user, run))
+    const userId = (request as any).user?.id
+    return runs.filter((run) => canAccessRun((request as any).user, run) && practiceVisibleTo(run, userId))
   }
 
   /**

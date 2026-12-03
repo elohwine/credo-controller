@@ -18,10 +18,13 @@ export function assertPersonalSessionActive(claims: JwtPayload): void {
   const id = typeof claims.id === 'string' ? claims.id : undefined
   if (!id) return
   const db = DatabaseManager.getDatabase()
-  const account = db.prepare('SELECT session_version FROM ssi_users WHERE id = ?').get(id) as
-    | { session_version: number }
+  const account = db.prepare('SELECT session_version, merged_into FROM ssi_users WHERE id = ?').get(id) as
+    | { session_version: number; merged_into?: string | null }
     | undefined
   if (!account) return
+  if (account.merged_into) {
+    throw new StatusException('This account was joined to your other one. Sign in with your phone number or email.', 401)
+  }
   if (Number(claims.sessionVersion || 0) !== account.session_version) {
     throw new StatusException('Your account security changed. Sign in again.', 401)
   }

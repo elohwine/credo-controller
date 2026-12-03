@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { notifications } from '@mantine/notifications'
 import { isOrgContextActive, type PortalContextMode } from '@/utils/portalTenant'
-import { readActiveOrganization, type OrganizationMembership } from '@/utils/organizationContext'
+import { readActiveOrganization, setPortalTaskPass, type OrganizationMembership } from '@/utils/organizationContext'
 import {
   isBoundTaskPath,
   readInboxTask,
@@ -134,6 +134,7 @@ export function clearPortalTask() {
   if (typeof window === 'undefined') return
   window.sessionStorage.removeItem(TASK_CONTEXT_KEY)
   window.localStorage.removeItem(TASK_CONTEXT_KEY)
+  setPortalTaskPass(null)
 }
 
 export function isPortalTaskPath(url: string): boolean {

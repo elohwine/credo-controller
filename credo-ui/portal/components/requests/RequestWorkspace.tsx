@@ -3,6 +3,8 @@ import { EnvContext } from '@/pages/_app'
 import { feedback } from '@/lib/feedback'
 import { EmailJobFiles } from '../../../shared/operations/EmailJobFiles'
 import { operationsApi } from '../../../shared/operations/operationsApi'
+import { glowOnce } from '../../../shared/GuidedTour'
+import { jobAlertHighlight } from '../../../shared/tours'
 import JobDepositPanel from '@/components/requests/JobDepositPanel'
 import { milestone } from '@/components/feedback/Milestone'
 import { LottiePlayer } from '@/components/feedback/LottiePlayer'
@@ -43,7 +45,8 @@ import {
   isActingAsOrganization,
   organizationNameFor,
   readActiveOrganization,
-  switchOrganizationContext,
+  getPortalTaskPass,
+  openOrganizationForTask,
 } from '@/utils/organizationContext'
 import { beginPortalTask, endPortalTask, getPortalTask, openOrgSwitcher, readPortalContext } from '@/lib/portalContext'
 import { captureOrganizationSwitchContext } from '../../../shared/taskContext'
@@ -1072,7 +1075,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const [createOpen, setCreateOpen] = useState(false)
   // Same step as the app's inbox: an item that belongs to an organization is opened as that
   // organization, and the person confirms the switch first.
-  const [orgSwitchPrompt, setOrgSwitchPrompt] = useState<{ orgTenantId: string; orgName: string; href: string; purpose: OrgSwitchPurpose } | null>(null)
+  const [orgSwitchPrompt, setOrgSwitchPrompt] = useState<{ orgTenantId: string; orgName: string; href: string; purpose: OrgSwitchPurpose; refs: string[] } | null>(null)
   const [orgSwitching, setOrgSwitching] = useState(false)
 
   const backendUrl = env.NEXT_PUBLIC_VC_REPO
@@ -1566,7 +1569,10 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     if (routing.mode === 'requisition' && routing.requisitionId) {
       return `/finance?tab=requisitions&requestId=${encodeURIComponent(legacyId)}&requisitionId=${encodeURIComponent(routing.requisitionId)}${orgQuery}`
     }
-    if (routing.mode === 'field' && routing.workflowRunId) return `/finance?tab=field&runId=${encodeURIComponent(routing.workflowRunId)}${orgQuery}`
+    // The Jobs page is the job timeline. The finance tab only redirects there.
+    if (routing.mode === 'field' && routing.workflowRunId) {
+      return `/finance/job-cards?runId=${encodeURIComponent(routing.workflowRunId)}${orgQuery ? `&orgTenantId=${encodeURIComponent(owner)}` : ''}`
+    }
     if (routing.mode === 'ap' && routing.transactionId) return `/finance?tab=ap&transactionId=${encodeURIComponent(routing.transactionId)}${orgQuery}`
     if (routing.mode === 'ar' && routing.transactionId) return `/finance?tab=ar&transactionId=${encodeURIComponent(routing.transactionId)}${orgQuery}`
     return null
@@ -1580,12 +1586,23 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     return 'request'
   }
 
+  /** The item ids a task pass is bound to (the server only honours the pass on these items' routes). */
+  const taskRefsFor = (row: RequestRow, routing: ReturnType<typeof getWorkflowRequestRouting>): string[] => {
+    if (routing.mode === 'field') return [routing.workflowRunId]
+    if (routing.mode === 'requisition') return [routing.requisitionId, routing.workflowRequestId, row.id]
+    if (routing.mode === 'ap' || routing.mode === 'ar') return [routing.transactionId, routing.workflowRequestId, row.id]
+    return [row.id]
+  }
+
   /** Open an item's next step; ask to switch first when it belongs to an organization we are not acting as. */
   const openInOwnerOrg = (row: RequestRow, routing: ReturnType<typeof getWorkflowRequestRouting>) => {
     const href = financeHrefFor(row, routing)
     if (!href) return
     const owner = ownerOrgFor(row)
-    if (!owner || isActingAsOrganization(owner)) {
+    const refs = taskRefsFor(row, routing)
+    const pass = getPortalTaskPass()
+    const passCovers = !pass || refs.some((ref) => ref && pass.refs.includes(ref))
+    if (!owner || (isActingAsOrganization(owner) && passCovers)) {
       if (owner && mode === 'inbox') beginPortalTask(owner, href)
       setSelectedRequest(null)
       void router.push(href)
@@ -1596,6 +1613,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       orgName: organizationNameFor(owner) || (owner === orgTenantId && orgName ? orgName : owner),
       href,
       purpose: purposeFor(routing),
+      refs: taskRefsFor(row, routing),
     })
   }
 
@@ -1614,6 +1632,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       orgName: organizationNameFor(owner) || (owner === orgTenantId && orgName ? orgName : owner),
       href,
       purpose: 'request',
+      refs: [row.id],
     })
   }
 
@@ -1627,8 +1646,16 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     }
     setOrgSwitching(true)
     try {
-      await switchOrganizationContext({ backendUrl, orgTenantId: orgSwitchPrompt.orgTenantId, orgName: orgSwitchPrompt.orgName, personalToken })
-      if (mode === 'inbox') beginPortalTask(orgSwitchPrompt.orgTenantId, orgSwitchPrompt.href)
+      // Owners and admins get the organisation; every other member gets a pass for this one item.
+      const opened = await openOrganizationForTask({
+        backendUrl,
+        orgTenantId: orgSwitchPrompt.orgTenantId,
+        orgName: orgSwitchPrompt.orgName,
+        personalToken,
+        purpose: orgSwitchPrompt.purpose,
+        refs: orgSwitchPrompt.refs,
+      })
+      if (mode === 'inbox' || opened.taskPass) beginPortalTask(orgSwitchPrompt.orgTenantId, orgSwitchPrompt.href)
       setSelectedRequest(null)
       // Full load so the header, menus and the finance page all pick up the organization session.
       window.location.assign(orgSwitchPrompt.href)
@@ -1767,12 +1794,17 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         return null
       }
       try {
-        token = await switchOrganizationContext({
-          backendUrl,
-          orgTenantId: owner,
-          orgName: organizationNameFor(owner) || undefined,
-          personalToken,
-        })
+        const step = workflowStepOf(row)
+        token = (
+          await openOrganizationForTask({
+            backendUrl,
+            orgTenantId: owner,
+            orgName: organizationNameFor(owner) || undefined,
+            personalToken,
+            purpose: step ? 'job' : 'request',
+            refs: step ? [step.runId] : [row.id],
+          })
+        ).token
       } catch (err: any) {
         setError(err?.response?.data?.message || err?.message || 'Could not open the organisation to decide this.')
         return null
@@ -2229,6 +2261,12 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     )]
     : INBOX_TAB_LABELS[requestCategoryTab]
   const newInboxRows = mode === 'inbox' ? visibleItems.filter((row) => rowAttentionOf(row) === 'new') : []
+  const jobAlert = newInboxRows.find((row) => /job|practice/i.test(String(row.title || '')))
+  const jobAlertPractice = String(jobAlert?.title || '').startsWith('Practice')
+  useEffect(() => {
+    if (!jobAlert) return
+    glowOnce(`job-alert:${jobAlert.id}`, [jobAlertHighlight(jobAlertPractice)])
+  }, [jobAlert, jobAlertPractice])
   const inboxFromLine = (row: RequestRow) => {
     const owner = ownerOrgFor(row)
     const named = (owner && organizationNameFor(owner)) || (owner && owner === orgTenantId ? orgName : '')
@@ -2309,7 +2347,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       {mode === 'inbox' ? (
         <Group justify="space-between" align="center">
           <Box>
-            <Title order={2}>Inbox</Title>
+            <Title order={2} data-tour="inbox">Inbox</Title>
             <Text size="sm" c="dimmed">
               {attentionCounts.new > 0
                 ? `${attentionCounts.new} new`
@@ -2732,7 +2770,14 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   || row.description
                   || (!receivedSupplierInvoice(row) && (row.nextStep?.label || currentStage?.label) ? `Next: ${row.nextStep?.label || currentStage?.label}` : '')
                 return (
-                  <Paper key={entry.key} withBorder radius="md" p="md" style={{ ...inboxSurface, ...newRowStyle }}>
+                  <Paper
+                    key={entry.key}
+                    withBorder
+                    radius="md"
+                    p="md"
+                    data-tour={jobAlert?.id === row.id ? (jobAlertPractice ? 'practice-card' : 'job-alert') : (String(row.title || '').startsWith('Practice') ? 'practice-card' : undefined)}
+                    style={{ ...inboxSurface, ...newRowStyle }}
+                  >
                     <UnstyledButton
                       onClick={() => openRequestDetails(row)}
                       aria-label={`Open ${row.title || requestKindLabel(requestType)}`}

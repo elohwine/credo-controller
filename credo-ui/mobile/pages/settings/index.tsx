@@ -13,12 +13,13 @@ import {
 import AppShellMobile from '@/components/layout/AppShellMobile'
 import { editionHasPartnerSystems } from '../../../../src/config/productEdition'
 import { getActiveOrgId, getActiveOrgLabel, getUserRole } from '@/lib/auth'
-import { guideClient } from '@/lib/guides'
+import { guideClient, useAppGuides } from '@/lib/guides'
 import { SettingsList, useHolderSettings, type SettingsGroup } from '../../../shared/Guides'
 
 /** One place for every setting, grouped the way Android lays out app settings. */
 export default function SettingsHome() {
   const router = useRouter()
+  const guides = useAppGuides()
   const { settings } = useHolderSettings(guideClient)
   const [org, setOrg] = React.useState<{ id: string | null; label: string | null; admin: boolean }>({ id: null, label: null, admin: false })
   React.useEffect(() => {
@@ -61,6 +62,15 @@ export default function SettingsHome() {
       title: 'Support',
       rows: [
         { key: 'help', icon: <IconHelpCircle size={20} />, title: 'Help & Feedback', summary: 'Common questions, the getting-started guide, tours and feedback', onSelect: go('/help/?from=settings') },
+        {
+          key: 'guides',
+          icon: <IconHelpCircle size={20} />,
+          title: guides.guideMode ? 'Guides stay on' : 'Show guides',
+          summary: guides.guideMode
+            ? 'They stay until the practice job is finished and you choose Do not show again'
+            : 'Show the guide again',
+          onSelect: guides.guideMode ? go('/inbox/') : () => void guides.setGuideMode(true),
+        },
       ],
     },
   ]

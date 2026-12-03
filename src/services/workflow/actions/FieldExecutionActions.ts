@@ -22,6 +22,7 @@ import {
   rebookDateError,
   type FailedVisit,
 } from '../../../config/failedVisit'
+import { seesJobOffice } from '../../../config/stageAttachment'
 import { DatabaseManager } from '../../../persistence/DatabaseManager'
 import { workflowRunRepository } from '../../../persistence/WorkflowRunRepository'
 import { rootLogger } from '../../../utils/pinoLogger'
@@ -85,6 +86,7 @@ function positiveAmount(value: unknown): boolean {
  * the payout step on. Salaried staff jobs, and jobs that only invoice the client, have no payout.
  */
 export function payoutWanted(input: any): boolean {
+  if (input?.practice === true || input?.practice === 1) return false
   return positiveAmount(input?.payoutAmount) || flagEnabled(input, 'requirePayoutRelease', false)
 }
 
@@ -379,6 +381,7 @@ export class FieldExecutionActions {
   }
 
   public static async transition(context: WorkflowActionContext, config: any = {}) {
+    if (config?.checksBeforeStart) context.state.checksBeforeStart = true
     const target = config?.to as string
     if (!target) throw new Error('field.transition requires config.to')
 
@@ -568,7 +571,7 @@ export class FieldExecutionActions {
           sourceId: context.runId,
           assigneeUserId: assigneeUserId || assigneeId,
           title: `Job ${context.input?.reference || context.input?.poNumber || context.runId}`,
-          body: 'A field job is assigned to you. Open it and start when you arrive.',
+          body: 'A field job is assigned to you. Open it and confirm you are on site.',
           amount: typeof context.input?.amount === 'number' ? context.input.amount : undefined,
         })
       } catch (error: any) {
@@ -606,12 +609,73 @@ export class FieldExecutionActions {
       FieldExecutionActions.notifyJobNeedsAssignee(context)
       throw new Error('WORKFLOW_PAUSE')
     }
+    if (config?.reason === 'await_attendance_report') {
+      const order = String(context.input?.poNumber || context.input?.reference || '').trim()
+      if (!/^\d{6,}$/.test(order)) {
+        context.state.attendanceReport = {
+          waived: true,
+          reason: 'No store order on this job',
+          at: new Date().toISOString(),
+        }
+        return
+      }
+      if (context.state.attendanceReport?.receivedAt || context.state.attendanceReport?.waived) return
+    }
     if (config?.reason) {
       context.state.pauseReason = config.reason
       context.state.pauseRequestedAt = new Date().toISOString()
       FieldExecutionActions.notifyStagePerson(context, String(config.reason))
     }
     throw new Error('WORKFLOW_PAUSE')
+  }
+
+  /**
+   * The attendance-report email has been filed on the job. Remember it, and move a job that is
+   * already waiting for it on to sign-off.
+   */
+  public static async noteAttendanceReport(
+    orgTenantId: string,
+    intakeId: string,
+    file: { filename?: string },
+  ): Promise<void> {
+    const row = DatabaseManager.getDatabase()
+      .prepare(`SELECT workflow_run_id AS runId FROM job_intakes WHERE id = ? AND tenant_id = ?`)
+      .get(intakeId, orgTenantId) as { runId?: string } | undefined
+    if (!row?.runId) return
+    const run = workflowRunRepository.findRunById(row.runId)
+    if (!run || run.output?.attendanceReport?.receivedAt) return
+    const attendanceReport = {
+      receivedAt: new Date().toISOString(),
+      filename: file.filename || undefined,
+    }
+    const output = { ...(run.output || {}), attendanceReport }
+    workflowRunRepository.updateRun(run.id, { output })
+    if (run.status === 'paused' && String(run.output?.pauseReason || '') === 'await_attendance_report') {
+      const { workflowService } = await import('../../WorkflowService')
+      await workflowService.resumeWorkflow(run.id, { attendanceReport })
+    }
+  }
+
+  /** The store's contractor attendance report, kept on the job before sign-off. */
+  public static async recordAttendanceReport(context: WorkflowActionContext) {
+    const existing = context.state.attendanceReport
+    if (existing?.receivedAt || existing?.waived) return
+    const incoming = context.input?.attendanceReport
+    if (incoming?.waived) {
+      const reason = String(incoming.reason || '').trim()
+      if (!reason) throw new Error('Say why the attendance report is not needed.')
+      context.state.attendanceReport = { waived: true, reason, at: new Date().toISOString() }
+      return
+    }
+    const filename = String(incoming?.filename || '').trim()
+    const attachmentId = String(incoming?.attachmentId || '').trim()
+    if (!filename && !attachmentId) throw new Error('The contractor attendance report is not on the job yet.')
+    context.state.attendanceReport = {
+      receivedAt: new Date().toISOString(),
+      filename: filename || undefined,
+      attachmentId: attachmentId || undefined,
+      orderNumber: String(context.input?.poNumber || context.input?.reference || '').trim() || undefined,
+    }
   }
 
   /**
@@ -664,13 +728,25 @@ export class FieldExecutionActions {
           stageAction: workerStage.action,
           sourceId,
           assigneeUserId: String(context.state.assignment?.assigneeId || context.input?.assigneeId || ''),
-          title: `Continue job ${jobRef}: ${workerStage.label}`,
-          body: 'This is the next step of your current job, not a new request. Open it to continue.',
+          title: `${context.input?.practice ? 'Practice · ' : ''}Continue job ${jobRef}: ${workerStage.label}`,
+          body: context.input?.practice
+            ? 'This is a practice job. Nothing is billed or paid. Open it and do this step.'
+            : 'This is the next step of your current job, not a new request. Open it to continue.',
           extraMetadata: { workflowRunId: context.runId, pauseReason: reason, continuation: true },
         })
         return
       }
-      if (reason === 'await_acknowledgement') {
+      if (reason === 'await_attendance_report') {
+        routeWorkflowStageInbox({
+          orgTenantId: context.tenantId,
+          requestType: 'field.review',
+          workflowType: 'field_execution_fept',
+          sourceId: `${context.runId}:attendance-report`,
+          title: `Attendance report for job ${jobRef}`,
+          body: 'The store sends the contractor attendance report by email. It is filed on the job, then the job can be signed off.',
+          extraMetadata: { workflowRunId: context.runId, pauseReason: reason },
+        })
+      } else if (reason === 'await_acknowledgement') {
         const receiverId = resolveReceiverId(context)
         routeWorkflowStageInbox({
           orgTenantId: context.tenantId,
@@ -766,8 +842,8 @@ export class FieldExecutionActions {
   }
 
   /**
-   * Adds how far the phone was from the site the worker chose, so the timeline can say so.
-   * It is a record, never a gate: a slow or unreachable map service must not stop a worker arriving.
+   * Adds how far the phone was from the site. A slow or unreachable map does not stop the arrival.
+   * A site the map placed, with the phone clearly too far away, is refused unless the office accepts it.
    */
   private static async measureArrival(tenantId: string | undefined, value: any) {
     if (!tenantId || !value?.site?.address || !value.gps) return
@@ -1345,10 +1421,51 @@ export class FieldExecutionActions {
    * Validate a resume submission before the engine runs the next step. A bad or blocking
    * checkpoint submission is rejected here so the run stays paused instead of failing.
    */
-  public static prepareResume(runId: string, resumeData: any, actedByUserId?: string): void {
+  /**
+   * A mapped site with the phone clearly too far away stays paused. No site, a map that did not
+   * answer, or an approximate place does not block the worker. The office can accept it with a reason.
+   */
+  private static async refuseOffSiteArrival(run: { tenantId?: string; input?: any }, arrival: any, actedByUserId?: string) {
+    if (run.input?.practice === true || run.input?.practice === 1) return
+    const reason = String(arrival?.offSiteReason || '').trim()
+    if (arrival?.acceptedOffSite === true && reason) {
+      const role = actedByUserId
+        ? (
+            DatabaseManager.getDatabase()
+              .prepare(`SELECT role FROM org_memberships WHERE user_id = ? AND org_tenant_id = ? AND status = 'active'`)
+              .get(actedByUserId, run.tenantId) as { role?: string } | undefined
+          )?.role
+        : undefined
+      if (!seesJobOffice(role)) {
+        throw new Error('Only the office can accept an arrival away from the site.')
+      }
+      return
+    }
+    const address = String(arrival?.site?.address || '').trim()
+    const lat = Number(arrival?.gps?.lat)
+    const lng = Number(arrival?.gps?.lng)
+    if (!address || !Number.isFinite(lat) || !Number.isFinite(lng)) return
+    const value = { site: { address }, gps: { lat, lng, accuracy: arrival?.gps?.accuracy } }
+    await FieldExecutionActions.measureArrival(run.tenantId, value)
+    if (value.site && (value.site as { approximate?: boolean }).approximate) return
+    if (value.site && (value.site as { atSite?: boolean }).atSite === false) {
+      throw new Error(
+        'This arrival is not at the site. Share a location at the site, or ask the office to accept it with a reason.',
+      )
+    }
+  }
+
+  public static async prepareResume(runId: string, resumeData: any, actedByUserId?: string): Promise<void> {
     const run = workflowRunRepository.findRunById(runId)
     if (!run || run.status !== 'paused') return
     const state = (run.output && typeof run.output === 'object' ? run.output : {}) as Record<string, any>
+    if (String(state.pauseReason || '') === 'await_attendance_report') {
+      const report = resumeData?.attendanceReport
+      if (state.attendanceReport?.receivedAt || state.attendanceReport?.waived) return
+      if (report?.waived && String(report.reason || '').trim()) return
+      if (String(report?.filename || '').trim() || String(report?.attachmentId || '').trim()) return
+      throw new Error('The contractor attendance report is not on the job yet.')
+    }
     const def = FEPT_CHECKPOINT_BY_PAUSE_REASON[String(state.pauseReason || '').toLowerCase()]
     if (!def) return
     if (state.checkpoints?.[def.name]?.status === 'completed') return
@@ -1356,7 +1473,10 @@ export class FieldExecutionActions {
     const check = validateCheckpointPayload(def.name, resumeData?.[def.inputKey], {
       riskAssessment: FieldExecutionActions.riskAssessmentOptions(state),
     })
-    if (check.ok) return
+    if (check.ok) {
+      if (def.name === 'arrival') await FieldExecutionActions.refuseOffSiteArrival(run, resumeData?.arrival, actedByUserId)
+      return
+    }
 
     if (check.blocked) {
       // Durable hold row first, then the organisation's card and the events (see raiseHold).
@@ -1964,15 +2084,18 @@ export class FieldExecutionActions {
     // Jobs brought in from the old system arrive in bulk; they wait on the Jobs list as unassigned.
     if (input.sourceType === 'import') return
     const ref = input.reference || input.poNumber || context.runId
+    const practice = input.practice === true || input.practice === 1
     const who = String(input.clientName || '').trim() || 'A customer'
     const where = String(input.location || '').trim()
     const when = String(input.scheduledDate || '').trim()
     const how =
       input.sourceType === 'email' ? 'sent this job by email' : input.sourceType === 'manual' ? 'has a new job' : 'booked this job'
-    const body = [
-      `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}.`,
-      'Open it and choose who does it.',
-    ].join(' ')
+    const body = practice
+      ? 'This is a practice job. Nothing is billed or paid. Open it and choose who does it.'
+      : [
+          `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}.`,
+          'Open it and choose who does it.',
+        ].join(' ')
     const admins = orgWorkflowActorService
       .listOrgMembers(context.tenantId)
       .filter((member) => ['owner', 'admin'].includes(String(member.role || '').toLowerCase()) && member.walletTenantId)
@@ -1985,7 +2108,7 @@ export class FieldExecutionActions {
           stageAction: 'assign_field_worker',
           sourceId: context.runId,
           assigneeUserId: admin.userId,
-          title: `New job ${ref}: choose who does it`,
+          title: `${practice ? 'Practice · ' : ''}New job ${ref}: choose who does it`,
           body,
           amount: typeof input.amount === 'number' && input.amount > 0 ? input.amount : undefined,
           extraMetadata: {
