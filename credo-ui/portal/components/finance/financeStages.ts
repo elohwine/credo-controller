@@ -9,6 +9,7 @@
 import { fieldStageOutcome, jobClientWait } from '../../../shared/fieldJobOutcomes'
 
 export { PRACTICE_JOB_NOTICE, PRACTICE_JOB_STEPS } from '../../../shared/operations/practiceJobCopy'
+export { fieldStepExplanation } from '../../../shared/operations/orgSwitchCopy'
 
 export type StageStatus = 'done' | 'active' | 'pending' | 'skipped' | 'held'
 

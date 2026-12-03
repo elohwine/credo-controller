@@ -134,6 +134,8 @@ export function TourHost({
   const { surface } = context
   const [running, setRunning] = useState<{ key: TourKey | null; steps: TourStep[]; highlight?: boolean } | null>(null)
   const [step, setStep] = useState(0)
+  const stepRef = useRef(0)
+  stepRef.current = step
   const [offerOpen, setOfferOpen] = useState(false)
   const contextRef = useRef(context)
   contextRef.current = context
@@ -276,6 +278,16 @@ export function TourHost({
     const onClick = (event: MouseEvent) => {
       const button = (event.target as HTMLElement | null)?.closest('button')
       if (button?.textContent?.trim() === 'Done') finishRef.current = true
+      if (!running.highlight || (event.target as HTMLElement | null)?.closest('.credentis-tour-tooltip')) return
+      // "Tap the card" must work: the overlay covers the ringed control, so a tap inside its box presses it.
+      const element = shownElement(running.steps[stepRef.current]?.target || '')
+      const box = element?.getBoundingClientRect()
+      if (!element || !box) return
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) return
+      event.preventDefault()
+      event.stopPropagation()
+      setRunning(null)
+      window.setTimeout(() => element.click(), 0)
     }
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)

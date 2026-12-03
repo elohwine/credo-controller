@@ -1,3 +1,12 @@
+## 2026-12-03 — A job card in the inbox opens the job, on both apps
+
+Field jobs and platform request cards in the inbox. Purchases, school fees, counter sales, collection plans and payroll keep their own screens. Other request types on the website still show Details, Receipts and History.
+
+- The website inbox uses the same "Open for your organisation" dialog as the phone: the job, the step, what the step means, and Continue. A job card there is the short card (the step and Open job). The steps, details and history are the job timeline, not a second copy in the inbox.
+- On the phone, Open job sits above Mark as new, Archive and Delete.
+- Opening the job switches to a pass for that job. The inbox list cannot be loaded with that pass. That is no longer shown as "Inbox did not refresh", and the pass stays while the job is open.
+- A guide that says to tap a card lets the tap through to the card.
+
 ## 2026-12-03 — An invite link opened from WhatsApp loads on the website
 
 Team invites. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.

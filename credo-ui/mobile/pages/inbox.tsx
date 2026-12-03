@@ -28,6 +28,9 @@ import api, { safeArray } from '@/lib/api';
 import { appHref } from '@/lib/appPath';
 import { formatCredentialType } from '@/lib/format';
 import { jobClientWait } from '../../shared/fieldJobOutcomes';
+import { OrgSwitchDialog } from '../../shared/operations/OrgSwitchDialog';
+import { JobStepSummary } from '../../shared/operations/JobStepSummary';
+import type { OrgSwitchDetail, OrgSwitchPurpose } from '../../shared/operations/orgSwitchCopy';
 import { SAFETY_HOLD_COPY, fieldStepExplanation, getInboxDisplayDescription, getInboxDisplayTitle, getInboxPrimaryActionLabel, offerReplacement, stepRequiredLabel, toFeptStageLabel } from '@/lib/uxCopy';
 import { seesJobOffice } from '../../../src/config/stageAttachment';
 import { applyOrgContext, beginTaskContext, endTaskContext, getTaskContext, getTaskPass, getActiveOrgId, getWalletToken, getActiveOrgLabel, getOrgRoleClaim, isEmployeeOrgRole, isOrgActionRole, getContextMode, getOrgToken, getPersonalWalletTenantId, getPersonalWalletToken, setPersonalContext } from '@/lib/auth';
@@ -1076,19 +1079,6 @@ async function fetchOrganizationBranding(orgTenantId: string): Promise<{ display
     }
   }
 }
-
-type OrgSwitchPurpose = 'job' | 'requisition' | 'payable' | 'collection' | 'request';
-
-/** What the person is about to open, shown in the switch prompt so they know the step before agreeing. */
-type OrgSwitchDetail = { title?: string; step?: string; explanation?: string };
-
-const ORG_SWITCH_COPY: Record<OrgSwitchPurpose, { banner: string; action: string }> = {
-  job: { banner: 'This job belongs to an organization you work with.', action: 'open this job' },
-  requisition: { banner: 'This approval is for an organization you work with.', action: 'open this request' },
-  payable: { banner: 'This payment is for an organization you work with.', action: 'open this payment' },
-  collection: { banner: 'This collection is for an organization you work with.', action: 'open this collection' },
-  request: { banner: 'This item is for an organization you work with.', action: 'open it' },
-};
 
 export default function InboxPage() {
   const router = useRouter();
@@ -2661,6 +2651,19 @@ export default function InboxPage() {
       return scopedItems;
     } catch (err: any) {
       if (useSessionStore.getState().scope !== expectedScope) throw err;
+      // The server refused because this list was asked for with the pass for one job. The job is
+      // over once the person is back here, so this is not a failure: leave the job's context, then
+      // read their own inbox again instead of telling them it did not refresh.
+      if (err?.response?.data?.code === 'org_task_scope') {
+        // The list was asked for with the pass for one job. That pass cannot load the whole inbox.
+        // While the job is open this is not a failure and the task stays. Only a pass with no job
+        // left is dropped, and the personal inbox is read again. Nothing is shown either way.
+        setError(null);
+        if (getTaskContext()) return queryClient.getQueryData<InboxItemData[]>(queryKeys.inbox(expectedScope)) ?? [];
+        endTaskContext();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.inbox(useSessionStore.getState().scope) });
+        return [];
+      }
       const failedMeta: InboxSyncMeta = {
         ...initialMeta,
         lastError: err?.response?.data?.message ?? err?.message ?? 'Sync failed',
@@ -4036,6 +4039,7 @@ export default function InboxPage() {
           // A request card reads like a job step card: a short summary here, the steps and the
           // decision in the organisation after the switch.
           const requestFirst = Boolean(selectedItem.platformRequestId && (selectedItem.authToken || getPersonalWalletToken() || getWalletToken()))
+          const fieldJob = selectedItem.module === 'field' && Boolean(selectedItem.workflowRunId)
           const orgRequestCard = selectedItem.module === 'approvals' && Boolean(selectedItem.platformRequestId) && !selectedItem.platformNextStep
           const openRequestButton = orgRequestCard && !isExpiredItem(selectedItem) ? (
             <Button
@@ -4440,28 +4444,20 @@ export default function InboxPage() {
                 token={(selectedItem.authToken || getPersonalWalletToken() || getWalletToken()) as string}
                 orgName={selectedItem.ownerDisplayName}
               >
-                {actionArea}
-                {openRequestButton}
+                {!fieldJob && actionArea}
+                {!fieldJob && openRequestButton}
               </RequestStepSummary>
             )}
 
             {selectedItem.module === 'field' && selectedItem.workflowRunId && (() => {
               const step = stepRequiredLabel(selectedItem);
-              const explanation = fieldStepExplanation(step);
-              const forOrg = selectedItem.ownerDisplayName || (selectedItem.ownerOrgTenantId ? activeOrgLabel : '');
-              if (!step && !forOrg) return null;
               return (
-                <Paper withBorder radius="md" p="sm">
-                  <Stack gap={4}>
-                    {step && <Text size="xs" c="dimmed" tt="uppercase" fw={600}>This step</Text>}
-                    {step && <Text fw={700}>{step}</Text>}
-                    {explanation && <Text size="sm">{explanation}</Text>}
-                    {forOrg && <Text size="xs" c="dimmed">You act for {forOrg} on this job.</Text>}
-                    {selectedItem.status === 'pending' && (
-                      <Text size="xs" c="dimmed">Open the job to see every step, what is done and who each step waits on.</Text>
-                    )}
-                  </Stack>
-                </Paper>
+                <JobStepSummary
+                  step={step}
+                  explanation={fieldStepExplanation(step)}
+                  forOrg={selectedItem.ownerDisplayName || (selectedItem.ownerOrgTenantId ? activeOrgLabel : '') || undefined}
+                  waiting={selectedItem.status === 'pending'}
+                />
               );
             })()}
 
@@ -4608,6 +4604,11 @@ export default function InboxPage() {
               </Paper>
             )}
 
+            {/* The thing to do comes first. Mark as new, Archive and Delete are housekeeping and sit last.
+                A job card always shows Open job here, even when the request summary is also on the sheet. */}
+            {(!requestFirst || fieldJob) && actionArea}
+            {(!requestFirst || fieldJob) && openRequestButton}
+
             <Group grow>
               <Button
                 size="sm"
@@ -4646,9 +4647,6 @@ export default function InboxPage() {
                 Delete
               </Button>
             </Group>
-
-            {!requestFirst && actionArea}
-            {!requestFirst && openRequestButton}
           </Stack>
           )
         })()}
@@ -4692,39 +4690,14 @@ export default function InboxPage() {
         )}
       </Modal>
 
-      <Modal
+      <OrgSwitchDialog
         opened={switchConsentOpen}
-        onClose={() => resolveSwitchConsent(false)}
-        title="Open for your organisation"
-        centered
-      >
-        <Stack gap="sm">
-          <Alert color="blue" variant="light" icon={<IconShieldCheck size={16} />}>
-            {ORG_SWITCH_COPY[switchConsentTarget?.purpose || 'request'].banner}
-          </Alert>
-          {switchConsentTarget?.detail && (switchConsentTarget.detail.title || switchConsentTarget.detail.step) && (
-            <Paper withBorder radius="md" p="sm">
-              <Stack gap={4}>
-                {switchConsentTarget.detail.title && <Text fw={700} size="sm">{switchConsentTarget.detail.title}</Text>}
-                {switchConsentTarget.detail.step && <Text size="sm">Your step: {switchConsentTarget.detail.step}</Text>}
-                {switchConsentTarget.detail.explanation && <Text size="xs" c="dimmed">{switchConsentTarget.detail.explanation}</Text>}
-              </Stack>
-            </Paper>
-          )}
-          <Text size="sm" c="dimmed">
-            Continue as <Text span fw={700}>{switchConsentTarget?.orgName || switchConsentTarget?.orgTenantId}</Text> to {ORG_SWITCH_COPY[switchConsentTarget?.purpose || 'request'].action}.
-            You return to your personal inbox when you close or leave this task.
-          </Text>
-          <Group grow mt="sm">
-            <Button variant="default" onClick={() => resolveSwitchConsent(false)}>
-              Cancel
-            </Button>
-            <Button color="indigo" onClick={() => resolveSwitchConsent(true)}>
-              Continue
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+        purpose={switchConsentTarget?.purpose}
+        orgName={switchConsentTarget?.orgName || switchConsentTarget?.orgTenantId}
+        detail={switchConsentTarget?.detail}
+        onCancel={() => resolveSwitchConsent(false)}
+        onContinue={() => resolveSwitchConsent(true)}
+      />
     </AppShellMobile>
   );
 }

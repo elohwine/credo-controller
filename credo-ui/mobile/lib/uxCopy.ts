@@ -1256,26 +1256,8 @@ export { requestKindLabel, requestKindLine, requestStatusWords, resendStatusWord
 
 // ── What a field job step asks of the person, shown before they open the job ───────────────
 
-const FIELD_STEP_EXPLANATION: Record<string, string> = {
-  'Choose who does the job': 'Pick the worker who will go to the site. They get the job in their inbox.',
-  'Start the job': 'Tell the organisation you are taking the job and heading out. Nothing is charged yet.',
-  'Confirm arrival': 'When you reach the site, confirm you are there. Your phone location is saved with the job.',
-  'Site check': 'Look over the site and note what you find: access, the state of the area and anything that changes the work.',
-  'Safety check': 'List any hazards and say whether it is safe to start. If it is not safe, the job stops until the organisation sorts it out.',
-  'Add photos': 'Take the photos the job asks for (before or after the work). Each photo is saved on the phone first, so a bad signal does not lose it.',
-  'Add receipts': 'Photograph the receipts for materials you bought so they can be paid back.',
-  'Review work': 'Check the photos and notes from the worker and accept the work or send it back.',
-  'Sort out the safety hold': 'The worker stopped because the site was not safe. Fix the problem, then mark it resolved so the worker can carry on.',
-  'Sign off job': 'Confirm the job is finished so payment can go ahead.',
-  'Release worker payout': 'Pay the worker for the finished job.',
-  'Release payment': 'Release the payment for the finished job.',
-}
-
-/** A plain sentence on what the named step asks the person to do; undefined when there is none. */
-export function fieldStepExplanation(stepLabel: string | undefined): string | undefined {
-  if (!stepLabel) return undefined
-  return FIELD_STEP_EXPLANATION[stepLabel]
-}
+// Kept in shared/operations/orgSwitchCopy.ts so the website inbox reads the same sentences.
+export { fieldStepExplanation } from '../../shared/operations/orgSwitchCopy'
 
 /** Proof steps on a field job, as people say them. */
 const PROOF_STEP_LABEL: Record<string, string> = {

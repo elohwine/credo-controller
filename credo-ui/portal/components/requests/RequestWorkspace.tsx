@@ -99,6 +99,7 @@ import {
   requestKindLabel,
   receivedSupplierInvoice,
   stepRequiredLabel,
+  fieldStepExplanation,
   familyChain,
   relatedWorkLine,
   type WorkFamily,
@@ -106,6 +107,9 @@ import {
   type StagePerson,
   type WorkflowActorReport,
 } from '@/components/finance/financeStages'
+import { OrgSwitchDialog } from '../../../shared/operations/OrgSwitchDialog'
+import { JobStepSummary } from '../../../shared/operations/JobStepSummary'
+import type { OrgSwitchDetail, OrgSwitchPurpose } from '../../../shared/operations/orgSwitchCopy'
 
 export type PortalRequestStatus =
   | 'draft'
@@ -189,17 +193,6 @@ interface OrganizationWorkflowTemplate {
 
 interface OrganizationWorkflowsResponse {
   templates?: OrganizationWorkflowTemplate[]
-}
-
-type OrgSwitchPurpose = 'job' | 'requisition' | 'payable' | 'collection' | 'request'
-
-/** Same copy as the app inbox's switch step (credo-ui/mobile/pages/inbox.tsx ORG_SWITCH_COPY). */
-const ORG_SWITCH_COPY: Record<OrgSwitchPurpose, { banner: string; action: string }> = {
-  job: { banner: 'This job belongs to an organization you work with.', action: 'open this job' },
-  requisition: { banner: 'This approval is for an organization you work with.', action: 'open this request' },
-  payable: { banner: 'This payment is for an organization you work with.', action: 'open this payment' },
-  collection: { banner: 'This collection is for an organization you work with.', action: 'open this collection' },
-  request: { banner: 'This item is for an organization you work with.', action: 'open it' },
 }
 
 interface WorkflowRequestApiRow {
@@ -1075,7 +1068,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const [createOpen, setCreateOpen] = useState(false)
   // Same step as the app's inbox: an item that belongs to an organization is opened as that
   // organization, and the person confirms the switch first.
-  const [orgSwitchPrompt, setOrgSwitchPrompt] = useState<{ orgTenantId: string; orgName: string; href: string; purpose: OrgSwitchPurpose; refs: string[] } | null>(null)
+  const [orgSwitchPrompt, setOrgSwitchPrompt] = useState<{ orgTenantId: string; orgName: string; href: string; purpose: OrgSwitchPurpose; refs: string[]; detail?: OrgSwitchDetail } | null>(null)
   const [orgSwitching, setOrgSwitching] = useState(false)
 
   const backendUrl = env.NEXT_PUBLIC_VC_REPO
@@ -1594,6 +1587,18 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     return [row.id]
   }
 
+  /** The step a job card waits on, in the words the phone uses ("Start the job", "Sign off job"). */
+  const jobStepFor = (row: RequestRow, routing: ReturnType<typeof getWorkflowRequestRouting>): string | undefined => {
+    const context = parseRequestContext(row) as Record<string, unknown>
+    return (
+      stepRequiredLabel({
+        stageAction: String(context.stageAction || ''),
+        requiredAction: routing.requiredAction,
+        workflowStage: String(context.workflowStage || ''),
+      }) || stagesForInboxRow(row).stages.find((stage) => stage.status === 'active')?.label
+    )
+  }
+
   /** Open an item's next step; ask to switch first when it belongs to an organization we are not acting as. */
   const openInOwnerOrg = (row: RequestRow, routing: ReturnType<typeof getWorkflowRequestRouting>) => {
     const href = financeHrefFor(row, routing)
@@ -1614,6 +1619,12 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       href,
       purpose: purposeFor(routing),
       refs: taskRefsFor(row, routing),
+      detail: routing.mode === 'field'
+        ? (() => {
+            const step = jobStepFor(row, routing)
+            return { title: row.title, step, explanation: fieldStepExplanation(step) }
+          })()
+        : undefined,
     })
   }
 
@@ -1633,6 +1644,11 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       href,
       purpose: 'request',
       refs: [row.id],
+      detail: {
+        title: row.title,
+        step: row.decision?.stageLabel || (isDecidablePlatformRequest(row) ? 'Review and decide' : undefined),
+        explanation: 'You see every step, who does it and the history there, then approve or decline.',
+      },
     })
   }
 
@@ -2945,6 +2961,26 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   </Button>
                 </Stack>
               )
+            })() : mode === 'inbox' && selectedRouting.mode === 'field' && selectedWorkflowRunId && (!selectedIsLegacyWorkflowItem || isStageCardRow(selectedRequest)) ? (() => {
+              // A job card in the inbox is the same short card as on the phone: the step, who you act for,
+              // and Open job. The real steps, details and history are on the job itself, not in a second copy here.
+              const step = jobStepFor(selectedRequest, selectedRouting)
+              const owner = ownerOrgFor(selectedRequest)
+              const forOrg = (owner && organizationNameFor(owner)) || (owner === orgTenantId ? orgName : '')
+              return (
+                <Stack gap="md">
+                  {selectedRequest.description && <Text size="sm" c="dimmed" lineClamp={3}>{selectedRequest.description}</Text>}
+                  <JobStepSummary
+                    step={step}
+                    explanation={fieldStepExplanation(step)}
+                    forOrg={forOrg || undefined}
+                    waiting={isActionableStatus(String(normalizeStatus(selectedRequest.status)))}
+                  />
+                  <Button leftSection={<IconFileText size={16} />} mih={48} onClick={() => openInOwnerOrg(selectedRequest, selectedRouting)}>
+                    Open job
+                  </Button>
+                </Stack>
+              )
             })() : (<>
             {/* Same order as a job: the step waiting now, who acts and their buttons, then the tabs. */}
             <StageNowCard
@@ -3236,29 +3272,15 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         }}
       />
 
-      <Modal
+      <OrgSwitchDialog
         opened={Boolean(orgSwitchPrompt)}
-        onClose={() => { if (!orgSwitching) setOrgSwitchPrompt(null) }}
-        title="Switch to organization"
-        centered
-      >
-        <Stack gap="sm">
-          <Alert color="blue" variant="light" icon={<IconShieldCheck size={16} />}>
-            {ORG_SWITCH_COPY[orgSwitchPrompt?.purpose || 'request'].banner}
-          </Alert>
-          <Text size="sm" c="dimmed">
-            Continue as <Text span fw={700}>{orgSwitchPrompt?.orgName}</Text> to {ORG_SWITCH_COPY[orgSwitchPrompt?.purpose || 'request'].action}.
-          </Text>
-          <Group grow mt="sm">
-            <Button variant="default" onClick={() => setOrgSwitchPrompt(null)} disabled={orgSwitching}>
-              Cancel
-            </Button>
-            <Button onClick={() => void confirmOrgSwitch()} loading={orgSwitching}>
-              Continue
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+        purpose={orgSwitchPrompt?.purpose}
+        orgName={orgSwitchPrompt?.orgName}
+        detail={orgSwitchPrompt?.detail}
+        loading={orgSwitching}
+        onCancel={() => setOrgSwitchPrompt(null)}
+        onContinue={() => void confirmOrgSwitch()}
+      />
       {staffCardRow && (
         <StageProofModal
           opened={Boolean(staffCardRow)}
