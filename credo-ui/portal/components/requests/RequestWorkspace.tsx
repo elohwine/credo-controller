@@ -48,7 +48,8 @@ import {
   getPortalTaskPass,
   openOrganizationForTask,
 } from '@/utils/organizationContext'
-import { beginPortalTask, endPortalTask, getPortalTask, openOrgSwitcher, readPortalContext } from '@/lib/portalContext'
+import { beginPortalTask, CONTEXT_UPDATED_EVENT, endPortalTask, getPortalTask, openOrgSwitcher, readPortalContext } from '@/lib/portalContext'
+import { membershipOpensOrganization, readMemberships } from '../../../shared/organizationMemberships'
 import { captureOrganizationSwitchContext } from '../../../shared/taskContext'
 import { PRICE_CURRENCIES, acceptPriceBody, acceptPriceNeed, type AcceptPriceNeed } from '../../../shared/acceptPrice'
 import { announceInboxChanged } from '../../../shared/guides'
@@ -1035,6 +1036,21 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const openRelatedWork = useRelatedWorkNavigation()
   const [taskOnly, setTaskOnly] = useState(false)
   useEffect(() => { setTaskOnly(Boolean(getPortalTask())) }, [router.asPath])
+  // A field worker never opens the organisation, so the inbox does not tell them to switch into one.
+  const [fieldWorkerInbox, setFieldWorkerInbox] = useState(false)
+  useEffect(() => {
+    const read = () => {
+      const memberships = readMemberships(window.localStorage, getPersonalToken())
+      setFieldWorkerInbox(memberships.length > 0 && !memberships.some(membershipOpensOrganization))
+    }
+    read()
+    window.addEventListener('credentis:memberships-updated', read)
+    window.addEventListener(CONTEXT_UPDATED_EVENT, read)
+    return () => {
+      window.removeEventListener('credentis:memberships-updated', read)
+      window.removeEventListener(CONTEXT_UPDATED_EVENT, read)
+    }
+  }, [])
   const [orgTenantId, setOrgTenantId] = useState('')
   const [orgName, setOrgName] = useState('')
   const [orgProfile, setOrgProfile] = useState<ReturnType<typeof readOrgProfile>>(null)
@@ -2434,7 +2450,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       </SimpleGrid>
       )}
 
-      {!orgTenantId && (
+      {!orgTenantId && !fieldWorkerInbox && (
         <Alert icon={<IconAlertCircle size={16} />} color="yellow" title="Personal context">
           <Group justify="space-between" align="center" wrap="wrap">
             <Text size="sm">

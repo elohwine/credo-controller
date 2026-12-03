@@ -1,3 +1,10 @@
+## 2026-12-03 — A field worker's inbox has no organisation banner, and a new job has no visit yet
+
+Field jobs. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- On the website, a field worker's inbox does not show "Personal context", Switch organization or Onboard Organization. An owner or admin in their own space still sees that note. The phone inbox never had it.
+- "Could not finish the visit" is on the job only after the worker has arrived. A job still waiting for arrival has no Visits section, on the website and the phone. A visit that already failed still shows.
+
 ## 2026-12-03 — A job card in the inbox opens the job, on both apps
 
 Field jobs and platform request cards in the inbox. Purchases, school fees, counter sales, collection plans and payroll keep their own screens. Other request types on the website still show Details, Receipts and History.

@@ -332,9 +332,10 @@ function failedVisitCardId(runId: string, visitId: string): string {
   return `${runId}:failed-visit:${visitId}`
 }
 
-/** Steps that happen in the office, after the work, or before anyone is sent: no visit to fail. */
+/** Steps before anyone is on site, in the office, or after the work: no visit to fail. */
 const NOT_ON_SITE_STEPS = new Set([
   AWAIT_ASSIGNMENT,
+  'await_arrival',
   'await_job_price',
   'await_completion_review',
   'await_acknowledgement',

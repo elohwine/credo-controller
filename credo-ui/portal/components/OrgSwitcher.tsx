@@ -174,6 +174,7 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
         loadedAtRef.current = Date.now()
         setLoadError(null)
         setOrganizations(orgs)
+        window.dispatchEvent(new Event('credentis:memberships-updated'))
 
         const current = getActiveOrg()
         const taskPass = getPortalTaskPass()

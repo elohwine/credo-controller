@@ -64,7 +64,7 @@ describe('A failed visit and its re-booking', () => {
   })
 
   it('records the reason, marks the job failed and tells whoever books jobs, once', () => {
-    addJob('RUN-1', 'await_arrival')
+    addJob('RUN-1', 'await_site_inspection')
     const first = FieldExecutionActions.reportFailedVisit('RUN-1', { reason: 'store_closed', note: 'Shutters down at 9' }, FARAI)
     expect(first.created).toBe(true)
     expect(first.visit).toMatchObject({ reason: 'store_closed', note: 'Shutters down at 9', by: FARAI, workerId: FARAI, status: 'open' })
@@ -74,7 +74,7 @@ describe('A failed visit and its re-booking', () => {
 
     const state = stateOf('RUN-1')
     expect(state.failedVisits).toHaveLength(1)
-    expect(state.pauseReason).toBe('await_arrival')
+    expect(state.pauseReason).toBe('await_site_inspection')
     expect(fieldJobCategory({ status: 'paused', input: inputOf('RUN-1'), output: state })).toBe('failed')
     expect(route).toHaveBeenCalledTimes(1)
     expect(route.mock.calls[0][0]).toMatchObject({
@@ -93,6 +93,8 @@ describe('A failed visit and its re-booking', () => {
     expect(() => FieldExecutionActions.reportFailedVisit('RUN-3', { reason: 'no_access' }, FARAI)).toThrow('out on site')
     addJob('RUN-4', 'await_assignment')
     expect(() => FieldExecutionActions.reportFailedVisit('RUN-4', { reason: 'no_access' }, FARAI)).toThrow('out on site')
+    addJob('RUN-4B', 'await_arrival')
+    expect(() => FieldExecutionActions.reportFailedVisit('RUN-4B', { reason: 'store_closed' }, FARAI)).toThrow('out on site')
     expect(route).not.toHaveBeenCalled()
   })
 

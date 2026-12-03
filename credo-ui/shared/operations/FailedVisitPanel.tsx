@@ -11,9 +11,10 @@ import {
 import { JobScheduleFields } from './JobScheduleFields'
 import { readableDate, type OperationsApi } from './operationsApi'
 
-/** Steps where the worker is out on the job and the visit can still fail. Mirrors the server's list. */
+/** Steps before anyone is on site, in the office, or after the work. Mirrors the server's list. */
 const NOT_ON_SITE_STEPS = new Set([
   'await_assignment',
+  'await_arrival',
   'await_job_price',
   'await_completion_review',
   'await_acknowledgement',
