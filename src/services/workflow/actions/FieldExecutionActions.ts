@@ -603,6 +603,11 @@ export class FieldExecutionActions {
       if (!isCheckpointRequired(context.input, def)) return
       if (context.state.checkpoints?.[checkpointName]?.status === 'completed') return
     }
+    // The worker closes their own job. A review holds the job only when this job turned it on.
+    // Runs already saved keep the old pause config, so the default here is off.
+    if (config?.reason === 'await_completion_review' && !flagEnabled(context.input, 'requireCompletionReview', false)) {
+      return
+    }
     // A pause behind a flag is skipped when the flag is off. `requireAmount` names an input
     // (for example payoutAmount) that turns the step on by itself when it is above zero.
     if (config?.requireFlag) {
@@ -640,6 +645,64 @@ export class FieldExecutionActions {
       FieldExecutionActions.notifyStagePerson(context, String(config.reason))
     }
     throw new Error('WORKFLOW_PAUSE')
+  }
+
+  /**
+   * The worker on the job, or an owner or admin, closes it after the after photos.
+   * A job already waiting for a review or a sign-off is closed the same way.
+   * A store order then stays paused for the attendance report email, which finishes the close.
+   */
+  public static async closeByWorker(runId: string, userId: string): Promise<{ status: string; pauseReason?: string }> {
+    const load = () => workflowRunRepository.findRunById(runId)
+    const run = load()
+    if (!run) throw new Error('Job not found')
+    const role = (
+      DatabaseManager.getDatabase()
+        .prepare(`SELECT role FROM org_memberships WHERE org_tenant_id = ? AND user_id = ? AND status = 'active'`)
+        .get(run.tenantId, userId) as { role?: string } | undefined
+    )?.role
+    const output = (run.output || {}) as Record<string, any>
+    const input = (run.input || {}) as Record<string, any>
+    const assignee = String(output.assignment?.assigneeId || input.assigneeId || '')
+    if (userId !== assignee && !['owner', 'admin'].includes(String(role || '').toLowerCase())) {
+      throw new Error('Only the worker on this job, or an owner or admin, can close it.')
+    }
+    const stage = String(output.workflowStage || output.stage || '').toUpperCase()
+    if (
+      ['COMPLETED', 'CANCELLED', 'REVOKED', 'FAILED'].includes(stage) ||
+      ['completed', 'cancelled', 'failed'].includes(String(run.status || '').toLowerCase())
+    ) {
+      throw new Error('This job is already closed.')
+    }
+    if (!(output.evidenceAfter?.evidenceHash || output.evidence?.after?.evidenceHash)) {
+      throw new Error('Take the after photos before closing the job.')
+    }
+    const { workflowService } = await import('../../WorkflowService')
+    for (let step = 0; step < 4; step += 1) {
+      const current = load()
+      if (!current || current.status !== 'paused') break
+      const reason = String(current.output?.pauseReason || '')
+      // The worker's close is done. A store order waits for the report. A price or a payout is the office.
+      if (reason === 'await_attendance_report' || reason === 'await_job_price' || reason === 'await_payout_release') break
+      if (reason === 'await_completion_review') {
+        await workflowService.resumeWorkflow(
+          runId,
+          { completionReview: { outcome: 'approved', notes: 'Closed by the worker on the job.' }, workerClose: true },
+          userId,
+        )
+        continue
+      }
+      if (reason === 'await_acknowledgement') {
+        await workflowService.resumeWorkflow(runId, { workerClose: true, ackNotes: 'Closed by the worker on the job.' }, userId)
+        continue
+      }
+      throw new Error('This job is still on an earlier step. Finish that step, then close it.')
+    }
+    const done = load()
+    return {
+      status: String(done?.status || ''),
+      pauseReason: done?.output?.pauseReason ? String(done.output.pauseReason) : undefined,
+    }
   }
 
   /**
@@ -1794,6 +1857,21 @@ export class FieldExecutionActions {
       receiverId = explicitAssignee(owner.userId)
     }
 
+    const actedBy = typeof context.input?.actedByUserId === 'string' ? context.input.actedByUserId : ''
+    const assignee = String(context.state.assignment?.assigneeId || context.input?.assigneeId || '')
+    const closeRole = actedBy
+      ? (
+          DatabaseManager.getDatabase()
+            .prepare(`SELECT role FROM org_memberships WHERE org_tenant_id = ? AND user_id = ? AND status = 'active'`)
+            .get(context.tenantId, actedBy) as { role?: string } | undefined
+        )?.role
+      : undefined
+    const workerClose =
+      context.input?.workerClose === true &&
+      Boolean(actedBy) &&
+      (actedBy === assignee || ['owner', 'admin'].includes(String(closeRole || '').toLowerCase()))
+    if (workerClose) receiverId = actedBy === assignee ? assignee || actedBy : actedBy
+
     if (receiverId && context.input?.receiverId !== receiverId) {
       context.input = { ...(context.input || {}), receiverId }
     }
@@ -1827,7 +1905,7 @@ export class FieldExecutionActions {
     const ackPresentation = context.input?.acknowledgementPresentation
     const isVcAck = !!ackPresentation
 
-    if (config.requireProof && signoffRequired && !isVcAck) {
+    if (config.requireProof && signoffRequired && !isVcAck && !workerClose) {
       throw new Error(
         'Sign-off needs a wallet proof from the sign-off person. Use the sign-off action, not a plain resume.',
       )

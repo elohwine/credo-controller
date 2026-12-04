@@ -80,10 +80,10 @@ import {
 import { EnvContext } from '@/pages/_app'
 import { getOrgScopedToken, readActiveOrganization, readCurrentUserId } from '@/utils/organizationContext'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
+import { StageEditSheet } from '../../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
-  STAGE_FILE_STEPS,
-  WORKER_FILE_STEPS,
+  PHOTO_FILE_STEPS,
   workerMayAddFiles,
 } from '../../../../src/config/stageAttachment'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
@@ -856,6 +856,7 @@ export default function FinanceModulesPage() {
   }, [selected, actorReports, people])
 
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
+  const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const myRole = String(readActiveOrganization()?.role || '').toLowerCase()
   const fieldRun = selected?.kind === 'field' ? selected.row : null
   const fieldRunStage = String(fieldRun?.output?.workflowStage || '').toUpperCase()
@@ -873,7 +874,12 @@ export default function FinanceModulesPage() {
           fieldAssigneeId === readCurrentUserId() &&
           workerMayAddFiles(fieldRun?.output, fieldRun?.status))),
   )
-  const fieldPhotoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
+  const fieldPhotoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
+  const canEditFieldSteps = Boolean(
+    fieldRun?.id &&
+      operations &&
+      (canAddFilesForOthers(myRole) || (Boolean(readCurrentUserId()) && fieldAssigneeId === readCurrentUserId())),
+  )
   useEffect(() => {
     if (selected?.kind !== 'field') return
     const fresh = runs.find((run) => run.id === selected.row?.id)
@@ -1373,8 +1379,15 @@ export default function FinanceModulesPage() {
                     whoDid={detail.whoDid}
                     media={detail.media}
                     previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
-                    photoSteps={canAddFieldFiles ? fieldPhotoSteps : undefined}
-                    onAddPhoto={canAddFieldFiles ? (stageKey) => setAttachStage(stageKey) : undefined}
+                    photoSteps={selected?.kind === 'field' ? fieldPhotoSteps : undefined}
+                    onAddPhoto={
+                      selected?.kind === 'field' && canAddFieldFiles ? (stageKey) => setAttachStage(stageKey) : undefined
+                    }
+                    onEditStep={
+                      selected?.kind === 'field' && canEditFieldSteps
+                        ? (stageKey) => setEditStage(stageKey)
+                        : undefined
+                    }
                   />
                 ),
               },
@@ -1399,6 +1412,18 @@ export default function FinanceModulesPage() {
           pauseReason={String(fieldRun.output?.pauseReason || '')}
           own={ownFiles}
           lockedStage={attachStage}
+          api={operations}
+          notify={notify}
+          onSaved={() => void load()}
+        />
+      )}
+      {fieldRun?.id && operations && canEditFieldSteps && (
+        <StageEditSheet
+          opened={Boolean(editStage)}
+          onClose={() => setEditStage(undefined)}
+          surface="portal"
+          runId={String(fieldRun.id)}
+          stage={editStage}
           api={operations}
           notify={notify}
           onSaved={() => void load()}

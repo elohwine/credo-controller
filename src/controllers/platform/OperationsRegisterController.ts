@@ -2,7 +2,9 @@ import type { Request as ExRequest } from 'express'
 
 import { Body, Get, Path, Post, Put, Query, Request, Route, Security, Tags } from 'tsoa'
 
+import { seesJobOffice } from '../../config/stageAttachment'
 import { StatusException } from '../../errors'
+import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { FIELD_IMPORT_KINDS, isFieldImportKind } from '../../config/fieldDataImport'
 import type { JobSheetItem } from '../../config/jobSheet'
@@ -133,15 +135,47 @@ export class OperationsRegisterController {
   }
 
   /**
-   * What happened to the job, newest first: the email it came in on and replies, office edits with
-   * the old and new value, notes, steps handed out and done, photos, money and notices. Office staff only.
+   * What happened to the job, newest first. The worker on the job sees Changes and the other
+   * lines, not the email trail. Office staff see the whole log.
    */
   @Get('/jobs/{jobId}/history')
   public jobHistory(@Request() request: ExRequest, @Path() jobId: string): JobAuditLog {
-    const principal = principalOf(request, true)
+    const principal = principalOf(request, false)
     const log = jobAuditLogService.log(principal.tenantId, jobId)
     if (!log) throw new StatusException('Job not found', 404)
+    if (!seesJobOffice(principal.role)) {
+      const run = workflowRunRepository.findRunById(jobId)
+      const assignee = String(run?.output?.assignment?.assigneeId || run?.input?.assigneeId || '')
+      if (!run || run.tenantId !== principal.tenantId || assignee !== principal.subjectId) {
+        throw new StatusException('Only the office, or the worker on this job, can read its history.', 403)
+      }
+      log.entries = log.entries.filter((entry) => entry.kind !== 'email')
+    }
     return log
+  }
+
+  /**
+   * Correct a step that is not a photo step. The change and the reason are required.
+   * The job does not move. The line shows under History, in Changes.
+   */
+  @Post('/jobs/{jobId}/steps/{stage}/edit')
+  public editJobStep(
+    @Request() request: ExRequest,
+    @Path() jobId: string,
+    @Path() stage: string,
+    @Body() body: { change?: string; reason?: string },
+  ): { saved: boolean } {
+    const principal = principalOf(request, false)
+    return asBadRequest(() => {
+      const run = workflowRunRepository.findRunById(jobId)
+      if (!run || run.tenantId !== principal.tenantId) throw new StatusException('Job not found', 404)
+      const assignee = String(run.output?.assignment?.assigneeId || run.input?.assigneeId || '')
+      if (!seesJobOffice(principal.role) && assignee !== principal.subjectId) {
+        throw new StatusException('Only the office, or the worker on this job, can correct a step.', 403)
+      }
+      jobAuditLogService.recordStepEdit(principal.tenantId, jobId, stage, body?.change, body?.reason, principal.subjectId)
+      return { saved: true }
+    })
   }
 
   @Get('/stores/{storeNumber}')

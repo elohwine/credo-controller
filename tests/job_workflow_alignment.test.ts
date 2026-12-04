@@ -338,7 +338,7 @@ describe('continuation routing', () => {
       workflowType: 'field_execution_fept',
       tenantId: org.orgTenantId,
       runId: `run-${org.orgTenantId}`,
-      input: { reference: 'FR-REVIEW', assigneeId: worker },
+      input: { reference: 'FR-REVIEW', assigneeId: worker, requireCompletionReview: true },
       state: { assignment: { assigneeId: worker }, workflowStage: 'EVIDENCE_CAPTURED' },
     }
     const cards = () =>

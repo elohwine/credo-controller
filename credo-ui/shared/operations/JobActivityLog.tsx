@@ -44,21 +44,23 @@ function when(at: string): string {
 }
 
 /**
- * What happened to a job, newest first: the email it came in on, office changes with the old and
- * new value, notes someone typed, steps, photos, money and notices, each with who and when.
- * Office staff only; a worker's phone shows nothing here.
+ * What happened to a job, newest first: changes, notes, steps, photos, money and notices.
+ * The worker on the job sees this. The email trail is left out for them. Notes are for the office.
  */
 export function JobActivityLog({
   api,
   jobId,
   surface,
   refreshKey,
+  canNote = true,
 }: {
   api: OperationsApi | null
   jobId?: string
   surface: 'portal' | 'phone'
   /** Change it after a save on the job to read the history again. */
   refreshKey?: unknown
+  /** The office writes notes. The worker on the job reads the history. */
+  canNote?: boolean
 }) {
   const [entries, setEntries] = useState<JobAuditEntry[] | null>(null)
   const [hidden, setHidden] = useState(false)
@@ -114,31 +116,35 @@ export function JobActivityLog({
   return (
     <Card withBorder radius="md" padding={phone ? 'sm' : 'md'}>
       <Stack gap="sm">
-        <Textarea
-          label="Add a note"
-          description="Kept with this job, with your name and the time."
-          placeholder="For example: tiles are in the cage, collect before 10pm"
-          value={draft}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          minRows={2}
-          maxLength={1000}
-          radius={phone ? 'md' : 'sm'}
-        />
-        {noteError && (
-          <Text size="sm" c="danger">
-            {noteError}
-          </Text>
+        {canNote && (
+          <>
+            <Textarea
+              label="Add a note"
+              description="Kept with this job, with your name and the time."
+              placeholder="For example: tiles are in the cage, collect before 10pm"
+              value={draft}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              minRows={2}
+              maxLength={1000}
+              radius={phone ? 'md' : 'sm'}
+            />
+            {noteError && (
+              <Text size="sm" c="danger">
+                {noteError}
+              </Text>
+            )}
+            <Button
+              radius="xl"
+              variant="light"
+              mih={phone ? 48 : undefined}
+              loading={saving}
+              disabled={!draft.trim()}
+              onClick={() => void saveNote()}
+            >
+              Add note
+            </Button>
+          </>
         )}
-        <Button
-          radius="xl"
-          variant="light"
-          mih={phone ? 48 : undefined}
-          loading={saving}
-          disabled={!draft.trim()}
-          onClick={() => void saveNote()}
-        >
-          Add note
-        </Button>
         <Group justify="space-between" align="center" wrap="wrap" gap="xs">
           <Text fw={500} size={phone ? 'md' : 'sm'}>
             What happened

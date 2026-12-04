@@ -88,11 +88,11 @@ import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
+import { StageEditSheet } from '../../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
+  PHOTO_FILE_STEPS,
   seesJobOffice,
-  STAGE_FILE_STEPS,
-  WORKER_FILE_STEPS,
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../../src/config/stageAttachment'
@@ -240,7 +240,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
-  const photoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editStage, setEditStage] = useState<string | undefined>(undefined)
+  const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
@@ -329,6 +331,37 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         : plainStepName(info?.recipientStage),
       offerId: info?.offerId ? String(info.offerId) : undefined,
     }))
+
+  const handleCloseJob = async () => {
+    if (!job?.id) return
+    setSubmitting(true)
+    setActionError(null)
+    const token = getOrgScopedToken() || getPreferredTenantToken()
+    if (!token) {
+      setSubmitting(false)
+      setActionError('Switch to the organization before closing this job.')
+      return
+    }
+    try {
+      const { data } = await axios.post(
+        `${backend}/workflows/runs/${job.id}/close`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      if (data?.error) throw new Error(String(data.error))
+      notify(
+        data?.pauseReason === 'await_attendance_report'
+          ? 'Closed. This store order now waits for the contractor attendance report.'
+          : 'The job is closed.',
+        'success',
+      )
+      onRefresh()
+    } catch (error: any) {
+      setActionError(String(error?.response?.data?.error || error?.message || 'The job could not be closed.'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   const resumeWithOrgToken = async (payload: Record<string, unknown>) => {
     setActionError(null)
@@ -714,7 +747,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             </Button>
           </Alert>
         )}
-        {job?.status === 'paused' && pauseReason === 'await_acknowledgement' && (
+        {job?.status === 'paused' &&
+          pauseReason === 'await_acknowledgement' &&
+          !(Boolean(currentUserId) && assigneeId === currentUserId) &&
+          !canReassign && (
           <Button
             leftSection={<IconWallet size={16} />}
             onClick={() => openProof('acknowledgement')}
@@ -724,6 +760,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             Sign off job
           </Button>
         )}
+        {((Boolean(currentUserId) && assigneeId === currentUserId) || canReassign) &&
+          !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
+          pauseReason !== 'await_attendance_report' &&
+          (Boolean(state?.evidenceAfter?.evidenceHash || state?.evidence?.after?.evidenceHash) ||
+            pauseReason === 'await_completion_review' ||
+            pauseReason === 'await_acknowledgement') && (
+            <Button color="teal" loading={submitting} disabled={held} onClick={() => void handleCloseJob()}>
+              Close job
+            </Button>
+          )}
         {priceState.waiting && canSetPrice && (
           <Button leftSection={<IconCash size={16} />} onClick={() => setPriceOpen(true)}>
             {priceState.action}
@@ -856,7 +902,13 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 notify={notify}
               />
             )}
-            <JobActivityLog api={operations} jobId={String(job.id)} surface="portal" refreshKey={job} />
+            <JobActivityLog
+              api={operations}
+              jobId={String(job.id)}
+              surface="portal"
+              refreshKey={job}
+              canNote={jobOffice}
+            />
             <JobAuditTrailPanel trail={auditTrail} showSteps={false} />
           </Stack>
         </Tabs.Panel>
@@ -1039,13 +1091,21 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 assigneeName={assigneeName}
                 whoDid={whoDid}
                 media={mediaByStage}
-                photoSteps={canAddFiles ? photoSteps : undefined}
+                photoSteps={photoSteps}
                 onAddPhoto={
                   canAddFiles
                     ? (stageKey) => {
                         setAttachPurpose(undefined)
                         setAttachStage(stageKey)
                         setAttachOpen(true)
+                      }
+                    : undefined
+                }
+                onEditStep={
+                  seesWholeJob && operations
+                    ? (stageKey) => {
+                        setEditStage(stageKey)
+                        setEditOpen(true)
                       }
                     : undefined
                 }
@@ -1524,6 +1584,18 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         </Button>
       </Group>
 
+      {job?.id && operations && seesWholeJob && (
+        <StageEditSheet
+          opened={editOpen}
+          onClose={() => setEditOpen(false)}
+          surface="portal"
+          runId={String(job.id)}
+          stage={editStage}
+          api={operations}
+          notify={notify}
+          onSaved={onRefresh}
+        />
+      )}
       {job?.id && operations && (
         <StageAttachSheet
           opened={attachOpen}

@@ -94,6 +94,7 @@ export function StageActorTimeline({
   onOpenIntakeFile,
   previewIntakeFile,
   onAddPhoto,
+  onEditStep,
   photoSteps,
   title = 'Progress',
   caption,
@@ -123,6 +124,8 @@ export function StageActorTimeline({
   previewIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string | undefined>
   /** Adds a photo to this step, including after the step is done. */
   onAddPhoto?: (stageKey: string) => void
+  /** Correct a step that does not take photos. The change and the reason are required. */
+  onEditStep?: (stageKey: string) => void
   /** Stage keys that show the add button. */
   photoSteps?: string[]
 }) {
@@ -164,6 +167,7 @@ export function StageActorTimeline({
             !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
+          const canEdit = Boolean(onEditStep && photoSteps && !photoSteps.includes(stage.key) && stage.status !== 'skipped')
           return (
             <Timeline.Item
               key={stage.key}
@@ -233,6 +237,11 @@ export function StageActorTimeline({
                     </Stack>
                   )}
                 </Group>
+              )}
+              {canEdit && (
+                <Button variant="default" radius="xl" mih={48} mt={6} onClick={() => onEditStep?.(stage.key)}>
+                  Edit
+                </Button>
               )}
             </Timeline.Item>
           )

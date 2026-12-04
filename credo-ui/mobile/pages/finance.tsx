@@ -253,11 +253,11 @@ import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
+import { StageEditSheet } from '../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
+  PHOTO_FILE_STEPS,
   seesJobOffice,
-  STAGE_FILE_STEPS,
-  WORKER_FILE_STEPS,
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
@@ -607,6 +607,7 @@ function JobEvidenceTabs({
   operations,
   notify,
   emails,
+  canNote,
 }: {
   run: any
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
@@ -631,6 +632,8 @@ function JobEvidenceTabs({
     showThread: boolean
     fallback: { subject?: string; sender?: string; body?: string; receivedAt?: string }
   }
+  /** The office writes notes. The worker on the job reads the history. */
+  canNote?: boolean
 }) {
   const jobInput = run?.output?.workflowInput || run?.input || {}
   const emailFiles = Array.isArray(jobInput.sourceAttachments) ? jobInput.sourceAttachments : []
@@ -639,7 +642,9 @@ function JobEvidenceTabs({
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
-  const photoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editStage, setEditStage] = useState<string | undefined>(undefined)
+  const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
   const [replacing, setReplacing] = useState(false)
@@ -796,13 +801,21 @@ function JobEvidenceTabs({
                 )}
                 whoDid={whoDidStages(auditTrail)}
                 media={stageMedia(auditTrail)}
-                photoSteps={canAttach ? photoSteps : undefined}
+                photoSteps={photoSteps}
                 onAddPhoto={
                   canAttach
                     ? (stageKey) => {
                         setAttachPurpose(undefined)
                         setAttachStage(stageKey)
                         setAttachOpen(true)
+                      }
+                    : undefined
+                }
+                onEditStep={
+                  !detailsOnly && operations && notify && run?.id
+                    ? (stageKey) => {
+                        setEditStage(stageKey)
+                        setEditOpen(true)
                       }
                     : undefined
                 }
@@ -1053,7 +1066,13 @@ function JobEvidenceTabs({
                 notify={notify}
               />
             )}
-            <JobActivityLog api={operations || null} jobId={run?.id ? String(run.id) : undefined} surface="phone" refreshKey={run} />
+            <JobActivityLog
+              api={operations || null}
+              jobId={run?.id ? String(run.id) : undefined}
+              surface="phone"
+              refreshKey={run}
+              canNote={Boolean(canNote)}
+            />
             <JobAuditTrailPanel trail={auditTrail} compact embedded showSteps={false} />
           </Stack>
         </Tabs.Panel>
@@ -1083,6 +1102,18 @@ function JobEvidenceTabs({
           purpose={ownFiles ? undefined : attachPurpose}
           own={ownFiles}
           lockedStage={attachStage}
+          api={operations}
+          notify={notify}
+          onSaved={() => void onRefresh()}
+        />
+      )}
+      {!detailsOnly && operations && notify && run?.id && (
+        <StageEditSheet
+          opened={editOpen}
+          onClose={() => setEditOpen(false)}
+          surface="phone"
+          runId={String(run.id)}
+          stage={editStage}
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
@@ -4449,6 +4480,47 @@ export default function FinancePage() {
     } catch (err: any) {
       feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
         title: 'Could not resume this job',
+      })
+    } finally {
+      setFeptActionLoading(false)
+    }
+  }
+
+  const handleCloseFieldRun = async (runId: string) => {
+    const normalizedRunId = normalizeRunId(runId)
+    if (!normalizedRunId) return
+    const token = getPreferredToken()
+    if (!token) {
+      feedback.error('Switch to your organization profile first.', { title: 'Organization profile needed' })
+      return
+    }
+    setFeptActionLoading(true)
+    try {
+      const res = await api.post(
+        `/workflows/runs/${encodeURIComponent(normalizedRunId)}/close`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      if (res.data?.error) throw new Error(String(res.data.error))
+      const waiting = res.data?.pauseReason === 'await_attendance_report'
+      feedback.success(
+        waiting
+          ? 'Closed. This store order now waits for the contractor attendance report.'
+          : 'The job is closed.',
+        { title: 'Job closed' },
+      )
+      await fetchFieldRuns()
+      try {
+        const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        setSelectedFieldRun(refreshed.data)
+      } catch {
+        // Keep the open job if the refresh fails.
+      }
+    } catch (err: any) {
+      feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
+        title: 'Could not close this job',
       })
     } finally {
       setFeptActionLoading(false)
@@ -9211,7 +9283,7 @@ export default function FinancePage() {
                                 No materials bought – carry on
                               </Button>
                             )}
-                            {pauseReason === 'await_acknowledgement' && canSignOff && (
+                            {pauseReason === 'await_acknowledgement' && canSignOff && !isWorker && !isOrgAdmin && (
                               <Button
                                 color="teal"
                                 leftSection={<IconWallet size={16} />}
@@ -9222,6 +9294,23 @@ export default function FinancePage() {
                                 Sign off job
                               </Button>
                             )}
+                            {(isWorker || isOrgAdmin) &&
+                              !['completed', 'cancelled', 'failed'].includes(String(run.status || '').toLowerCase()) &&
+                              pauseReason !== 'await_attendance_report' &&
+                              (Boolean(run.output?.evidenceAfter?.evidenceHash || run.output?.evidence?.after?.evidenceHash) ||
+                                pauseReason === 'await_completion_review' ||
+                                pauseReason === 'await_acknowledgement') && (
+                                <Button
+                                  color="teal"
+                                  radius="xl"
+                                  mih={48}
+                                  loading={feptActionLoading}
+                                  disabled={stepsHeld}
+                                  onClick={() => void handleCloseFieldRun(String(run.id))}
+                                >
+                                  Close job
+                                </Button>
+                              )}
                             {priceState.waiting && canSetPrice && (
                               <Button
                                 radius="xl"
@@ -9311,6 +9400,7 @@ export default function FinancePage() {
                         detailsOnly={!seesJobOffice(myRole) && !isWorker}
                         operations={phoneOperations}
                         notify={phoneNotify}
+                        canNote={seesJobOffice(myRole)}
                         emails={
                           fieldJobSourceOf(input) === 'email'
                             ? {

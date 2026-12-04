@@ -95,7 +95,9 @@ export function flagEnabled(input: Record<string, any> | undefined, flag: string
 }
 
 export function isCheckpointRequired(input: Record<string, any> | undefined, def: FeptCheckpointDef): boolean {
-  return flagEnabled(input, def.requireFlag, true)
+  // The worker closes the job. A review is required only when this job turned it on.
+  const byDefault = def.name === 'completion_review' ? false : true
+  return flagEnabled(input, def.requireFlag, byDefault)
 }
 
 export type CheckpointValidation =

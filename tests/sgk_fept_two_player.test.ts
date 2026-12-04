@@ -271,13 +271,9 @@ describe('SGK web3 — office member and field worker', () => {
       photoUri: 'after.jpg',
       gps: '-17.82,31.05',
     })
-    // A reviewer checks the finished work, then the closer (office member) signs off; the worker does not self-acknowledge.
-    expect(runState(start.runId).pauseReason).toBe('await_completion_review')
-    await workflowService.resumeWorkflow(start.runId, {
-      actedByUserId: officeUserId,
-      completionReview: { outcome: 'approved_with_notes', notes: 'Minor touch-up' },
-    })
+    // The review does not hold the job. The named sign-off person still signs off.
     expect(runState(start.runId).pauseReason).toBe('await_acknowledgement')
+    expect(runState(start.runId).checkpoints?.completion_review?.status).toBe('waived')
 
     // The sign-off person (office member) got a card for it; the worker did not.
     const signoffCards = DatabaseManager.getDatabase()

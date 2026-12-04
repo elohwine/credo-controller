@@ -907,7 +907,13 @@ export function operationsApi(backend: string, token: string | null | undefined)
         method: 'PUT',
         body: details,
       }),
-    /** What happened to the job, newest first. Office staff only. */
+    /** Correct a step that is not a photo step. The reason is required. */
+    editJobStep: (jobId: string, stage: string, body: { change: string; reason: string }) =>
+      call<{ saved: boolean }>(
+        `${base}/jobs/${encodeURIComponent(jobId)}/steps/${encodeURIComponent(stage)}/edit`,
+        { method: 'POST', body },
+      ),
+    /** What happened to the job, newest first. A worker does not receive the email trail. */
     jobHistory: (jobId: string) =>
       call<{ entries: JobAuditEntry[] }>(`${base}/jobs/${encodeURIComponent(jobId)}/history`).then((data) => data.entries || []),
     /** A note on the job. It comes back in the history, with who wrote it. */

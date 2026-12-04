@@ -38551,6 +38551,70 @@
 				}
 			}
 		},
+		"/workflows/runs/{runId}/close": {
+			"post": {
+				"operationId": "CloseJob",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"properties": {
+												"pauseReason": {
+													"type": "string"
+												},
+												"status": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"status"
+											],
+											"type": "object"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "The worker on the job, or an owner or admin, closes it after the after photos.\nA review does not hold it. A store order then waits for the attendance report email.\nJobs already running take the same close.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
 		"/workflows/runs/{runId}/attachments": {
 			"post": {
 				"operationId": "AddStageAttachments",
@@ -50609,7 +50673,7 @@
 						}
 					}
 				},
-				"description": "What happened to the job, newest first: the email it came in on and replies, office edits with\nthe old and new value, notes, steps handed out and done, photos, money and notices. Office staff only.",
+				"description": "What happened to the job, newest first. The worker on the job sees Changes and the other\nlines, not the email trail. Office staff see the whole log.",
 				"tags": [
 					"Operations registers"
 				],
@@ -50630,6 +50694,78 @@
 						}
 					}
 				]
+			}
+		},
+		"/api/platform/operations/jobs/{jobId}/steps/{stage}/edit": {
+			"post": {
+				"operationId": "EditJobStep",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"saved": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"saved"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Correct a step that is not a photo step. The change and the reason are required.\nThe job does not move. The line shows under History, in Changes.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "jobId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "path",
+						"name": "stage",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"reason": {
+										"type": "string"
+									},
+									"change": {
+										"type": "string"
+									}
+								},
+								"type": "object"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/platform/operations/stores/{storeNumber}": {
@@ -56067,6 +56203,57 @@
 				]
 			}
 		},
+		"/api/mobile/release": {
+			"get": {
+				"operationId": "Current",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MobileReleaseView"
+								}
+							}
+						}
+					}
+				},
+				"description": "The latest screens bundle and the latest install file.",
+				"tags": [
+					"Mobile"
+				],
+				"security": [],
+				"parameters": []
+			},
+			"post": {
+				"operationId": "Capgo",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/CapgoUpdate"
+										},
+										{
+											"$ref": "#/components/schemas/CapgoNone"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Capgo's updater posts here on open. A newer screens bundle is returned only when\nthis phone's install is new enough to run it. Otherwise there is nothing to apply.",
+				"tags": [
+					"Mobile"
+				],
+				"security": [],
+				"parameters": []
+			}
+		},
 		"/api/list": {
 			"get": {
 				"operationId": "GetCredentialList",
@@ -56121,57 +56308,6 @@
 						}
 					}
 				]
-			}
-		},
-		"/api/mobile/release": {
-			"get": {
-				"operationId": "Current",
-				"responses": {
-					"200": {
-						"description": "Ok",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/MobileReleaseView"
-								}
-							}
-						}
-					}
-				},
-				"description": "The latest screens bundle and the latest install file.",
-				"tags": [
-					"Mobile"
-				],
-				"security": [],
-				"parameters": []
-			},
-			"post": {
-				"operationId": "Capgo",
-				"responses": {
-					"200": {
-						"description": "Ok",
-						"content": {
-							"application/json": {
-								"schema": {
-									"anyOf": [
-										{
-											"$ref": "#/components/schemas/CapgoUpdate"
-										},
-										{
-											"$ref": "#/components/schemas/CapgoNone"
-										}
-									]
-								}
-							}
-						}
-					}
-				},
-				"description": "Capgo's updater posts here on open. A newer screens bundle is returned only when\nthis phone's install is new enough to run it. Otherwise there is nothing to apply.",
-				"tags": [
-					"Mobile"
-				],
-				"security": [],
-				"parameters": []
 			}
 		}
 	},

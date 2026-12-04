@@ -12,10 +12,13 @@ import { randomUUID } from 'crypto'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { rootLogger } from '../utils/pinoLogger'
 
+import { STAGE_FILE_STEPS } from '../config/stageAttachment'
 import { operationsRegisterService } from './OperationsRegisterService'
 import { workEventService } from './WorkEventService'
 
 const logger = rootLogger.child({ module: 'JobAuditLogService' })
+
+const STEP_EDIT_LABELS = [...STAGE_FILE_STEPS, { value: 'ATTENDANCE_REPORT', label: 'Contractor attendance report' }]
 
 export type JobAuditKind = 'email' | 'created' | 'edit' | 'note' | 'step' | 'evidence' | 'money' | 'books' | 'notice'
 
@@ -195,6 +198,44 @@ export class JobAuditLogService {
   }
 
   /**
+   * A correction on one step that is not a photo step. The change and the reason are both required.
+   * It does not move the job. History shows it under Changes.
+   */
+  public recordStepEdit(
+    orgTenantId: string,
+    jobId: string,
+    stage: unknown,
+    change: unknown,
+    reason: unknown,
+    actorId?: string,
+  ): void {
+    const key = String(stage || '').toUpperCase()
+    const label = STEP_EDIT_LABELS.find((step) => step.value === key)?.label
+    if (!label || key === 'BEFORE_EVIDENCE' || key === 'EVIDENCE_CAPTURED') {
+      throw new Error('Add a photo on the before or after step. Other steps are corrected here.')
+    }
+    const what = String(change ?? '').replace(/\s+/g, ' ').trim()
+    const why = String(reason ?? '').replace(/\s+/g, ' ').trim()
+    if (!what) throw new Error('Say what changed.')
+    if (!why) throw new Error('A reason is required.')
+    if (what.length > 500 || why.length > 500) throw new Error('Keep the change and the reason to 500 characters.')
+    const { runId, intakeId } = this.ids(orgTenantId, jobId)
+    const caseId = runId || intakeId
+    if (!caseId) throw new Error('Job not found')
+    workEventService.record({
+      orgTenantId,
+      caseId,
+      caseKind: 'field_job',
+      activity: 'job.step_edited',
+      actorId,
+      at: new Date().toISOString(),
+      source: 'credo',
+      outsideId: `${key}:${randomUUID()}`,
+      detail: `${what} Reason: ${why}`,
+    })
+  }
+
+  /**
    * A note someone typed about this job. It is one work record, the same list as the other
    * history, with who wrote it and when. The words are kept in full, up to JOB_NOTE_MAX.
    */
@@ -311,7 +352,19 @@ export class JobAuditLogService {
         const step = STEP_WORDS[String(event.outsideId || '').toLowerCase()]
         const by = nameOf(event.actorId)
         const action = event.activity.startsWith('job.') ? event.activity.slice(4) : ''
-        if (event.activity === 'job.edited') {
+        if (event.activity === 'job.step_edited') {
+          const label = STEP_EDIT_LABELS.find(
+            (step) => step.value === String(event.outsideId || '').split(':')[0].toUpperCase(),
+          )?.label
+          entries.push({
+            id: event.id,
+            at: iso(event.at),
+            kind: 'edit',
+            title: label ? `${label} changed` : 'Step changed',
+            detail: event.detail,
+            by,
+          })
+        } else if (event.activity === 'job.edited') {
           entries.push({ id: event.id, at: iso(event.at), kind: 'edit', title: 'Details changed', detail: event.detail, by })
         } else if (event.activity === 'job.note') {
           entries.push({ id: event.id, at: iso(event.at), kind: 'note', title: 'Note', detail: event.detail, by })

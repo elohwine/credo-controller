@@ -5,8 +5,8 @@ import {
   STAGE_ATTACHMENT_ACCEPT,
   STAGE_ATTACHMENT_MAX_BYTES,
   STAGE_ATTACHMENT_MAX_FILES,
+  PHOTO_FILE_STEPS,
   STAGE_FILE_STEPS,
-  WORKER_FILE_STEPS,
   waitingEvidenceStage,
   type StageAttachmentFile,
   type StageAttachmentPurpose,
@@ -141,7 +141,7 @@ export function StageAttachSheet({
         {!isPo && !lockedStage && (
           <Select
             label="Step"
-            data={own ? WORKER_FILE_STEPS : STAGE_FILE_STEPS}
+            data={PHOTO_FILE_STEPS}
             value={stage}
             onChange={(value) => setStage(value || fallbackStage)}
             allowDeselect={false}

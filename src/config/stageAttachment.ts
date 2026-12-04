@@ -89,10 +89,13 @@ export function canAddFilesForOthers(role: unknown): boolean {
   return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager'].includes(String(role || '').toLowerCase())
 }
 
-/** The steps the worker on a job can add more photos and receipts to, before the job is signed off. */
-export const WORKER_FILE_STEPS = STAGE_FILE_STEPS.filter((step) =>
-  ['BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED'].includes(step.value),
+/** Before photos and after photos. The only steps that take another photo. */
+export const PHOTO_FILE_STEPS = STAGE_FILE_STEPS.filter((step) =>
+  ['BEFORE_EVIDENCE', 'EVIDENCE_CAPTURED'].includes(step.value),
 )
+
+/** The steps the worker on a job can add photos to, before the job is signed off. */
+export const WORKER_FILE_STEPS = PHOTO_FILE_STEPS
 
 const SIGNED_OFF_STAGES = ['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED', 'COMPLETED']
 

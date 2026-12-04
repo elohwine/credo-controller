@@ -157,6 +157,7 @@ const SERVER_ONLY_RESUME_FIELDS = [
   'acknowledgementPresentation',
   'releasePresentation',
   'stagePresentation',
+  'workerClose',
 ] as const
 
 interface RegisterWorkflowRequest {
@@ -872,6 +873,30 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * The worker on the job, or an owner or admin, closes it after the after photos.
+   * A review does not hold it. A store order then waits for the attendance report email.
+   * Jobs already running take the same close.
+   */
+  @Post('runs/{runId}/close')
+  @Security('jwt', ['tenant'])
+  public async closeJob(
+    @Path() runId: string,
+    @Request() request: ExRequest,
+  ): Promise<{ status: string; pauseReason?: string } | { error: string }> {
+    try {
+      const user = (request as any).user || {}
+      const run = workflowRunRepository.findRunById(runId)
+      if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+        throw new StatusException('Run not found', 404)
+      }
+      return await FieldExecutionActions.closeByWorker(runId, String(user.id || ''))
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
    * Add a photo, PO or receipt to one step of a job for someone who could not add it. Owners,
    * admins, supervisors and whoever books jobs. Set `finishStep` to finish the photo or receipt
    * step the job is waiting at with these files.
@@ -906,7 +931,7 @@ export class WorkflowController extends Controller {
         throw new StatusException('This job is signed off, so photos can no longer be added. Ask the office.', 403)
       }
       if (ownJob && !WORKER_FILE_STEPS.some((step) => step.value === String(body?.stage || '').toUpperCase())) {
-        throw new StatusException('Add photos to the before photos, receipts, work or after photos step.', 403)
+        throw new StatusException('Add photos to the before photos or after photos step.', 403)
       }
       // The worker adds to the step as evidence only; finishing a step and the client's purchase order stay with the office.
       const input = ownJob

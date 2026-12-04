@@ -887,7 +887,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
         title: 'Require a photo before concealed work is covered',
         default: false,
       },
-      requireCompletionReview: { type: 'boolean', title: 'Require completion review before sign-off', default: true },
+      requireCompletionReview: { type: 'boolean', title: 'Require completion review before sign-off', default: false },
       requireCustomerSignoff: { type: 'boolean', title: 'Require customer sign-off before the invoice', default: true },
       requirePayoutRelease: {
         type: 'boolean',
@@ -1077,9 +1077,9 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     },
     {
       action: 'field.pause',
-      config: { reason: 'await_completion_review', checkpoint: 'completion_review' },
+      config: { reason: 'await_completion_review', checkpoint: 'completion_review', requiredByDefault: false },
       description:
-        'Pause until a reviewer checks the finished work (AFTER evidence, receipts) before customer sign-off',
+        'Optional. The worker closes the job after the after photos, so this review does not hold the job unless it was turned on.',
     },
     {
       action: 'field.checkpoint',

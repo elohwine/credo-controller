@@ -28,6 +28,7 @@ import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/c
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
 import { workerMayAddFiles } from '../src/config/stageAttachment'
 import { stageProofService } from '../src/services/ssi/StageProofService'
+import { FieldExecutionActions } from '../src/services/workflow/actions/FieldExecutionActions'
 import { FieldExecutionProofTemplate } from '../src/services/workflow/templates'
 
 import {
@@ -491,7 +492,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(state.pauseReason).toBe('await_evidence_after')
     expect(reconciliationEvents(reference)).toContain('WORK_EVIDENCE_CONCEALED')
 
-    // 7. AFTER evidence → wait for the work review.
+    // 7. AFTER evidence. The worker closes from here. A review does not hold the job unless it was turned on.
     await workflowService.resumeWorkflow(runId, {
       evidenceHash: 'hash-after',
       phase: 'after',
@@ -503,21 +504,9 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(state.workflowStage).toBe('EVIDENCE_CAPTURED')
     expect(reconciliationEvents(reference)).toContain('WORK_EVIDENCE_AFTER')
     expect(runStatus(runId).status).toBe('paused')
-    expect(state.pauseReason).toBe('await_completion_review')
-    expect(state.ack).toBeUndefined()
-
-    // 6b. A reviewer checks the finished work. Rework holds the job; approval releases customer sign-off.
-    await expect(
-      workflowService.resumeWorkflow(runId, {
-        completionReview: { outcome: 'rework_required', notes: 'Seal not flush' },
-      }),
-    ).rejects.toThrow(/work to redo/)
-    expect(runState(runId).checkpointBlocks?.at(-1)?.checkpoint).toBe('completion_review')
-    await workflowService.resumeWorkflow(runId, { completionReview: { outcome: 'approved' } })
-    state = runState(runId)
     expect(state.pauseReason).toBe('await_acknowledgement')
-    expect(state.checkpoints?.completion_review?.status).toBe('completed')
-    expect(reconciliationEvents(reference)).toContain('COMPLETION_REVIEWED')
+    expect(state.checkpoints?.completion_review?.status).toBe('waived')
+    expect(state.ack).toBeUndefined()
     expect(state.payment).toBeUndefined()
 
     // 7. Customer sign-off needs the sign-off person's wallet proof (server-verified).
@@ -805,6 +794,60 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
     expect(runState(runId).payment?.amount).toBe(25)
     expect(runState(runId).startedWorkflows?.['tpl-payment-collection']?.status).toBe('not_needed')
     expect(childRuns(runId)).toHaveLength(0)
+  })
+
+  test('the worker closes a job already waiting for a review, including a store order', async () => {
+    const org = seedOrganization({ name: 'Worker Close Co' })
+    addRole(org.organizationId, 'Field Worker')
+    const workerUserId = `worker-close-${Date.now()}`
+    addMember({
+      orgTenantId: org.orgTenantId,
+      organizationId: org.organizationId,
+      userId: workerUserId,
+      role: 'field_worker',
+    })
+    const fept = configureFeptTemplate(org.orgTenantId)
+    const workflow = ensureExecutableWorkflow(org.orgTenantId, fept.id)!
+    const start = await workflowService.executeWorkflow(
+      workflow.id,
+      {
+        reference: '100200',
+        poNumber: '100200',
+        requestId: 'REQ-CLOSE',
+        assigneeId: workerUserId,
+        amount: 40,
+        clientName: 'Store 100200',
+        customerMsisdn: '0771234567',
+        requireSiteInspection: false,
+        requireRiskAssessment: 'false',
+        requireArrivalProof: false,
+        requireCompletionReview: true,
+      },
+      org.orgTenantId,
+    )
+    const runId = start.runId
+    await workflowService.resumeWorkflow(runId, {
+      evidenceHash: 'b-close',
+      phase: 'before',
+      photoUri: 'b.jpg',
+      gps: '-17.8,31.0',
+    })
+    await workflowService.resumeWorkflow(runId, {})
+    await workflowService.resumeWorkflow(runId, { evidenceHash: 'r-close', phase: 'receipt', photoUri: 'r.jpg' })
+    await workflowService.resumeWorkflow(runId, {
+      evidenceHash: 'a-close',
+      phase: 'after',
+      photoUri: 'a.jpg',
+      gps: '-17.8,31.0',
+    })
+    expect(runState(runId).pauseReason).toBe('await_completion_review')
+    await expect(FieldExecutionActions.closeByWorker(runId, `not-${workerUserId}`)).rejects.toThrow(/worker on this job/)
+    const closed = await FieldExecutionActions.closeByWorker(runId, workerUserId)
+    const state = runState(runId)
+    expect(state.checkpoints?.completion_review?.status).toBe('completed')
+    expect(state.ack).toMatchObject({ status: 'acknowledged', receiverId: workerUserId })
+    expect(closed.pauseReason).toBe('await_attendance_report')
+    expect(state.pauseReason).toBe('await_attendance_report')
   })
 })
 
