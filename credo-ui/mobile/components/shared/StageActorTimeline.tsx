@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
-import { Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
 import { openDataUrlFile } from '../../../shared/fileData'
 
 import { StepHelp } from '@/components/help/StepHelp'
-import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
+import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconPlus, IconUser } from '@tabler/icons-react'
 
 import type { StageMediaItem } from '@/lib/jobAuditTrail'
 import { IntakePhoto } from '../../../shared/operations/IntakePhoto'
@@ -93,6 +93,8 @@ export function StageActorTimeline({
   stageExtra,
   onOpenIntakeFile,
   previewIntakeFile,
+  onAddPhoto,
+  photoSteps,
   title = 'Progress',
   caption,
   help,
@@ -119,6 +121,10 @@ export function StageActorTimeline({
   onOpenIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<void>
   /** Loads an emailed photo so the step can show the picture. */
   previewIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string | undefined>
+  /** Adds a photo to this step, including after the step is done. */
+  onAddPhoto?: (stageKey: string) => void
+  /** Stage keys that show the add button. */
+  photoSteps?: string[]
 }) {
   const active = stages.reduce((last, stage, index) => (stage.status === 'pending' ? last : index), -1)
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
@@ -163,9 +169,22 @@ export function StageActorTimeline({
               bullet={stage.status === 'done' ? <IconCheck size={12} /> : stage.status === 'skipped' ? <IconMinus size={12} /> : stage.status === 'held' ? <IconAlertTriangle size={12} /> : stage.status === 'active' ? <IconClock size={12} /> : undefined}
               color={color}
               title={(
-                <Group gap="xs">
-                  <Text size="sm" fw={stage.status === 'active' ? 700 : 500}>{stage.label}</Text>
-                  {stage.status === 'active' && <Badge size="xs" color="indigo">Current step</Badge>}
+                <Group gap="xs" justify="space-between" wrap="nowrap">
+                  <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+                    <Text size="sm" fw={stage.status === 'active' ? 700 : 500}>{stage.label}</Text>
+                    {stage.status === 'active' && <Badge size="xs" color="indigo">Current step</Badge>}
+                  </Group>
+                  {onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped' && (
+                    <ActionIcon
+                      variant="light"
+                      radius="xl"
+                      size={48}
+                      aria-label={`Add a photo to ${stage.label}`}
+                      onClick={() => onAddPhoto(stage.key)}
+                    >
+                      <IconPlus size={24} />
+                    </ActionIcon>
+                  )}
                 </Group>
               )}
             >

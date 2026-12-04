@@ -91,6 +91,8 @@ import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
 import {
   canAddFilesForOthers,
   seesJobOffice,
+  STAGE_FILE_STEPS,
+  WORKER_FILE_STEPS,
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../../src/config/stageAttachment'
@@ -237,6 +239,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const ownFiles = !canAddFilesForOthers(activeOrgRole)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
+  const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
+  const photoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
   useEffect(() => {
     if (!jobOffice && tab !== 'details') setTab('details')
@@ -800,6 +804,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             radius="xl"
             onClick={() => {
               setAttachPurpose(undefined)
+              setAttachStage(undefined)
               setAttachOpen(true)
             }}
           >
@@ -1033,6 +1038,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 assigneeName={assigneeName}
                 whoDid={whoDid}
                 media={mediaByStage}
+                photoSteps={canAddFiles ? photoSteps : undefined}
+                onAddPhoto={
+                  canAddFiles
+                    ? (stageKey) => {
+                        setAttachPurpose(undefined)
+                        setAttachStage(stageKey)
+                        setAttachOpen(true)
+                      }
+                    : undefined
+                }
                 onOpenIntakeFile={operations ? (file) => openIntakeFile(operations, file, notify) : undefined}
                 previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
@@ -1504,6 +1519,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           pauseReason={pauseReason}
           purpose={ownFiles ? undefined : attachPurpose}
           own={ownFiles}
+          lockedStage={attachStage}
           api={operations}
           notify={notify}
           onSaved={onRefresh}

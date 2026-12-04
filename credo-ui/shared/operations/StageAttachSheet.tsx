@@ -33,6 +33,7 @@ export function StageAttachSheet({
   pauseReason,
   purpose,
   own = false,
+  lockedStage,
   api,
   notify,
   onSaved,
@@ -45,6 +46,8 @@ export function StageAttachSheet({
   purpose?: StageAttachmentPurpose
   /** The worker on the job adding more photos or receipts to their own steps, before sign-off. */
   own?: boolean
+  /** Opened from the + on one step. The photo goes on that step, including after it is done. */
+  lockedStage?: string
   api: OperationsApi
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onSaved: () => void
@@ -52,8 +55,9 @@ export function StageAttachSheet({
   const phone = surface === 'phone'
   const isPo = purpose === 'po'
   const waiting = isPo ? undefined : waitingEvidenceStage(pauseReason)
-  const fallbackStage = own ? 'BEFORE_EVIDENCE' : 'RECEIPTS'
+  const fallbackStage = lockedStage || (own ? 'BEFORE_EVIDENCE' : 'RECEIPTS')
   const [stage, setStage] = useState(isPo ? PO_STEP : waiting || fallbackStage)
+  const lockedLabel = STAGE_FILE_STEPS.find((step) => step.value === lockedStage)?.label
   const [notes, setNotes] = useState('')
   const [finishStep, setFinishStep] = useState(false)
   const [files, setFiles] = useState<File[]>([])
@@ -62,12 +66,12 @@ export function StageAttachSheet({
 
   useEffect(() => {
     if (!opened) return
-    setStage(isPo ? PO_STEP : waiting || fallbackStage)
+    setStage(isPo ? PO_STEP : lockedStage || waiting || fallbackStage)
     setNotes('')
     setFinishStep(Boolean(waiting))
     setFiles([])
     setError(null)
-  }, [opened, waiting, isPo, fallbackStage])
+  }, [opened, waiting, isPo, fallbackStage, lockedStage])
 
   const canFinish = !own && Boolean(waiting) && stage === waiting
 
@@ -128,11 +132,13 @@ export function StageAttachSheet({
         <Text size="sm" c="dimmed">
           {isPo
             ? 'For a job whose email did not bring the client’s PO or work order. It shows on the Job created step and says the office added it. Photos and PDFs only.'
-            : own
-              ? 'Add more photos or receipts to a step of this job. They show on that step with your name, until the job is signed off.'
-              : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
+            : lockedLabel
+              ? `This photo is added to ${lockedLabel}, including after that step is done.`
+              : own
+                ? 'Add more photos or receipts to a step of this job. They show on that step with your name, until the job is signed off.'
+                : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
         </Text>
-        {!isPo && (
+        {!isPo && !lockedStage && (
           <Select
             label="Step"
             data={own ? WORKER_FILE_STEPS : STAGE_FILE_STEPS}

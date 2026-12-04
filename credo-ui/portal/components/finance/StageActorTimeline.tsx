@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
-import { Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
 import { openDataUrlFile } from '../../../shared/fileData'
 
 import { StepHelp } from '@/components/help/StepHelp'
-import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
+import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconPlus, IconUser } from '@tabler/icons-react'
 
 import {
   actorDisplay,
@@ -94,6 +94,8 @@ export function StageActorTimeline({
   stageExtra,
   onOpenIntakeFile,
   previewIntakeFile,
+  onAddPhoto,
+  photoSteps,
   title = 'Progress',
   caption,
   help,
@@ -125,6 +127,10 @@ export function StageActorTimeline({
   onOpenIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<void>
   /** Loads an emailed photo so the step can show the picture. */
   previewIntakeFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string | undefined>
+  /** Adds a photo to this step, including after the step is done. */
+  onAddPhoto?: (stageKey: string) => void
+  /** Stage keys that show the add button. */
+  photoSteps?: string[]
 }) {
   // A finished job has no "current" step. Colour every stage that has been reached,
   // so a green tick shows on each done stage, not only the first.
@@ -170,9 +176,22 @@ export function StageActorTimeline({
               bullet={stage.status === 'done' ? <IconCheck size={12} /> : stage.status === 'skipped' ? <IconMinus size={12} /> : stage.status === 'held' ? <IconAlertTriangle size={12} /> : isActive ? <IconClock size={12} /> : undefined}
               color={color}
               title={(
-                <Group gap="xs">
-                  <Text size="sm" fw={isActive ? 700 : 500}>{stage.label}</Text>
-                  {isActive && <Badge size="xs" color="indigo">Current step</Badge>}
+                <Group gap="xs" justify="space-between" wrap="nowrap">
+                  <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+                    <Text size="sm" fw={isActive ? 700 : 500}>{stage.label}</Text>
+                    {isActive && <Badge size="xs" color="indigo">Current step</Badge>}
+                  </Group>
+                  {onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped' && (
+                    <ActionIcon
+                      variant="light"
+                      radius="xl"
+                      size={36}
+                      aria-label={`Add a photo to ${stage.label}`}
+                      onClick={() => onAddPhoto(stage.key)}
+                    >
+                      <IconPlus size={18} />
+                    </ActionIcon>
+                  )}
                 </Group>
               )}
             >
