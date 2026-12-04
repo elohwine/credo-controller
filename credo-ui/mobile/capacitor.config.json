@@ -32,6 +32,13 @@
     "StatusBar": {
       "overlaysWebView": false,
       "style": "DARK"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": true,
+      "appReadyTimeout": 30000,
+      "updateUrl": "https://ldk-ifacilities-api.onrender.com/api/mobile/release",
+      "statsUrl": "",
+      "channelUrl": ""
     }
   }
 }

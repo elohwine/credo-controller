@@ -88,8 +88,16 @@ import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers, seesJobOffice, type StageAttachmentPurpose } from '../../../../src/config/stageAttachment'
-import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../../shared/operations/EmailJobFiles'
+import {
+  canAddFilesForOthers,
+  seesJobOffice,
+  workerMayAddFiles,
+  type StageAttachmentPurpose,
+} from '../../../../src/config/stageAttachment'
+import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
+import { PdfThumb, PoQrCode } from '../../../shared/FileViewer'
+import { openDataUrlFile } from '../../../shared/fileData'
+import { fileFromDataUrl, isPdf } from '../../../shared/pdfPages'
 import { glowOnce } from '../../../shared/GuidedTour'
 import { GUIDE_HIGHLIGHTS } from '../../../shared/tours'
 import { PracticeJobBanner } from '../../../shared/operations/PracticeJobBanner'
@@ -222,10 +230,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const activeOrgRole = String(readActiveOrganization()?.role || '').toLowerCase()
   // Only organization owners and admins can move a job to another worker.
   const canReassign = ['owner', 'admin'].includes(activeOrgRole)
-  const canAddFiles =
+  const officeAddsFiles =
     canAddFilesForOthers(activeOrgRole) &&
     !['CANCELLED', 'REVOKED'].includes(String(job?.output?.workflowStage || '').toUpperCase()) &&
     String(job?.status || '').toLowerCase() !== 'cancelled'
+  const ownFiles = !canAddFilesForOthers(activeOrgRole)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const jobOffice = seesJobOffice(activeOrgRole)
@@ -243,8 +252,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const input = state.workflowInput || job?.input || {}
   const sourceAttachments = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : []
   const emailDocuments = emailJobDocuments(sourceAttachments)
+  const poSources = jobPoSources(state, sourceAttachments, String(input.jobIntakeId || '') || undefined, operations)
 
   const assigneeId = String(state?.assignment?.assigneeId || state?.assigneeId || input.assigneeId || '')
+  const canAddFiles =
+    officeAddsFiles ||
+    (Boolean(currentUserId) && assigneeId === currentUserId && workerMayAddFiles(job?.output, job?.status))
   const namedPeople = peopleOnJob(job, members)
   const peopleNames = Object.fromEntries(
     namedPeople
@@ -289,7 +302,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     await_evidence_after: `${workerName} to finish and take after photos`,
     await_evidence_receipt: `Receipts for materials from ${workerName} (or none bought)`,
     await_completion_review: 'A review of the finished work',
-    await_acknowledgement: 'Sign-off from the sign-off person',
+    await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
+    await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release from the money person',
     await_job_price: 'An owner or admin to set the price and how the client pays',
   }
@@ -789,18 +803,20 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               setAttachOpen(true)
             }}
           >
-            Add a photo or file
+            {ownFiles ? 'Add another photo' : 'Add a photo or file'}
           </Button>
-          <Button
-            variant="light"
-            radius="xl"
-            onClick={() => {
-              setAttachPurpose('po')
-              setAttachOpen(true)
-            }}
-          >
-            Add PO or work order
-          </Button>
+          {!ownFiles && (
+            <Button
+              variant="light"
+              radius="xl"
+              onClick={() => {
+                setAttachPurpose('po')
+                setAttachOpen(true)
+              }}
+            >
+              Add PO or work order
+            </Button>
+          )}
         </Group>
       )}
       <Tabs value={tab} onChange={(value) => setTab((value as typeof tab) || 'details')}>
@@ -840,6 +856,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
+            {!jobOffice && <PoQrCode sources={poSources} surface="portal" showThumb={false} notify={notify} />}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
@@ -1040,6 +1057,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 canShare={mayBookJobs}
                 notify={notify}
                 onChanged={onRefresh}
+                atSignOff={job?.status === 'paused' && pauseReason === 'await_acknowledgement'}
               />
             )}
 
@@ -1290,6 +1308,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 ))}
               </Grid>
             )}
+            <PoQrCode sources={poSources} surface="portal" notify={notify} />
           </Stack>
         </Tabs.Panel>
 
@@ -1359,13 +1378,24 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 ))}
               </Grid>
               {officeDocuments.length > 0 && (
-                <Stack gap="xs" mt="sm">
-                  {officeDocuments.map((file) => (
-                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener">
-                      {file.label}
-                    </Anchor>
-                  ))}
-                </Stack>
+                <Group gap="sm" mt="sm" wrap="wrap">
+                  {officeDocuments.map((file) => {
+                    const pdf = fileFromDataUrl(file.href)
+                    return pdf && isPdf(pdf.mediaType, file.label) ? (
+                      <PdfThumb
+                        key={file.key}
+                        source={{ key: file.key, label: file.label, load: async () => ({ filename: file.label, ...pdf }) }}
+                        surface="portal"
+                        width={72}
+                        notify={notify}
+                      />
+                    ) : (
+                      <Anchor key={file.key} component="button" type="button" onClick={() => openDataUrlFile(file.href, file.label)}>
+                        {file.label}
+                      </Anchor>
+                    )
+                  })}
+                </Group>
               )}
               {manualReceipts.length === 0 && officeReceipts.length === 0 && officeDocuments.length === 0 && (
                 <Text size="sm" c="dimmed" fs="italic">
@@ -1472,7 +1502,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           surface="portal"
           runId={String(job.id)}
           pauseReason={pauseReason}
-          purpose={attachPurpose}
+          purpose={ownFiles ? undefined : attachPurpose}
+          own={ownFiles}
           api={operations}
           notify={notify}
           onSaved={onRefresh}

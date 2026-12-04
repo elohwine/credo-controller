@@ -10,6 +10,7 @@ import { AvailableCredential } from '@/types/credentials'
 import { Loader, MantineProvider, localStorageColorSchemeManager, v8CssVariablesResolver } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
 import { MilestoneHost } from '@/components/feedback/Milestone'
+import { FileViewerHost } from '../../shared/FileViewer'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { useActiveTabInView } from '@/lib/tabs'
 
@@ -217,6 +218,7 @@ export default function App({ Component, pageProps }: AppProps) {
     >
       <Notifications position="top-right" limit={3} pauseResetOnHover="notification" />
       <MilestoneHost />
+      <FileViewerHost surface="portal" />
       <EnvContext.Provider value={env}>
         <CredentialsContext.Provider value={[AvailableCredentials, setAvailableCredentials]}>
           {error && (

@@ -889,7 +889,24 @@ export class StageProofService {
       }
       return undefined
     }
-    if (stage === 'acknowledge_execution') return pick(saved.receiverId, input.receiverId)
+    if (stage === 'acknowledge_execution') {
+      const chosen = pick(saved.receiverId, input.receiverId)
+      if (chosen) return chosen
+      // A field job with nobody chosen to sign it off and no sign-off person in Workflow Actors:
+      // the worker it was assigned to signs it off. A named person or configured person still signs.
+      if (!/fept|field[-_]execution/i.test(String(run?.workflowId || ''))) return undefined
+      try {
+        const configured = orgWorkflowActorService.resolveActor({
+          orgTenantId: String(run?.tenantId || ''),
+          workflowType: 'field_execution_fept',
+          stageAction: stage,
+        })
+        if (configured.mode !== 'owner_fallback' && configured.mode !== 'unassigned') return undefined
+      } catch {
+        return undefined
+      }
+      return pick(state.assignment?.assigneeId, saved.assigneeId, input.assigneeUserId, input.assigneeId)
+    }
     if (stage === 'trigger_payout') return pick(saved.payoutUserId, input.payoutUserId)
     if (['assign_field_worker', 'start_job', 'confirm_arrival', 'capture_evidence', 'assess_risk'].includes(stage)) {
       return pick(state.assignment?.assigneeId, saved.assigneeId, input.assigneeUserId, input.assigneeId)

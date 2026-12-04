@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Badge, Button, Group, Modal, Paper, Stack, Text, Timeline, UnstyledButton } from '@mantine/core'
+import { openDataUrlFile } from '../../../shared/fileData'
 
 import { StepHelp } from '@/components/help/StepHelp'
 import { IconAlertTriangle, IconCheck, IconClock, IconFileText, IconMinus, IconUser } from '@tabler/icons-react'
@@ -242,7 +243,7 @@ export function StageActorTimeline({
             <Text key={line} size="sm">{line}</Text>
           ))}
           {preview?.href && (
-            <Button component="a" href={preview.href} target="_blank" rel="noopener" variant="light" radius="xl">
+            <Button onClick={() => openDataUrlFile(preview.href!, preview.label)} variant="light" radius="xl">
               Open file
             </Button>
           )}

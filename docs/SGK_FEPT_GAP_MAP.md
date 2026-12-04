@@ -494,6 +494,8 @@ Still outside stage 1: filing VAT or payroll with HMRC, payslips calculated here
 
 2026-11-27: **A file added for someone else.** An owner, admin or supervisor can add a photo, a purchase order or a receipt to one step of a field job when that person could not. It shows on that step, with the photos and receipts. See `docs/WORKFLOW_ALIGNMENT.md`.
 
+2026-12-04: **Sign off, then the attendance report.** The job is signed off first. A store order (six digits or more) then waits for the store's contractor attendance report before the client is billed and the job closes; other jobs go straight on. When nobody is named to sign off, the worker on the job signs it off. The worker can add more photos and receipts to their own steps until sign-off. The phone scans the site code at arrival (the website keeps the typed code). PDFs open inside the app with a first-page thumbnail, and the QR code on the purchase order shows under the job's photos so the worker can scan it for the attendance form. See `docs/WORKFLOW_ALIGNMENT.md`.
+
 2026-11-26: **Send the work, keep the books in Xero.** When an owner turns sending on, a job bill, a sale, a school fee or an approved supplier bill made here is sent to Xero, and a payment or a void made in Xero comes back. Nothing is sent until sending is turned on, and an organisation that keeps the job here is unchanged. See `docs/CONNECTED_SYSTEMS.md`.
 
 2026-11-26: **The order for AI.** The 2026-10-13 decision stands: no chat product, and an assistant only proposes. The owner-only setup assistant now comes after one event record, a plain process report, a versioned workflow builder and permission per AI use. The gap matrix and the ten steps are in `docs/CREDO_FLYWHEEL.md`.

@@ -3,6 +3,9 @@ import { Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
 import { IconFileText, IconPhoto } from '@tabler/icons-react'
 
 import { reserveFileTab, showFileInTab } from '../fileData'
+import { PdfThumb, type PdfSource } from '../FileViewer'
+import { fileFromDataUrl, isPdf } from '../pdfPages'
+import { stageAttachmentsOf } from '../../../src/config/stageAttachment'
 import { openIntakeFile } from './openIntakeFile'
 import type { OperationsApi } from './operationsApi'
 
@@ -27,7 +30,41 @@ export function emailJobDocuments(files: EmailJobFile[]): EmailJobFile[] {
 }
 
 /**
- * Files that arrived with an email. Photos are shown as pictures. A PDF opens as a file.
+ * The job's purchase order PDFs, for the code printed on them: the one the office added first,
+ * then the PDFs that came with the email.
+ */
+export function jobPoSources(
+  state: unknown,
+  files: EmailJobFile[],
+  intakeId: string | undefined,
+  api: Pick<OperationsApi, 'intakeAttachment'> | null | undefined,
+): PdfSource[] {
+  const added: PdfSource[] = stageAttachmentsOf(state)
+    .filter((file) => file.purpose === 'po' && isPdf(file.mimeType, file.fileName))
+    .map((file) => ({
+      key: `added:${file.id}`,
+      label: file.fileName || 'Purchase order',
+      load: async () => {
+        const got = fileFromDataUrl(file.fileUri)
+        if (!got) throw new Error('The purchase order is not available right now.')
+        return { filename: file.fileName || 'Purchase order.pdf', ...got }
+      },
+    }))
+  const emailed: PdfSource[] =
+    intakeId && api
+      ? emailJobDocuments(files)
+          .filter((file) => isPdf(file.mediaType, file.filename))
+          .map((file) => ({
+            key: `intake:${intakeId}:${file.id}`,
+            label: file.filename || 'Document from the email',
+            load: () => api.intakeAttachment(intakeId, file.id),
+          }))
+      : []
+  return [...added, ...emailed]
+}
+
+/**
+ * Files that arrived with an email. Photos are shown as pictures. A PDF shows its first page and opens in the app.
  * The bytes stay with the job or the purchase and are fetched when someone opens the file.
  */
 export function EmailJobFiles({
@@ -37,6 +74,7 @@ export function EmailJobFiles({
   api,
   notify,
   show,
+  surface = 'portal',
 }: {
   files: EmailJobFile[]
   /** A job's email files live on the job intake. */
@@ -46,6 +84,7 @@ export function EmailJobFiles({
   api: (Pick<OperationsApi, 'intakeAttachment'> & Partial<Pick<OperationsApi, 'requestFile'>>) | null
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   show: 'photos' | 'documents'
+  surface?: 'portal' | 'phone'
 }) {
   const shown = show === 'photos' ? emailJobPhotos(files) : emailJobDocuments(files)
   const [pictures, setPictures] = useState<Record<string, string>>({})
@@ -117,7 +156,20 @@ export function EmailJobFiles({
       {shown.map((file) => (
         <Group key={file.id} justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap">
-            <IconFileText size={18} />
+            {isPdf(file.mediaType, file.filename) && api && (requestId ? api.requestFile : intakeId) ? (
+              <PdfThumb
+                source={{
+                  key: requestId ? `request:${requestId}:${file.id}` : `intake:${intakeId}:${file.id}`,
+                  label: 'Preview',
+                  load: () => load(file.id),
+                }}
+                surface={surface}
+                width={56}
+                notify={notify}
+              />
+            ) : (
+              <IconFileText size={18} />
+            )}
             <Text size="sm">{file.filename || 'Document from the email'}</Text>
           </Group>
           <Button

@@ -36,6 +36,12 @@ import { initTenantStore } from './persistence/TenantRepository'
 import { initWalletUserStore } from './persistence/UserRepository'
 import { RegisterRoutes } from './routes/routes'
 import { SecurityMiddleware } from './securityMiddleware'
+import { notifyMobileRelease } from './services/AndroidPushService'
+import {
+  mobileReleaseService,
+  ReleaseUploadError,
+  releaseTokenMatches,
+} from './services/MobileReleaseService'
 import { orgBrandService } from './services/OrgBrandService'
 import { ShortlinkService } from './services/ShortlinkService'
 import { triggerService } from './services/TriggerService'
@@ -47,6 +53,91 @@ import { registerPrivacyPolicy } from './utils/privacyPolicy'
 import { runWithContext } from './utils/requestContext'
 
 const mobileAppUrl = () => (process.env.MOBILE_APP_URL || 'http://localhost:3001').replace(/\/+$/, '')
+
+function presentedReleaseToken(req: ExRequest): string {
+  const header = String(req.header('authorization') || '')
+  if (/^Bearer\s+/i.test(header)) return header.replace(/^Bearer\s+/i, '').trim()
+  return String(req.header('x-release-token') || '').trim()
+}
+
+function guardReleaseUpload(req: ExRequest, res: ExResponse): boolean {
+  const expected = process.env.MOBILE_RELEASE_TOKEN?.trim()
+  if (!expected) {
+    res.status(503).json({ error: 'App updates are not configured on this server' })
+    return false
+  }
+  if (!releaseTokenMatches(expected, presentedReleaseToken(req))) {
+    res.status(401).json({ error: 'The release token was not accepted' })
+    return false
+  }
+  return true
+}
+
+function sendReleaseFile(res: ExResponse, kind: 'web' | 'apk', missing: string): void {
+  const file = mobileReleaseService.file(kind)
+  const stream = file ? mobileReleaseService.open(kind) : null
+  if (!file || !stream) {
+    res.status(404).json({ error: missing })
+    return
+  }
+  res.setHeader('Content-Type', file.type)
+  res.setHeader('Content-Length', String(file.bytes))
+  res.setHeader('X-Checksum-Sha256', file.sha256)
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (kind === 'apk') res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`)
+  stream.on('error', () => {
+    if (!res.headersSent) res.status(404).json({ error: missing })
+    else res.destroy()
+  })
+  stream.pipe(res)
+}
+
+/** Uploads are the build machine. Downloads are the phones. */
+function registerMobileRelease(app: ReturnType<typeof express>): void {
+  app.post('/api/mobile/release/web', async (req, res) => {
+    if (!guardReleaseUpload(req, res)) return
+    try {
+      const view = await mobileReleaseService.saveWeb({
+        version: String(req.header('x-release-version') || '').trim(),
+        nativeVersionCode: Number(req.header('x-native-version-code')),
+        declaredBytes: Number(req.header('content-length')),
+        source: req,
+      })
+      res.json(view)
+      void notifyMobileRelease()
+    } catch (error) {
+      const status = error instanceof ReleaseUploadError ? error.status : 400
+      if (!res.headersSent) {
+        res.status(status).json({ error: error instanceof Error ? error.message : 'The update was not stored' })
+      }
+    }
+  })
+  app.post('/api/mobile/release/apk', async (req, res) => {
+    if (!guardReleaseUpload(req, res)) return
+    try {
+      const view = await mobileReleaseService.saveApk({
+        versionCode: Number(req.header('x-version-code')),
+        versionName: String(req.header('x-version-name') || '').trim(),
+        declaredBytes: Number(req.header('content-length')),
+        source: req,
+      })
+      res.json(view)
+      void notifyMobileRelease()
+    } catch (error) {
+      const status = error instanceof ReleaseUploadError ? error.status : 400
+      if (!res.headersSent) {
+        res.status(status).json({ error: error instanceof Error ? error.message : 'The update was not stored' })
+      }
+    }
+  })
+  app.get('/api/mobile/release/web/download', (_req, res) => {
+    sendReleaseFile(res, 'web', 'No screens update has been published')
+  })
+  app.get('/api/mobile/release/apk/download', (_req, res) => {
+    sendReleaseFile(res, 'apk', 'No install file has been published')
+  })
+}
 import { registerFindLanding } from './utils/findLanding'
 import { registerWhatsAppInboxLanding } from './utils/whatsAppInboxLanding'
 
@@ -587,6 +678,7 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
     res.send(logo.bytes)
   })
+  registerMobileRelease(app)
   RegisterRoutes(app)
 
   // Mount Credo OIDC4VC Routers

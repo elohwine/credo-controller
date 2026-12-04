@@ -18,6 +18,7 @@ const NOT_ON_SITE_STEPS = new Set([
   'await_job_price',
   'await_completion_review',
   'await_acknowledgement',
+  'await_attendance_report',
   'await_payout_release',
 ])
 

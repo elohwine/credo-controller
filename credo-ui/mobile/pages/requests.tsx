@@ -625,6 +625,7 @@ export default function OrganisationRequests() {
                             api={getOrgToken() ? operationsApi(resolveMobileApiBaseUrl(), getOrgToken()) : null}
                             notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
                             show="photos"
+                            surface="phone"
                           />
                           <EmailJobFiles
                             files={detail.data.files}
@@ -632,6 +633,7 @@ export default function OrganisationRequests() {
                             api={getOrgToken() ? operationsApi(resolveMobileApiBaseUrl(), getOrgToken()) : null}
                             notify={(message, tone) => (tone === 'error' ? feedback.error(message) : feedback.info(message))}
                             show="documents"
+                            surface="phone"
                           />
                         </>
                       )}

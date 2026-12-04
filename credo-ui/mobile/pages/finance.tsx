@@ -89,8 +89,11 @@ import {
   IconTruck,
   IconDotsVertical,
   IconBuildingStore,
+  IconQrcode,
 } from '@tabler/icons-react'
 import AppShellMobile from '@/components/layout/AppShellMobile'
+import BottomSheet from '@/components/shared/BottomSheet'
+import QrScanner from '@/components/scan/QrScanner'
 import FormCard from '@/components/shared/FormCard'
 import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
@@ -250,8 +253,16 @@ import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
-import { canAddFilesForOthers, seesJobOffice, type StageAttachmentPurpose } from '../../../src/config/stageAttachment'
-import { EmailJobFiles, emailJobDocuments, emailJobPhotos } from '../../shared/operations/EmailJobFiles'
+import {
+  canAddFilesForOthers,
+  seesJobOffice,
+  workerMayAddFiles,
+  type StageAttachmentPurpose,
+} from '../../../src/config/stageAttachment'
+import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
+import { PdfThumb, PoQrCode } from '../../shared/FileViewer'
+import { openDataUrlFile } from '../../shared/fileData'
+import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../shared/operations/openIntakeFile'
 import {
@@ -589,6 +600,7 @@ function JobEvidenceTabs({
   onRefresh,
   details,
   canAttach,
+  ownFiles,
   detailsOnly,
   operations,
   notify,
@@ -603,6 +615,8 @@ function JobEvidenceTabs({
   onRefresh: () => Promise<void>
   details: React.ReactNode
   canAttach?: boolean
+  /** The worker on the job adds more photos to their own steps: no PO, no finishing a step for someone else. */
+  ownFiles?: boolean
   /** A worker sees the details timeline only, so they can carry out the step. */
   detailsOnly?: boolean
   operations?: OperationsApi | null
@@ -617,6 +631,7 @@ function JobEvidenceTabs({
   const jobInput = run?.output?.workflowInput || run?.input || {}
   const emailFiles = Array.isArray(jobInput.sourceAttachments) ? jobInput.sourceAttachments : []
   const sheets = jobSheetEvidence(run?.output)
+  const poSources = jobPoSources(run?.output, emailFiles, String(jobInput.jobIntakeId || '') || undefined, operations)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
@@ -713,20 +728,22 @@ function JobEvidenceTabs({
               setAttachOpen(true)
             }}
           >
-            Add a photo or file
+            {ownFiles ? 'Add another photo' : 'Add a photo or file'}
           </Button>
-          <Button
-            radius="xl"
-            variant="light"
-            mih={48}
-            fullWidth
-            onClick={() => {
-              setAttachPurpose('po')
-              setAttachOpen(true)
-            }}
-          >
-            Add PO or work order
-          </Button>
+          {!ownFiles && (
+            <Button
+              radius="xl"
+              variant="light"
+              mih={48}
+              fullWidth
+              onClick={() => {
+                setAttachPurpose('po')
+                setAttachOpen(true)
+              }}
+            >
+              Add PO or work order
+            </Button>
+          )}
         </Stack>
       )}
       <Tabs
@@ -797,6 +814,7 @@ function JobEvidenceTabs({
                 notify={notify}
               />
             )}
+            {detailsOnly && <PoQrCode sources={poSources} surface="phone" showThumb={false} notify={notify} />}
             {details}
           </Stack>
         </Tabs.Panel>
@@ -822,6 +840,7 @@ function JobEvidenceTabs({
                 api={operations || null}
                 notify={notify}
                 show="photos"
+                surface="phone"
               />
             )}
             <Stack gap="sm">
@@ -836,6 +855,7 @@ function JobEvidenceTabs({
                 Time between the before and after photos: {sheets.workDuration}
               </Text>
             )}
+            <PoQrCode sources={poSources} surface="phone" notify={notify} />
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="receipts">
@@ -878,13 +898,31 @@ function JobEvidenceTabs({
                 Receipt photos
               </Text>
               {sheets.addedDocuments.length > 0 && (
-                <Stack gap="xs" mb="sm">
-                  {sheets.addedDocuments.map((file) => (
-                    <Anchor key={file.key} href={file.href} target="_blank" rel="noopener">
-                      {file.label}
-                    </Anchor>
-                  ))}
-                </Stack>
+                <Group gap="sm" mb="sm" wrap="wrap">
+                  {sheets.addedDocuments.map((file) => {
+                    const pdf = fileFromDataUrl(file.href)
+                    return pdf && isPdf(pdf.mediaType, file.label) ? (
+                      <PdfThumb
+                        key={file.key}
+                        source={{ key: file.key, label: file.label, load: async () => ({ filename: file.label, ...pdf }) }}
+                        surface="phone"
+                        width={72}
+                        notify={notify}
+                      />
+                    ) : (
+                      <Button
+                        key={file.key}
+                        variant="light"
+                        radius="xl"
+                        mih={48}
+                        leftSection={<IconFileText size={24} />}
+                        onClick={() => openDataUrlFile(file.href, file.label)}
+                      >
+                        {file.label}
+                      </Button>
+                    )
+                  })}
+                </Group>
               )}
               {sheets.receiptPhotos.length === 0 && sheets.addedDocuments.length === 0 ? (
                 <Text size="sm" c="dimmed" fs="italic">
@@ -909,6 +947,7 @@ function JobEvidenceTabs({
                 api={operations || null}
                 notify={notify}
                 show="documents"
+                surface="phone"
               />
               {emailJobDocuments(emailFiles).length === 0 && (
                 <Text size="sm" c="dimmed" fs="italic">
@@ -1010,7 +1049,8 @@ function JobEvidenceTabs({
           surface="phone"
           runId={String(run.id)}
           pauseReason={String(run?.output?.pauseReason || '')}
-          purpose={attachPurpose}
+          purpose={ownFiles ? undefined : attachPurpose}
+          own={ownFiles}
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
@@ -1401,7 +1441,8 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
         ? 'Receipts for materials bought for this job, or none bought'
         : `Receipts for materials from ${name} (or none bought)`,
     await_completion_review: 'A review of the finished work',
-    await_acknowledgement: 'Sign-off by the sign-off person',
+    await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
+    await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release by the money person',
     await_job_price: 'An owner or admin to set the price and how the client pays',
   }
@@ -1415,7 +1456,7 @@ const FIELD_PROOF_COPY: Record<FieldProofStage, { title: string; description: st
     title: 'Sign off this job',
     description:
       'Review what your wallet will share, then confirm you are the person chosen to sign off the finished work.',
-    done: 'Job signed off. Payment is now waiting for release.',
+    done: 'Job signed off.',
   },
   payout: {
     title: 'Release worker payout',
@@ -1985,6 +2026,7 @@ export default function FinancePage() {
   // Who fixes the problem when the job is put on hold. The organisation by default.
   const [cpFixBy, setCpFixBy] = useState<SafetyHoldFixBy>('organisation')
   const [cpSiteCode, setCpSiteCode] = useState('')
+  const [cpScanOpen, setCpScanOpen] = useState(false)
   const [cpOffSiteReason, setCpOffSiteReason] = useState('')
   // Arrival: which site the worker says they are at, and what the map said about the phone's position.
   const [cpSite, setCpSite] = useState('')
@@ -8568,6 +8610,29 @@ export default function FinancePage() {
                       value={cpSiteCode}
                       onChange={(e) => setCpSiteCode(e.currentTarget.value)}
                     />
+                    <Button
+                      variant="light"
+                      radius="xl"
+                      mih={48}
+                      fullWidth
+                      leftSection={<IconQrcode size={24} />}
+                      onClick={() => setCpScanOpen(true)}
+                    >
+                      Scan site code
+                    </Button>
+                    <BottomSheet opened={cpScanOpen} onClose={() => setCpScanOpen(false)} title="Scan site code">
+                      {cpScanOpen && (
+                        <QrScanner
+                          hint="Point the camera at the code on site"
+                          onResult={(value) => {
+                            setCpSiteCode(String(value || '').trim())
+                            setCpScanOpen(false)
+                            notifications.show({ position: 'bottom-center', message: 'Site code scanned.', autoClose: 4000 })
+                          }}
+                          onCancel={() => setCpScanOpen(false)}
+                        />
+                      )}
+                    </BottomSheet>
                     {seesJobOffice(getOrgRoleClaim()) && (
                       <TextInput
                         label="Accept away from the site (office only)"
@@ -8780,7 +8845,7 @@ export default function FinancePage() {
             // The worker does the field steps; a different person signs off and releases payment.
             const isWorker = Boolean(myUserId) && assigneeId === myUserId
             const canDoFieldSteps = isWorker || (!assigneeId && isOrgAdmin)
-            const canSignOff = isOrgAdmin || (Boolean(myUserId) && String(input.receiverId || '') === myUserId)
+            const namedSignOff = isOrgAdmin || (Boolean(myUserId) && String(input.receiverId || '') === myUserId)
             const canReleasePayout = isOrgAdmin || ['finance_manager', 'accountant', 'approver'].includes(myRole)
             // The people chosen under "Who does what" may do their own step from their phone.
             const isChosenFor = (stageAction: string) => {
@@ -8789,7 +8854,15 @@ export default function FinancePage() {
               if (actor.userId) return actor.userId === myUserId
               return Boolean(actor.role) && String(actor.role).toLowerCase() === myRole
             }
-            const canReview = isOrgAdmin || canSignOff || isChosenFor('review_completion')
+            // Nobody named for sign-off and none set under "Who does what": the assigned worker signs off.
+            const signOffNamed = !['', 'owner', 'unassigned', 'stage-actor'].includes(String(input.receiverId || '').trim())
+            const signOffActor = fieldStageActors.find((item) => item.stageAction === 'acknowledge_execution')?.actor
+            const signOffConfigured = Boolean(
+              signOffActor && signOffActor.mode && !['owner_fallback', 'unassigned'].includes(signOffActor.mode),
+            )
+            const canSignOff =
+              namedSignOff || (isWorker && !signOffNamed && !signOffConfigured) || isChosenFor('acknowledge_execution')
+            const canReview = isOrgAdmin || namedSignOff || isChosenFor('review_completion')
             const canInspect = canDoFieldSteps || isOrgAdmin || isChosenFor('inspect_site')
             const canReassign = !isTerminal && String(run.status || '').toLowerCase() === 'paused' && isOrgAdmin
             const priceState = jobPriceState({ ...run, input })
@@ -9197,10 +9270,12 @@ export default function FinancePage() {
                         tab={fieldJobTab}
                         onTab={setFieldJobTab}
                         canAttach={
-                          canAddFilesForOthers(myRole) &&
-                          !['CANCELLED', 'REVOKED'].includes(stage) &&
-                          String(run.status || '').toLowerCase() !== 'cancelled'
+                          (canAddFilesForOthers(myRole) &&
+                            !['CANCELLED', 'REVOKED'].includes(stage) &&
+                            String(run.status || '').toLowerCase() !== 'cancelled') ||
+                          (isWorker && workerMayAddFiles(run.output, run.status))
                         }
+                        ownFiles={!canAddFilesForOthers(myRole)}
                         detailsOnly={!seesJobOffice(myRole)}
                         operations={phoneOperations}
                         notify={phoneNotify}
@@ -9408,6 +9483,7 @@ export default function FinancePage() {
                         canShare={isOrgAdmin || isChosenFor('dispatch_job')}
                         notify={phoneNotify}
                         onChanged={() => void refreshSelectedFieldRun()}
+                        atSignOff={pauseReason === 'await_acknowledgement'}
                       />
                     ),
                   },

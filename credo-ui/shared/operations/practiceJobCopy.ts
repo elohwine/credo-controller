@@ -9,5 +9,6 @@ export const PRACTICE_JOB_STEPS = [
   'Receipts',
   'After photos',
   'Store signature',
+  'Sign off',
   'Done',
 ]

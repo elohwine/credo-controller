@@ -17,7 +17,7 @@
 import axios from 'axios'
 import jwt from 'jsonwebtoken'
 
-import { deleteDevicePushTokenValue, listDevicePushTokens } from '../persistence/DevicePushRepository'
+import { deleteDevicePushTokenValue, listAllDevicePushTokens, listDevicePushTokens } from '../persistence/DevicePushRepository'
 import { rootLogger } from '../utils/pinoLogger'
 import { PRODUCT_NAME } from '../config/productEdition'
 
@@ -56,7 +56,7 @@ export function popupForOffer(payload: Record<string, unknown>): AndroidPopup {
   }
 }
 
-export function buildAndroidPopupMessage(deviceToken: string, popup: AndroidPopup) {
+export function buildAndroidPopupMessage(deviceToken: string, popup: AndroidPopup, data?: Record<string, string>) {
   return {
     message: {
       token: deviceToken,
@@ -77,7 +77,7 @@ export function buildAndroidPopupMessage(deviceToken: string, popup: AndroidPopu
           default_vibrate_timings: true,
         },
       },
-      data: {
+      data: data || {
         path: popup.path,
       },
     },
@@ -134,6 +134,49 @@ async function fcmAccessToken(): Promise<{ projectId: string; accessToken: strin
   if (!accessToken) return null
   cachedAccess = { token: accessToken, exp: now + expiresIn }
   return { projectId: config.projectId, accessToken }
+}
+
+/** A nudge that an update is published. Opening the app is what installs it. */
+export async function notifyMobileRelease(): Promise<void> {
+  let access: { projectId: string; accessToken: string } | null = null
+  try {
+    access = await fcmAccessToken()
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : 'token request failed' },
+      'App update nudge could not be authorised',
+    )
+    return
+  }
+  if (!access) return
+  const popup: AndroidPopup = {
+    title: 'Update the app',
+    body: 'A new version is ready. Open the app to take it.',
+    path: '/',
+  }
+  let tokens: string[] = []
+  try {
+    tokens = listAllDevicePushTokens()
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : 'token list failed' },
+      'App update nudge could not list phones',
+    )
+    return
+  }
+  for (const deviceToken of tokens) {
+    try {
+      const message = buildAndroidPopupMessage(deviceToken, popup, { kind: 'app_update', path: '/' })
+      await axios.post(`https://fcm.googleapis.com/v1/projects/${access.projectId}/messages:send`, message, {
+        headers: { Authorization: `Bearer ${access.accessToken}` },
+        timeout: 10000,
+      })
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined
+      if (status === 404 || status === 410) deleteDevicePushTokenValue(deviceToken)
+      logger.warn({ status }, 'App update nudge was not delivered')
+    }
+  }
 }
 
 export async function notifyAndroidPopup(payload: Record<string, unknown>): Promise<void> {

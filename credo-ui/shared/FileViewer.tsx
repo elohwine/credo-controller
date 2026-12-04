@@ -1,0 +1,337 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Box, Button, Center, CopyButton, Drawer, Group, Image, Loader, Modal, Paper, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core'
+import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
+import QRCode from 'react-qr-code'
+
+import { saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
+import { bytesFromBase64, findPdfQr, isPdf, pdfThumbnail, renderPdfPages } from './pdfPages'
+
+type Surface = 'portal' | 'phone'
+
+/** A sheet on the phone, a dialog on the website. Same content on both. */
+function ViewerFrame({
+  opened,
+  onClose,
+  title,
+  surface,
+  children,
+}: {
+  opened: boolean
+  onClose: () => void
+  title: string
+  surface: Surface
+  children: ReactNode
+}) {
+  if (surface === 'phone') {
+    return (
+      <Drawer
+        opened={opened}
+        onClose={onClose}
+        title={title}
+        position="bottom"
+        size="92dvh"
+        radius="lg"
+        styles={{
+          content: { borderRadius: '16px 16px 0 0' },
+          body: { paddingBottom: 'calc(16px + var(--app-safe-bottom, 0px))' },
+        }}
+      >
+        <div className="sheet-handle" aria-hidden />
+        {children}
+      </Drawer>
+    )
+  }
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} size="xl" centered>
+      {children}
+    </Modal>
+  )
+}
+
+function PdfPagesView({ file }: { file: ShownFile }) {
+  const [pages, setPages] = useState<string[]>([])
+  const [total, setTotal] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    setPages([])
+    setError(null)
+    setDone(false)
+    renderPdfPages(bytesFromBase64(file.dataBase64), {
+      width: 1200,
+      onPage: (src, _index, count) => {
+        if (!live) return
+        setTotal(count)
+        setPages((current) => [...current, src])
+      },
+    })
+      .then(() => live && setDone(true))
+      .catch(() => live && setError('This file could not be shown here.'))
+    return () => {
+      live = false
+    }
+  }, [file])
+
+  if (error) return <Text size="sm" c="red">{error}</Text>
+  return (
+    <Stack gap="sm">
+      {pages.map((src, index) => (
+        <Stack key={index} gap={4}>
+          <Image src={src} alt={`Page ${index + 1}`} radius="sm" style={{ border: '1px solid var(--mantine-color-default-border)' }} />
+          <Text size="xs" c="dimmed" ta="center">
+            Page {index + 1} of {total}
+          </Text>
+        </Stack>
+      ))}
+      {!done && (
+        <Center py="md">
+          <Group gap="xs">
+            <Loader size="sm" />
+            <Text size="sm" c="dimmed">
+              Opening the file…
+            </Text>
+          </Group>
+        </Center>
+      )}
+      {done && total > pages.length && (
+        <Text size="xs" c="dimmed" ta="center">
+          The first {pages.length} pages are shown.
+        </Text>
+      )}
+    </Stack>
+  )
+}
+
+/**
+ * Shows PDFs and pictures inside the app. Mount once per app; every "Open" on a file then lands
+ * here instead of a new tab or another app.
+ */
+export function FileViewerHost({ surface }: { surface: Surface }) {
+  const [file, setFile] = useState<ShownFile | null>(null)
+  useEffect(() => setInAppFileViewer(setFile), [])
+  const pdf = file ? isPdf(file.mediaType, file.filename) : false
+  return (
+    <ViewerFrame opened={Boolean(file)} onClose={() => setFile(null)} title={file?.filename || 'File'} surface={surface}>
+      {file && (
+        <Stack gap="sm">
+          {pdf ? (
+            <PdfPagesView file={file} />
+          ) : (
+            <Image src={`data:${file.mediaType};base64,${file.dataBase64}`} alt={file.filename} radius="sm" fit="contain" />
+          )}
+          {surface === 'portal' && (
+            <Group justify="flex-end">
+              <Button variant="default" radius="xl" onClick={() => saveBase64File(file)}>
+                Save a copy
+              </Button>
+            </Group>
+          )}
+        </Stack>
+      )}
+    </ViewerFrame>
+  )
+}
+
+/** A PDF the screen can fetch: a stable key and how to get the bytes. */
+export interface PdfSource {
+  key: string
+  label: string
+  load: () => Promise<ShownFile>
+}
+
+const loaded = new Map<string, Promise<ShownFile>>()
+
+function loadOnce(source: PdfSource): Promise<ShownFile> {
+  let found = loaded.get(source.key)
+  if (!found) {
+    found = source.load()
+    found.catch(() => loaded.delete(source.key))
+    loaded.set(source.key, found)
+  }
+  return found
+}
+
+/** The first page of a PDF as a picture. Tap opens the whole file in the app. */
+export function PdfThumb({
+  source,
+  surface,
+  width = 96,
+  notify,
+}: {
+  source: PdfSource
+  surface: Surface
+  width?: number
+  notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+}) {
+  const [src, setSrc] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const height = Math.round(width * 1.41)
+
+  useEffect(() => {
+    let live = true
+    pdfThumbnail(source.key, async () => bytesFromBase64((await loadOnce(source)).dataBase64), width * 2)
+      .then((got) => live && setSrc(got))
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+    // The key names the file; a new load function for the same file does not draw it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.key, width])
+
+  const open = async () => {
+    setOpening(true)
+    try {
+      const file = await loadOnce(source)
+      if (!showFileInApp(file)) saveBase64File(file)
+    } catch (error: any) {
+      notify?.(error?.message || 'The file could not be opened. Try again.', 'error')
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  return (
+    <UnstyledButton onClick={() => void open()} aria-label={`Open ${source.label}`} disabled={opening}>
+      <Stack gap={4} align="center" w={width}>
+        <Paper
+          withBorder
+          radius="sm"
+          w={width}
+          h={height}
+          style={{ overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          {src ? (
+            <Image src={src} alt={source.label} w={width} h={height} fit="cover" />
+          ) : failed ? (
+            <IconFileText size={surface === 'phone' ? 24 : 20} />
+          ) : (
+            <Skeleton w={width} h={height} />
+          )}
+        </Paper>
+        <Text size="xs" c="dimmed" ta="center" lineClamp={2}>
+          {opening ? 'Opening…' : source.label}
+        </Text>
+      </Stack>
+    </UnstyledButton>
+  )
+}
+
+function isWebAddress(text: string): boolean {
+  return /^https?:\/\/\S+$/i.test(text)
+}
+
+/** A web page shown inside the app, with a way out to the browser if the page refuses to show here. */
+function PageSheet({ url, opened, onClose, surface }: { url: string; opened: boolean; onClose: () => void; surface: Surface }) {
+  return (
+    <ViewerFrame opened={opened} onClose={onClose} title="Contractor attendance report" surface={surface}>
+      <Stack gap="sm">
+        {opened && (
+          <Box
+            component="iframe"
+            src={url}
+            title="Contractor attendance report"
+            style={{ width: '100%', height: surface === 'phone' ? '62dvh' : '70vh', border: 0, borderRadius: 8 }}
+          />
+        )}
+        <Text size="xs" c="dimmed">
+          If the form does not show here, open it in the browser, then come back to this job.
+        </Text>
+        <Group grow>
+          <CopyButton value={url}>
+            {({ copied, copy }) => (
+              <Button variant="default" radius="xl" mih={surface === 'phone' ? 48 : undefined} onClick={copy}>
+                {copied ? 'Link copied' : 'Copy link'}
+              </Button>
+            )}
+          </CopyButton>
+          <Button
+            variant="light"
+            radius="xl"
+            mih={surface === 'phone' ? 48 : undefined}
+            leftSection={<IconExternalLink size={surface === 'phone' ? 24 : 18} />}
+            onClick={() => window.open(url, '_blank', 'noopener')}
+          >
+            Open in the browser
+          </Button>
+        </Group>
+      </Stack>
+    </ViewerFrame>
+  )
+}
+
+/**
+ * The QR code printed on the job's purchase order, shown large enough to scan from the screen.
+ * Store orders carry the contractor attendance form there. Nothing shows when no PDF has a code.
+ */
+export function PoQrCode({
+  sources,
+  surface,
+  showThumb = true,
+  notify,
+}: {
+  sources: PdfSource[]
+  surface: Surface
+  /** The office sees the order itself next to the code; the worker sees only the code. */
+  showThumb?: boolean
+  notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+}) {
+  const [found, setFound] = useState<{ source: PdfSource; text: string } | null>(null)
+  const [pageOpen, setPageOpen] = useState(false)
+  const keys = useMemo(() => sources.map((source) => source.key).join('|'), [sources])
+
+  useEffect(() => {
+    let live = true
+    setFound(null)
+    void (async () => {
+      for (const source of sources.slice(0, 3)) {
+        try {
+          const text = await findPdfQr(source.key, async () => bytesFromBase64((await loadOnce(source)).dataBase64))
+          if (text) {
+            if (live) setFound({ source, text })
+            return
+          }
+        } catch {
+          /* a PDF that cannot be read has no code to show */
+        }
+      }
+    })()
+    return () => {
+      live = false
+    }
+    // The keys name the files; new load functions for the same files do not read them again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys])
+
+  if (!found) return null
+  const phone = surface === 'phone'
+  const link = isWebAddress(found.text)
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Stack gap="sm">
+        <Group gap="xs">
+          <IconQrcode size={phone ? 24 : 20} />
+          <Text size="sm" fw={500}>
+            Code on the purchase order
+          </Text>
+        </Group>
+        <Group align="flex-start" gap="md" wrap="wrap">
+          <Box p="sm" bg="white" style={{ borderRadius: 8, lineHeight: 0 }}>
+            <QRCode value={found.text} size={180} />
+          </Box>
+          {showThumb && <PdfThumb source={found.source} surface={surface} width={96} notify={notify} />}
+        </Group>
+        <Text size="sm">Scan this code for the contractor attendance report.</Text>
+        {link && (
+          <Button variant="light" radius="xl" mih={phone ? 48 : undefined} onClick={() => setPageOpen(true)}>
+            Open the form here
+          </Button>
+        )}
+      </Stack>
+      {link && <PageSheet url={found.text} opened={pageOpen} onClose={() => setPageOpen(false)} surface={surface} />}
+    </Paper>
+  )
+}

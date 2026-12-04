@@ -9806,6 +9806,10 @@
 					"identityCard": {
 						"type": "boolean"
 					},
+					"identityHeld": {
+						"type": "boolean",
+						"description": "This account accepted an identity card. False when none was sent."
+					},
 					"deviceSignIn": {
 						"type": "boolean"
 					},
@@ -9901,6 +9905,7 @@
 				},
 				"required": [
 					"identityCard",
+					"identityHeld",
 					"deviceSignIn",
 					"moneyConfirm",
 					"handlesMoney",
@@ -23485,6 +23490,137 @@
 					"problems",
 					"rows",
 					"facts"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"MobileWebReleaseView": {
+				"properties": {
+					"version": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"sha256": {
+						"type": "string"
+					},
+					"nativeVersionCode": {
+						"type": "number",
+						"format": "double",
+						"description": "Lowest Android versionCode that can run this bundle."
+					}
+				},
+				"required": [
+					"version",
+					"url",
+					"sha256",
+					"nativeVersionCode"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"MobileNativeReleaseView": {
+				"properties": {
+					"versionCode": {
+						"type": "number",
+						"format": "double"
+					},
+					"versionName": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"sha256": {
+						"type": "string"
+					},
+					"required": {
+						"type": "boolean",
+						"description": "True when the current web bundle does not run on a shell older than this APK."
+					}
+				},
+				"required": [
+					"versionCode",
+					"versionName",
+					"url",
+					"sha256",
+					"required"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"MobileReleaseView": {
+				"properties": {
+					"web": {
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/MobileWebReleaseView"
+							}
+						],
+						"nullable": true
+					},
+					"native": {
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/MobileNativeReleaseView"
+							}
+						],
+						"nullable": true
+					}
+				},
+				"required": [
+					"web",
+					"native"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"CapgoUpdate": {
+				"properties": {
+					"version": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"checksum": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"version",
+					"url",
+					"checksum"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"CapgoNone": {
+				"properties": {
+					"error": {
+						"type": "string",
+						"enum": [
+							"no_new_version_available"
+						],
+						"nullable": false
+					},
+					"message": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"up_to_date",
+							"blocked"
+						],
+						"description": "`up_to_date` keeps the current screens. `blocked` means this install is too old for them."
+					}
+				},
+				"required": [
+					"error",
+					"message",
+					"kind"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -55985,6 +56121,57 @@
 						}
 					}
 				]
+			}
+		},
+		"/api/mobile/release": {
+			"get": {
+				"operationId": "Current",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MobileReleaseView"
+								}
+							}
+						}
+					}
+				},
+				"description": "The latest screens bundle and the latest install file.",
+				"tags": [
+					"Mobile"
+				],
+				"security": [],
+				"parameters": []
+			},
+			"post": {
+				"operationId": "Capgo",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/CapgoUpdate"
+										},
+										{
+											"$ref": "#/components/schemas/CapgoNone"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Capgo's updater posts here on open. A newer screens bundle is returned only when\nthis phone's install is new enough to run it. Otherwise there is nothing to apply.",
+				"tags": [
+					"Mobile"
+				],
+				"security": [],
+				"parameters": []
 			}
 		}
 	},

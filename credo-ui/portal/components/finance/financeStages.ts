@@ -233,7 +233,7 @@ export function requisitionNextStep(status: unknown, signMode?: 'one' | 'both'):
 
 /**
  * FEPT timeline. A new job arrives, checks the site, does the safety check and takes the before
- * photos, and only then is the job started. The store's attendance report comes in before sign-off.
+ * photos, and only then is the job started. The job is signed off first; a store order then waits for its attendance report before the bill and close.
  * A job already underway keeps the older order (start, then arrival).
  */
 export const FEPT_STAGES: FinanceStageDef[] = [
@@ -285,17 +285,17 @@ export const FEPT_STAGES: FinanceStageDef[] = [
     stageAction: 'review_completion',
   },
   {
-    key: 'ATTENDANCE_REPORT',
-    label: 'Contractor attendance report',
-    proof: 'Record',
-    vcType: 'AttendanceReport',
-  },
-  {
     key: 'ACKNOWLEDGED',
     label: 'Sign-off',
     proof: 'OIDC4VP',
     vcType: 'ExecutionAckVC',
     stageAction: 'acknowledge_execution',
+  },
+  {
+    key: 'ATTENDANCE_REPORT',
+    label: 'Contractor attendance report',
+    proof: 'Record',
+    vcType: 'AttendanceReport',
   },
   { key: 'CLIENT_INVOICE', label: 'Client invoice', proof: 'OID4VCI', vcType: 'InvoiceVC' },
   {
@@ -534,7 +534,7 @@ export const JOB_WAITING_LABEL: Record<string, string> = {
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
   await_completion_review: 'Work review',
-  await_attendance_report: 'Contractor attendance report',
+  await_attendance_report: 'Contractor attendance report (signed off)',
   await_acknowledgement: 'Sign-off',
   await_job_price: 'The price for the client',
   await_payout_release: 'Worker payout',
@@ -836,6 +836,7 @@ const STEP_REQUIRED_BY_PAUSE: Record<string, string> = {
   await_evidence_receipt: 'Add receipts',
   await_completion_review: 'Review work',
   await_acknowledgement: 'Sign off job',
+  await_attendance_report: 'Add the attendance report',
   await_job_price: 'Set the price',
   await_payout_release: 'Release worker payout',
 }

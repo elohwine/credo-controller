@@ -50,3 +50,4 @@ Create Job - Generate new job cards from purchase orders with document attachmen
 Team Management - See workload distribution and active jobs per team member
 The system uses localStorage to persist data between sessions. When you're ready to add database storage, file uploads, and multi-user access, you can connect Supabase.
 
+2026-12-04 — How a job closes now: the worker (or the person named to sign off) signs the job off on the phone. A store purchase order then waits for the contractor attendance report: the worker scans the QR code printed on the PO (shown under the job's photos in the app), fills in the store's form, and the store emails the report. When it is filed on the job, the client is billed and the job closes. Jobs without a store order close after sign-off. See `docs/WORKFLOW_ALIGNMENT.md`.

@@ -89,6 +89,25 @@ export function canAddFilesForOthers(role: unknown): boolean {
   return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager'].includes(String(role || '').toLowerCase())
 }
 
+/** The steps the worker on a job can add more photos and receipts to, before the job is signed off. */
+export const WORKER_FILE_STEPS = STAGE_FILE_STEPS.filter((step) =>
+  ['BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED'].includes(step.value),
+)
+
+const SIGNED_OFF_STAGES = ['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED', 'COMPLETED']
+
+/**
+ * The worker on a job can add more photos and receipts to its steps until it is signed off.
+ * `output` is the run's state; `status` is the run status. The server checks this again.
+ */
+export function workerMayAddFiles(output: unknown, status: unknown): boolean {
+  const state = (output && typeof output === 'object' ? output : {}) as Record<string, any>
+  const stage = String(state.workflowStage || state.stage || '').toUpperCase()
+  if (state.ack?.status === 'acknowledged' || SIGNED_OFF_STAGES.includes(stage)) return false
+  if (['CANCELLED', 'REVOKED', 'DISPUTED'].includes(stage)) return false
+  return !['cancelled', 'failed', 'completed'].includes(String(status || '').toLowerCase())
+}
+
 /**
  * Who may see the whole job: the other jobs, the price, photos, receipts, documents and history.
  * A worker sees the details of the one job they are doing, so they can carry out the step.

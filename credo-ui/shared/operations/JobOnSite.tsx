@@ -18,6 +18,7 @@ export function JobOnSite({
   canShare,
   notify,
   onChanged,
+  atSignOff = false,
 }: {
   api: OperationsApi | null
   surface: 'portal' | 'phone'
@@ -26,6 +27,8 @@ export function JobOnSite({
   canShare: boolean
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onChanged?: () => void
+  /** The job is waiting to be signed off: open the sheet so the store signature is the next thing seen. */
+  atSignOff?: boolean
 }) {
   const runId = String(job.id || '')
   const size = surface === 'phone' ? 'md' : 'sm'
@@ -37,7 +40,11 @@ export function JobOnSite({
   const [signerRole, setSignerRole] = useState('')
   const [link, setLink] = useState('')
   // Folded by default so the job's progress timeline stays the first thing seen when a job opens.
-  const [open, setOpen] = useState(false)
+  // At sign-off it opens by itself: get the store signature, then sign the job off.
+  const [open, setOpen] = useState(atSignOff)
+  useEffect(() => {
+    if (atSignOff) setOpen(true)
+  }, [atSignOff])
   const pad = useRef<SignaturePadHandle>(null)
 
   const load = useCallback(async () => {
@@ -115,7 +122,11 @@ export function JobOnSite({
   const checksDone = checks.filter((item) => answers[item.id]?.ok || String(answers[item.id]?.value || '').trim()).length
   const summary = [
     checks.length ? `${checksDone} of ${checks.length} sheet items done` : items.length ? `${items.length} sheet items` : '',
-    savedSignature?.signerName ? `Signed by ${savedSignature.signerName}` : 'Not signed yet',
+    savedSignature?.signerName
+      ? `Signed by ${savedSignature.signerName}`
+      : atSignOff
+        ? 'Get the store signature here, then sign off the job'
+        : 'Not signed yet',
   ]
     .filter(Boolean)
     .join(' · ')

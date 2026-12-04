@@ -5,8 +5,11 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { Center, Loader, MantineProvider, localStorageColorSchemeManager, v8CssVariablesResolver } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
 import { MilestoneHost } from '@/components/feedback/Milestone'
+import { FileViewerHost } from '../../shared/FileViewer'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
+import { AppUpdateSheet } from '@/components/AppUpdateSheet'
 import { registerAndroidPush } from '@/lib/androidPush'
+import { markAppReady } from '@/lib/appUpdate'
 import {
   bindTaskPath,
   endTaskContext,
@@ -300,6 +303,8 @@ export default function App({ Component, pageProps, router }: AppProps) {
 
   useEffect(() => {
     void initializeOfflineStorage()
+    // Tell the updater this copy started. A bundle that never says so is rolled back.
+    void markAppReady().catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -596,6 +601,8 @@ export default function App({ Component, pageProps, router }: AppProps) {
         )}
         <BlockingOverlay />
         <MilestoneHost />
+        <FileViewerHost surface="phone" />
+        <AppUpdateSheet />
       </PersistQueryClientProvider>
     </MantineProvider>
   )

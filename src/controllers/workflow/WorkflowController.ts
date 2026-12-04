@@ -29,11 +29,12 @@ import { proofActionForStage, type ProofVcActionKey } from '../../services/Proof
 import {
   addsFilesForOthers,
   assertRunResume,
+  assignedWorker,
   canAccessRun,
   membershipFor,
   resumeFieldsForRun,
 } from '../../services/RunAccessPolicy'
-import type { StageAttachmentInput, StageAttachmentResult } from '../../config/stageAttachment'
+import { WORKER_FILE_STEPS, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
 import {
   workflowAuditService,
   type WorkflowAuditFormat,
@@ -889,14 +890,29 @@ export class WorkflowController extends Controller {
       if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
         throw new StatusException('Run not found', 404)
       }
-      const allowed =
+      const office =
         callerUserId === run.tenantId ||
         addsFilesForOthers(membershipFor(run.tenantId, callerUserId)) ||
         this.mayBookJob(run, callerUserId)
-      if (!allowed) {
-        throw new StatusException('Only an owner, an admin, a supervisor or the person who books jobs can add files for someone else.', 403)
+      // The worker on the job can add more photos and receipts to its steps until it is signed off.
+      const ownJob = !office && Boolean(callerUserId) && assignedWorker(run) === callerUserId
+      if (!office && !ownJob) {
+        throw new StatusException(
+          'Only an owner, an admin, a supervisor, the person who books jobs or the worker on the job can add files.',
+          403,
+        )
       }
-      return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, body || ({} as StageAttachmentInput), callerUserId)
+      if (ownJob && !workerMayAddFiles(run.output, run.status)) {
+        throw new StatusException('This job is signed off, so photos can no longer be added. Ask the office.', 403)
+      }
+      if (ownJob && !WORKER_FILE_STEPS.some((step) => step.value === String(body?.stage || '').toUpperCase())) {
+        throw new StatusException('Add photos to the before photos, receipts, work or after photos step.', 403)
+      }
+      // The worker adds to the step as evidence only; finishing a step and the client's purchase order stay with the office.
+      const input = ownJob
+        ? { ...(body || ({} as StageAttachmentInput)), finishStep: false, purpose: undefined }
+        : body || ({} as StageAttachmentInput)
+      return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, input, callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

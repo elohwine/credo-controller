@@ -173,6 +173,8 @@ import { ExternalConnectionController } from './../controllers/connected/Externa
 import { JobMailboxConnectController } from './../controllers/platform/JobMailboxConnectController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 import { PortalController } from './../controllers/PortalController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { MobileReleaseController } from './../controllers/public/MobileReleaseController';
 import { expressAuthentication } from './../authentication';
 // @ts-ignore - no great way to install types from subpackage
 import { iocContainer } from './../utils/tsyringeTsoaIocContainer';
@@ -3399,6 +3401,7 @@ const models: TsoaRoute.Models = {
         "dataType": "refObject",
         "properties": {
             "identityCard": {"dataType":"boolean","required":true},
+            "identityHeld": {"dataType":"boolean","required":true},
             "deviceSignIn": {"dataType":"boolean","required":true},
             "moneyConfirm": {"dataType":"boolean","required":true},
             "handlesMoney": {"dataType":"boolean","required":true},
@@ -7587,6 +7590,58 @@ const models: TsoaRoute.Models = {
             "problems": {"dataType":"double","required":true},
             "rows": {"dataType":"array","array":{"dataType":"refObject","ref":"OldSystemImportRow"},"required":true},
             "facts": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"tone":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["ok"]},{"dataType":"enum","enums":["warn"]}]},"value":{"dataType":"string","required":true},"label":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MobileWebReleaseView": {
+        "dataType": "refObject",
+        "properties": {
+            "version": {"dataType":"string","required":true},
+            "url": {"dataType":"string","required":true},
+            "sha256": {"dataType":"string","required":true},
+            "nativeVersionCode": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MobileNativeReleaseView": {
+        "dataType": "refObject",
+        "properties": {
+            "versionCode": {"dataType":"double","required":true},
+            "versionName": {"dataType":"string","required":true},
+            "url": {"dataType":"string","required":true},
+            "sha256": {"dataType":"string","required":true},
+            "required": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MobileReleaseView": {
+        "dataType": "refObject",
+        "properties": {
+            "web": {"dataType":"union","subSchemas":[{"ref":"MobileWebReleaseView"},{"dataType":"enum","enums":[null]}],"required":true},
+            "native": {"dataType":"union","subSchemas":[{"ref":"MobileNativeReleaseView"},{"dataType":"enum","enums":[null]}],"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "CapgoUpdate": {
+        "dataType": "refObject",
+        "properties": {
+            "version": {"dataType":"string","required":true},
+            "url": {"dataType":"string","required":true},
+            "checksum": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "CapgoNone": {
+        "dataType": "refObject",
+        "properties": {
+            "error": {"dataType":"enum","enums":["no_new_version_available"],"required":true},
+            "message": {"dataType":"string","required":true},
+            "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["up_to_date"]},{"dataType":"enum","enums":["blocked"]}],"required":true},
         },
         "additionalProperties": false,
     },
@@ -32592,6 +32647,75 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'getCredentialOffer',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsMobileReleaseController_current: Record<string, TsoaRoute.ParameterSchema> = {
+        };
+        app.get('/api/mobile/release',
+            ...(fetchMiddlewares<RequestHandler>(MobileReleaseController)),
+            ...(fetchMiddlewares<RequestHandler>(MobileReleaseController.prototype.current)),
+
+            async function MobileReleaseController_current(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsMobileReleaseController_current, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<MobileReleaseController>(MobileReleaseController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'current',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsMobileReleaseController_capgo: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/api/mobile/release',
+            ...(fetchMiddlewares<RequestHandler>(MobileReleaseController)),
+            ...(fetchMiddlewares<RequestHandler>(MobileReleaseController.prototype.capgo)),
+
+            async function MobileReleaseController_capgo(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsMobileReleaseController_capgo, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<MobileReleaseController>(MobileReleaseController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'capgo',
                 controller,
                 response,
                 next,

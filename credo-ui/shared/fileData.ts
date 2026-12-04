@@ -6,6 +6,13 @@ export interface Base64File {
   contentBase64: string
 }
 
+/** A file the API sent back, ready to show. */
+export interface ShownFile {
+  filename: string
+  mediaType: string
+  dataBase64: string
+}
+
 /** A picked file (photo, PDF) ready to send. */
 export function readFileBase64(file: File, what = 'the file'): Promise<Base64File> {
   return new Promise((resolve, reject) => {
@@ -24,16 +31,51 @@ export function opensInBrowser(mediaType: string): boolean {
   return /^image\//i.test(mediaType) || mediaType === 'application/pdf'
 }
 
-/**
- * Opens a file the API sent back. PDFs and pictures open in a new tab; other types are saved.
- * The tab is opened before the file is fetched, so the browser treats it as part of the click
- * and does not block it. Where a new tab is not available the file is saved instead.
- */
-export function openBase64File(file: { filename: string; mediaType: string; dataBase64: string }): void {
+function blobUrl(file: ShownFile): string {
   const raw = atob(file.dataBase64 || '')
   const bytes = new Uint8Array(raw.length)
   for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index)
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mediaType || 'application/octet-stream' }))
+  return URL.createObjectURL(new Blob([bytes], { type: file.mediaType || 'application/octet-stream' }))
+}
+
+let inAppViewer: ((file: ShownFile) => void) | null = null
+
+/**
+ * The app's own file viewer (`FileViewerHost`). While it is mounted, PDFs and pictures open
+ * inside the app instead of a new tab or another app. Returns the function that unmounts it.
+ */
+export function setInAppFileViewer(viewer: (file: ShownFile) => void): () => void {
+  inAppViewer = viewer
+  return () => {
+    if (inAppViewer === viewer) inAppViewer = null
+  }
+}
+
+/** Shows a PDF or picture in the app's own viewer. False when there is none, or the file is another type. */
+export function showFileInApp(file: ShownFile): boolean {
+  if (!inAppViewer || !opensInBrowser(String(file.mediaType || '').toLowerCase())) return false
+  inAppViewer(file)
+  return true
+}
+
+/** Saves a file to the device, bypassing the in-app viewer. */
+export function saveBase64File(file: ShownFile): void {
+  const url = blobUrl(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.rel = 'noopener'
+  link.download = file.filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/**
+ * Opens a file the API sent back. PDFs and pictures open in the app's viewer, or a new tab where
+ * the app has none; other types are saved.
+ */
+export function openBase64File(file: ShownFile): void {
+  if (showFileInApp(file)) return
+  const url = blobUrl(file)
   const link = document.createElement('a')
   link.href = url
   link.rel = 'noopener'
@@ -43,18 +85,28 @@ export function openBase64File(file: { filename: string; mediaType: string; data
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-/** A blank tab opened in the same click that starts a file fetch, so the browser does not block it. */
+/** Opens a file kept as a `data:` address (a file the office added to a step). */
+export function openDataUrlFile(href: string, filename = 'file'): void {
+  const match = /^data:([^;,]+)?;base64,(.*)$/s.exec(String(href || ''))
+  if (!match) {
+    if (typeof window !== 'undefined') window.open(href, '_blank', 'noopener')
+    return
+  }
+  openBase64File({ filename, mediaType: (match[1] || 'application/octet-stream').toLowerCase(), dataBase64: match[2] })
+}
+
+/**
+ * A blank tab opened in the same click that starts a file fetch, so the browser does not block it.
+ * None while the app's own viewer is mounted: the file is shown there instead.
+ */
 export function reserveFileTab(): Window | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined' || inAppViewer) return null
   // No `noopener`: the returned tab must stay reachable so the fetched file can be shown in it.
   return window.open('about:blank', '_blank')
 }
 
 /** Puts a fetched file into a tab reserved by `reserveFileTab`. Saves it when no tab is available. */
-export function showFileInTab(
-  tab: Window | null,
-  file: { filename: string; mediaType: string; dataBase64: string },
-): void {
+export function showFileInTab(tab: Window | null, file: ShownFile): void {
   if (!tab || tab.closed || !opensInBrowser(file.mediaType)) {
     try {
       tab?.close()
@@ -64,10 +116,7 @@ export function showFileInTab(
     openBase64File(file)
     return
   }
-  const raw = atob(file.dataBase64 || '')
-  const bytes = new Uint8Array(raw.length)
-  for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index)
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mediaType }))
+  const url = blobUrl(file)
   tab.location.replace(url)
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

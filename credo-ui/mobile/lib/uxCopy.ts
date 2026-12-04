@@ -127,7 +127,7 @@ export const FEPT_WAITING_LABEL: Record<string, string> = {
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
   await_completion_review: 'Work review',
-  await_attendance_report: 'Contractor attendance report',
+  await_attendance_report: 'Contractor attendance report (signed off)',
   await_acknowledgement: 'Sign-off',
   await_job_price: 'The price for the client',
   await_payout_release: 'Worker payout',
@@ -575,6 +575,7 @@ const STEP_REQUIRED_BY_PAUSE: Record<string, string> = {
   await_evidence_receipt: 'Add receipts',
   await_completion_review: 'Review work',
   await_acknowledgement: 'Sign off job',
+  await_attendance_report: 'Add the attendance report',
   await_job_price: 'Set the price',
   await_payout_release: 'Release worker payout',
 }
@@ -930,8 +931,8 @@ const JOB_PROGRESS_STAGES: Array<Omit<JobStageView, 'status'>> = [
   { key: 'WORK', label: 'Work in progress', proof: 'Record', stageAction: 'start_job' },
   { key: 'EVIDENCE_CAPTURED', label: 'After photos (work done)', proof: 'SSI', stageAction: 'capture_evidence' },
   { key: 'COMPLETION_REVIEW', label: 'Work review', proof: 'Record', stageAction: 'review_completion' },
-  { key: 'ATTENDANCE_REPORT', label: 'Contractor attendance report', proof: 'Record' },
   { key: 'ACKNOWLEDGED', label: 'Sign-off', proof: 'OIDC4VP', stageAction: 'acknowledge_execution' },
+  { key: 'ATTENDANCE_REPORT', label: 'Contractor attendance report', proof: 'Record' },
   { key: 'CLIENT_INVOICE', label: 'Client invoice', proof: 'OID4VCI' },
   {
     key: 'PAYMENT_TRIGGERED',

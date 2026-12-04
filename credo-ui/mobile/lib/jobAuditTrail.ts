@@ -789,6 +789,20 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     ],
   })
 
+  // 11. Sign-off
+  const ack = state.ack || {}
+  const signedOff = ack.status === 'acknowledged' || reached('ACKNOWLEDGED')
+  push({
+    id: 'signoff',
+    title: 'Sign-off',
+    status: signedOff ? 'done' : pauseReason === 'await_acknowledgement' ? 'active' : 'pending',
+    byUserId: ack.receiverId || input.receiverId,
+    at: ack.acknowledgedAt || stageAt('ACKNOWLEDGED'),
+    proof: signedOff ? (ack.isVerifiable ? 'Confirmed from their wallet' : 'Recorded by the organization') : undefined,
+    details: [ack.notes ? `Notes: ${String(ack.notes)}` : ''],
+  })
+
+  // The job is signed off first. A store order then waits for its attendance report before it is billed and closed.
   const report = state.attendanceReport
   if (state.checksBeforeStart || report) {
     push({
@@ -803,20 +817,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     })
   }
 
-  // 11. Sign-off
-  const ack = state.ack || {}
-  const signedOff = ack.status === 'acknowledged' || reached('ACKNOWLEDGED')
-  push({
-    id: 'signoff',
-    title: 'Sign-off',
-    status: signedOff ? 'done' : pauseReason === 'await_acknowledgement' ? 'active' : 'pending',
-    byUserId: ack.receiverId || input.receiverId,
-    at: ack.acknowledgedAt || stageAt('ACKNOWLEDGED'),
-    proof: signedOff ? (ack.isVerifiable ? 'Confirmed from their wallet' : 'Recorded by the organization') : undefined,
-    details: [ack.notes ? `Notes: ${String(ack.notes)}` : ''],
-  })
-
-  // 12. Client invoice: sent at sign-off by the payment collection workflow.
+  // 12. Client invoice: sent by the payment collection workflow once the job is signed off and any report is in.
   const collection = state.startedWorkflows?.['tpl-payment-collection']
   const invoiceAmount = moneyWords(input.amount, input.currency)
   if (collection || signedOff) {
@@ -952,7 +953,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   if (state.checksBeforeStart) {
     const order = [
       'created', 'assigned', 'arrival', 'site_inspection', 'risk_assessment', 'before', 'started',
-      'receipt', 'concealed', 'after', 'completion_review', 'attendance_report', 'signoff',
+      'receipt', 'concealed', 'after', 'completion_review', 'signoff', 'attendance_report',
       'client_invoice', 'payment', 'receipt_issued', 'closed',
     ]
     const rank = new Map(order.map((id, index) => [id, index]))

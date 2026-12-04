@@ -42,6 +42,15 @@
       ],
       "mantine-datatable": [
         "./node_modules/mantine-datatable"
+      ],
+      "pdfjs-dist": [
+        "./node_modules/pdfjs-dist"
+      ],
+      "jsqr": [
+        "./node_modules/jsqr"
+      ],
+      "react-qr-code": [
+        "./node_modules/react-qr-code"
       ]
     }
   },

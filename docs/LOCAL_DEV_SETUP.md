@@ -151,6 +151,17 @@ smoke test, rebuild and sync the web assets before building the native release.
 Use `npm run android:release` from `credo-ui/mobile` with a reachable HTTPS API
 URL. Install the resulting APK on the affected phone and verify:
 
+### How a phone gets an update
+
+The website updates on deploy. The phone does not, until it is running a build that contains the updater. That first build is still installed by hand, signed with the same key as the copies already on phones. After that:
+
+- Screens and wording publish with `WEB_ONLY=1` and `MOBILE_RELEASE_TOKEN` set. The phone downloads them on the next open. No new APK, and no Play Store.
+- A new install file (a plugin, a permission, the manifest) is published by the same release script when the token is set. The phone shows **Update the app**. Android asks the person to confirm once. It will not replace itself in silence.
+- `SKIP_VERSION_BUMP=1` keeps the current Android version and still publishes the screens. `MIN_NATIVE_VERSION_CODE` is the oldest install that may take that screens bundle. Leave it unset to use the version just built.
+- The token is `MOBILE_RELEASE_TOKEN` on the API. It is not a worker login. Without it, the script still writes the APK and does not publish it.
+
+On the phone, confirm:
+
 - Jobs → New job → How will the client pay: the sheet and option list stay
   stable, and each payment term can be selected.
 - Searchable people pickers and multi-select roles: search, scroll, selection,

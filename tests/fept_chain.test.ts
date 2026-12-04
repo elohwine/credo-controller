@@ -26,6 +26,9 @@ import { ensureExecutableWorkflow } from '../src/services/workflow/materialize'
 import { workflowHandoffService } from '../src/services/workflow/WorkflowHandoffService'
 import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/components/finance/financeStages'
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
+import { workerMayAddFiles } from '../src/config/stageAttachment'
+import { stageProofService } from '../src/services/ssi/StageProofService'
+import { FieldExecutionProofTemplate } from '../src/services/workflow/templates'
 
 import {
   addMember,
@@ -1223,5 +1226,130 @@ describe('FEPT chain — recovery', () => {
     } finally {
       ActionRegistry.register('trust.update_score', originalTrust)
     }
+  })
+})
+
+describe('FEPT chain — the job is signed off first, then a store order waits for the attendance report', () => {
+  let org: SeededOrganization
+  let workflowId: string
+  const worker = `worker-r-${Date.now()}`
+  const quick = {
+    assigneeId: worker,
+    requireSiteInspection: false,
+    requireRiskAssessment: 'false',
+    requireArrivalProof: false,
+    requireCompletionReview: false,
+  }
+  const signOff = (id: string) => ({
+    acknowledgementPresentation: { id, type: 'OpenID4VP', holderDid: 'did:key:signer', verifiedBy: 'server' },
+  })
+  const pauseAt = (steps: Array<{ action: string; config?: any }>, reason: string) =>
+    steps.findIndex((step) => step.action === 'field.pause' && String(step.config?.reason || '') === reason)
+
+  beforeAll(() => {
+    org = seedOrganization({ name: 'Store Works Co' })
+    addRole(org.organizationId, 'Field Worker')
+    addRole(org.organizationId, 'Finance Manager')
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: worker, role: 'field_worker' })
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, role: 'finance_manager' })
+    addPaymentService(org.orgTenantId, 'EcoCash')
+    const fept = configureFeptTemplate(org.orgTenantId, { paymentModes: ['ecocash'] })
+    configurePaymentCollectionTemplate(org.orgTenantId)
+    workflowId = ensureExecutableWorkflow(org.orgTenantId, fept.id)!.id
+  })
+
+  async function finishWork(reference: string, extra: Record<string, unknown> = {}) {
+    const start = await workflowService.executeWorkflow(
+      workflowId,
+      { reference, poNumber: reference, amount: 100, currency: 'USD', clientName: 'Lidl', customerMsisdn: '263770183277', ...quick, ...extra },
+      org.orgTenantId,
+    )
+    const runId = start.runId
+    await workflowService.resumeWorkflow(runId, { evidenceHash: 'b1', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' })
+    await workflowService.resumeWorkflow(runId, {})
+    await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true })
+    await workflowService.resumeWorkflow(runId, { evidenceHash: 'a1', phase: 'after', photoUri: 'a.jpg', gps: '-17.8,31.0' })
+    return runId
+  }
+
+  test('the template signs off, then waits for the report, then bills the client', () => {
+    const steps = FieldExecutionProofTemplate.steps
+    const ack = pauseAt(steps, 'await_acknowledgement')
+    const report = pauseAt(steps, 'await_attendance_report')
+    const bill = steps.findIndex((step) => step.action === 'workflow.start')
+    const ackRecord = steps.findIndex(
+      (step) => step.action === 'credential.issue' && String(step.config?.type || '') === 'ExecutionAckVC',
+    )
+    expect(ack).toBeGreaterThan(-1)
+    expect(ackRecord).toBeGreaterThan(ack)
+    expect(report).toBeGreaterThan(ackRecord)
+    expect(steps[report + 1]?.action).toBe('field.record_attendance_report')
+    expect(bill).toBeGreaterThan(report)
+  })
+
+  test('a saved template with the report before sign-off is upgraded to the new order', () => {
+    const steps = FieldExecutionProofTemplate.steps.map((step) => ({ ...step }))
+    const report = pauseAt(steps, 'await_attendance_report')
+    const moved = steps.splice(report, 2)
+    steps.splice(pauseAt(steps, 'await_acknowledgement'), 0, ...moved)
+    expect(pauseAt(steps, 'await_attendance_report')).toBeLessThan(pauseAt(steps, 'await_acknowledgement'))
+
+    const legacyOrg = seedOrganization({ name: 'Old Order Co' })
+    // Saving and reading it back is what an organisation's stored template goes through.
+    const loaded = configureFeptTemplate(legacyOrg.orgTenantId, { steps } as any)
+    expect(pauseAt(loaded.steps, 'await_attendance_report')).toBeGreaterThan(pauseAt(loaded.steps, 'await_acknowledgement'))
+  })
+
+  test('a store order is signed off first, then waits for the report, then bills', async () => {
+    const reference = '624977350'
+    const runId = await finishWork(reference)
+    expect(runState(runId).pauseReason).toBe('await_acknowledgement')
+    expect(childRuns(runId)).toHaveLength(0)
+
+    await workflowService.resumeWorkflow(runId, signOff('vp-store-1'))
+    let state = runState(runId)
+    expect(state.ack?.status).toBe('acknowledged')
+    expect(runStatus(runId).status).toBe('paused')
+    expect(state.pauseReason).toBe('await_attendance_report')
+    // Not billed until the store's report is on the job.
+    expect(childRuns(runId)).toHaveLength(0)
+    await expect(workflowService.resumeWorkflow(runId, {})).rejects.toThrow(/attendance report is not on the job/)
+
+    await workflowService.resumeWorkflow(runId, { attendanceReport: { filename: 'attendance-624977350.pdf' } })
+    state = runState(runId)
+    expect(state.attendanceReport).toMatchObject({ filename: 'attendance-624977350.pdf', orderNumber: reference })
+    expect(state.pauseReason).not.toBe('await_attendance_report')
+    expect(childRuns(runId)).toHaveLength(1)
+    const openCards = DatabaseManager.getDatabase()
+      .prepare(`SELECT COUNT(*) AS n FROM wallet_pending_offers WHERE source_id = ? AND resolved_at IS NULL`)
+      .get(`${runId}:attendance-report`) as { n: number }
+    expect(openCards.n).toBe(0)
+  })
+
+  test('a job without a store order skips the report wait after sign-off', async () => {
+    const runId = await finishWork('PO-PLAIN-1')
+    expect(runState(runId).pauseReason).toBe('await_acknowledgement')
+    await workflowService.resumeWorkflow(runId, signOff('vp-plain-1'))
+    const state = runState(runId)
+    expect(state.ack?.status).toBe('acknowledged')
+    expect(state.pauseReason).not.toBe('await_attendance_report')
+    expect(state.attendanceReport).toMatchObject({ waived: true, reason: 'No store order on this job' })
+    expect(childRuns(runId)).toHaveLength(1)
+  })
+
+  test('the assigned worker signs off when nobody is named; a named person still signs', async () => {
+    const unnamed = await finishWork('PO-WORKER-SIGNS')
+    expect(stageProofService.namedPersonOnRun(unnamed, 'acknowledge_execution')).toBe(worker)
+
+    const named = await finishWork('PO-NAMED-SIGNS', { receiverId: 'store-manager-1' })
+    expect(stageProofService.namedPersonOnRun(named, 'acknowledge_execution')).toBe('store-manager-1')
+  })
+
+  test('the worker may add photos until the job is signed off, not after', async () => {
+    const runId = await finishWork('PO-PHOTOS-1')
+    expect(workerMayAddFiles(runState(runId), runStatus(runId).status)).toBe(true)
+    await workflowService.resumeWorkflow(runId, signOff('vp-photos-1'))
+    expect(workerMayAddFiles(runState(runId), runStatus(runId).status)).toBe(false)
+    expect(workerMayAddFiles({ workflowStage: 'EVIDENCE_CAPTURED' }, 'cancelled')).toBe(false)
   })
 })

@@ -14,6 +14,8 @@
 #   npm run android:release
 #   NEXT_PUBLIC_API_URL=https://api.example.com npm run android:release   # explicit override
 #   SKIP_VERSION_BUMP=1 npm run android:release                           # keep current versionCode/versionName
+#   WEB_ONLY=1 npm run android:release                                    # publish screens only, no APK
+#   MOBILE_RELEASE_TOKEN=... npm run android:release                      # upload to the API
 
 set -euo pipefail
 
@@ -42,6 +44,9 @@ if ! grep -q "$API_HOST" capacitor.config.json && ! grep -q "\*\.${API_HOST#*.}"
 fi
 
 # ── 2. Version bump ──────────────────────────────────────────────────────────
+if [[ "${WEB_ONLY:-0}" == "1" ]]; then
+  export SKIP_VERSION_BUMP=1
+fi
 if [[ "${SKIP_VERSION_BUMP:-0}" != "1" ]]; then
   CUR_CODE="$(grep -E '^\s*versionCode\s+[0-9]+' "$GRADLE_FILE" | head -1 | awk '{print $2}')"
   CUR_NAME="$(grep -E '^\s*versionName\s+"' "$GRADLE_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
@@ -67,6 +72,97 @@ for stray in pages/*/node_modules pages/*/android; do
   [[ -e "$stray" ]] && die "Unexpected '$stray' inside pages/. Move that folder out of pages/ before building."
 done
 NODE_ENV=production NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}" npx next build --webpack
+
+# Point the baked updater at this API, then publish the screens bundle.
+python3 - "$API_URL" <<'PY'
+import json, sys
+api = sys.argv[1].rstrip("/")
+path = "capacitor.config.json"
+with open(path) as handle:
+    cfg = json.load(handle)
+plugins = cfg.setdefault("plugins", {})
+updater = plugins.setdefault("CapacitorUpdater", {})
+updater["autoUpdate"] = True
+updater["appReadyTimeout"] = 30000
+updater["updateUrl"] = api + "/api/mobile/release"
+updater["statsUrl"] = ""
+updater["channelUrl"] = ""
+with open(path, "w") as handle:
+    json.dump(cfg, handle, indent=2)
+    handle.write("\n")
+PY
+
+WEB_ZIP="$(mktemp --suffix=-credentis-web.zip)"
+python3 - "$HERE/out" "$WEB_ZIP" <<'PY'
+import os, sys, zipfile
+root, dest = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    for dirpath, _, names in os.walk(root):
+        for name in names:
+            full = os.path.join(dirpath, name)
+            archive.write(full, os.path.relpath(full, root))
+PY
+
+publish_web() {
+  local current=""
+  current="$(curl -fsS "$API_URL/api/mobile/release" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("web") or {}).get("version") or "")' || true)"
+  local web_version native_code
+  web_version="$(python3 - "$current" "$NEW_NAME" <<'PY'
+import sys
+published, fallback = sys.argv[1], sys.argv[2]
+def parts(value):
+    bits = []
+    for bit in value.split("."):
+        if bit.isdigit():
+            bits.append(int(bit))
+        else:
+            return None
+    return bits
+def newer(left, right):
+    a, b = parts(left), parts(right)
+    if not a:
+        return False
+    if not b:
+        return True
+    for index in range(max(len(a), len(b))):
+        x = a[index] if index < len(a) else 0
+        y = b[index] if index < len(b) else 0
+        if x != y:
+            return x > y
+    return False
+base = fallback if newer(fallback, published) else (published or fallback)
+bits = [int(bit) if bit.isdigit() else 0 for bit in base.split(".")]
+while len(bits) < 3:
+    bits.append(0)
+if not newer(fallback, published):
+    bits[2] += 1
+print(".".join(str(bit) for bit in bits[:3]))
+PY
+)"
+  native_code="${MIN_NATIVE_VERSION_CODE:-$NEW_CODE}"
+  log "Publishing screens ${web_version} for Android ${native_code}"
+  curl --fail-with-body -sS -X POST "$API_URL/api/mobile/release/web" \
+    -H "Authorization: Bearer ${MOBILE_RELEASE_TOKEN}" \
+    -H "Content-Type: application/octet-stream" \
+    -H "X-Release-Version: ${web_version}" \
+    -H "X-Native-Version-Code: ${native_code}" \
+    --data-binary @"$WEB_ZIP"
+  echo
+}
+
+if [[ -n "${MOBILE_RELEASE_TOKEN:-}" ]]; then
+  publish_web
+elif [[ "${WEB_ONLY:-0}" == "1" ]]; then
+  die "WEB_ONLY=1 needs MOBILE_RELEASE_TOKEN so the screens can be published"
+else
+  log "MOBILE_RELEASE_TOKEN is not set, so this build is not published to phones"
+fi
+rm -f "$WEB_ZIP"
+
+if [[ "${WEB_ONLY:-0}" == "1" ]]; then
+  log "Screens published. No APK was built."
+  exit 0
+fi
 
 # ── 4. Capacitor sync ────────────────────────────────────────────────────────
 log "cap sync android"
@@ -99,6 +195,17 @@ OUT_DIR="dist"
 mkdir -p "$OUT_DIR"
 OUT_APK="$OUT_DIR/credentis-${NEW_NAME}-${NEW_CODE}.apk"
 cp "$APK" "$OUT_APK"
+
+if [[ -n "${MOBILE_RELEASE_TOKEN:-}" ]]; then
+  log "Publishing install file ${NEW_NAME} (${NEW_CODE})"
+  curl --fail-with-body -sS -X POST "$API_URL/api/mobile/release/apk" \
+    -H "Authorization: Bearer ${MOBILE_RELEASE_TOKEN}" \
+    -H "Content-Type: application/vnd.android.package-archive" \
+    -H "X-Version-Code: ${NEW_CODE}" \
+    -H "X-Version-Name: ${NEW_NAME}" \
+    --data-binary @"$OUT_APK"
+  echo
+fi
 
 log "APK ready"
 echo "  API URL : $NEXT_PUBLIC_API_URL"

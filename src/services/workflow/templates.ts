@@ -1088,17 +1088,6 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     },
     {
       action: 'field.pause',
-      config: { reason: 'await_attendance_report' },
-      description:
-        'A store order waits for the contractor attendance report, and its PDF, before anyone signs the job off',
-    },
-    {
-      action: 'field.record_attendance_report',
-      config: {},
-      description: 'Keep the contractor attendance report on the job',
-    },
-    {
-      action: 'field.pause',
       config: { reason: 'await_acknowledgement', requireFlag: 'requireCustomerSignoff' },
       description: 'Pause until the customer / receiver signs off the completed work',
     },
@@ -1135,6 +1124,17 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
       description: 'Issue completion acknowledgement (ExecutionAckVC completion profile)',
     },
     {
+      action: 'field.pause',
+      config: { reason: 'await_attendance_report' },
+      description:
+        'Signed off, but not closed: a store order waits for the contractor attendance report, and its PDF, before the client is billed and the job closes',
+    },
+    {
+      action: 'field.record_attendance_report',
+      config: {},
+      description: 'Keep the contractor attendance report on the job',
+    },
+    {
       action: 'workflow.start',
       config: {
         workflow: 'tpl-payment-collection',
@@ -1156,7 +1156,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
         },
       },
       description:
-        'Bill the client as soon as the work is signed off: start payment collection, which sends the client a pay link by phone; the invoice and receipt go to the client',
+        'Bill the client once the work is signed off and any store attendance report is in: start payment collection, which sends the client a pay link by phone; the invoice and receipt go to the client',
     },
     {
       action: 'field.pause',

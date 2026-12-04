@@ -80,6 +80,9 @@ services:
         sync: false
       - key: XERO_REDIRECT_URI
         sync: false
+      # The phone build sends the APK and the screens bundle with this. Set it in the dashboard.
+      - key: MOBILE_RELEASE_TOKEN
+        sync: false
 
   - type: web
     name: ldk-ifacilities-portal

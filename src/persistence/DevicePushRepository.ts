@@ -33,6 +33,13 @@ export function deleteDevicePushToken(tenantId: string, token: string): void {
     .run(tenantId, token)
 }
 
+export function listAllDevicePushTokens(): string[] {
+  const rows = DatabaseManager.getDatabase()
+    .prepare(`SELECT token FROM device_push_tokens WHERE platform = 'android' ORDER BY updated_at DESC`)
+    .all() as Array<{ token: string }>
+  return rows.map((row) => row.token).filter((token) => token.length > 0)
+}
+
 export function listDevicePushTokens(tenantId: string): string[] {
   const rows = DatabaseManager.getDatabase()
     .prepare('SELECT token FROM device_push_tokens WHERE tenant_id = ? ORDER BY updated_at DESC')

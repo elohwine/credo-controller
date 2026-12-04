@@ -6,6 +6,7 @@ import {
   STAGE_ATTACHMENT_MAX_BYTES,
   STAGE_ATTACHMENT_MAX_FILES,
   STAGE_FILE_STEPS,
+  WORKER_FILE_STEPS,
   waitingEvidenceStage,
   type StageAttachmentFile,
   type StageAttachmentPurpose,
@@ -31,6 +32,7 @@ export function StageAttachSheet({
   runId,
   pauseReason,
   purpose,
+  own = false,
   api,
   notify,
   onSaved,
@@ -41,6 +43,8 @@ export function StageAttachSheet({
   runId: string
   pauseReason?: string
   purpose?: StageAttachmentPurpose
+  /** The worker on the job adding more photos or receipts to their own steps, before sign-off. */
+  own?: boolean
   api: OperationsApi
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onSaved: () => void
@@ -48,7 +52,8 @@ export function StageAttachSheet({
   const phone = surface === 'phone'
   const isPo = purpose === 'po'
   const waiting = isPo ? undefined : waitingEvidenceStage(pauseReason)
-  const [stage, setStage] = useState(isPo ? PO_STEP : waiting || 'RECEIPTS')
+  const fallbackStage = own ? 'BEFORE_EVIDENCE' : 'RECEIPTS'
+  const [stage, setStage] = useState(isPo ? PO_STEP : waiting || fallbackStage)
   const [notes, setNotes] = useState('')
   const [finishStep, setFinishStep] = useState(false)
   const [files, setFiles] = useState<File[]>([])
@@ -57,14 +62,14 @@ export function StageAttachSheet({
 
   useEffect(() => {
     if (!opened) return
-    setStage(isPo ? PO_STEP : waiting || 'RECEIPTS')
+    setStage(isPo ? PO_STEP : waiting || fallbackStage)
     setNotes('')
     setFinishStep(Boolean(waiting))
     setFiles([])
     setError(null)
-  }, [opened, waiting, isPo])
+  }, [opened, waiting, isPo, fallbackStage])
 
-  const canFinish = Boolean(waiting) && stage === waiting
+  const canFinish = !own && Boolean(waiting) && stage === waiting
 
   const readFiles = async (chosen: File[]): Promise<StageAttachmentFile[]> => {
     const out: StageAttachmentFile[] = []
@@ -116,21 +121,23 @@ export function StageAttachSheet({
     <BooksSheet
       opened={opened}
       onClose={onClose}
-      title={isPo ? 'Add the PO or work order' : 'Add a photo or file'}
+      title={isPo ? 'Add the PO or work order' : own ? 'Add another photo' : 'Add a photo or file'}
       surface={surface}
     >
       <Stack gap="sm" p="md">
         <Text size="sm" c="dimmed">
           {isPo
             ? 'For a job whose email did not bring the client’s PO or work order. It shows on the Job created step and says the office added it. Photos and PDFs only.'
-            : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
+            : own
+              ? 'Add more photos or receipts to a step of this job. They show on that step with your name, until the job is signed off.'
+              : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
         </Text>
         {!isPo && (
           <Select
             label="Step"
-            data={STAGE_FILE_STEPS}
+            data={own ? WORKER_FILE_STEPS : STAGE_FILE_STEPS}
             value={stage}
-            onChange={(value) => setStage(value || 'RECEIPTS')}
+            onChange={(value) => setStage(value || fallbackStage)}
             allowDeselect={false}
             size={phone ? 'md' : 'sm'}
           />
@@ -141,7 +148,9 @@ export function StageAttachSheet({
               {files.length === 0
                 ? isPo
                   ? 'Choose the PO or work order'
-                  : 'Choose photos or files'
+                  : own
+                    ? 'Choose photos or take one'
+                    : 'Choose photos or files'
                 : `${files.length} chosen`}
             </Button>
           )}
@@ -151,7 +160,7 @@ export function StageAttachSheet({
         )}
         <Textarea
           label="Notes"
-          placeholder={isPo ? 'For example the PO number, or who sent it' : 'Why these were added'}
+          placeholder={isPo ? 'For example the PO number, or who sent it' : own ? 'What the photo shows' : 'Why these were added'}
           value={notes}
           onChange={(event) => setNotes(event.currentTarget.value)}
           maxLength={500}

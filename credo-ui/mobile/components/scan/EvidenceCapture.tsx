@@ -392,26 +392,18 @@ export default function EvidenceCapture({
                 </ActionIcon>
               </Paper>
             ))}
-            <UnstyledButton
-              onClick={capturePhoto}
-              disabled={loading}
-              aria-label="Add another photo"
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: 8,
-                border: '2px dashed #cbd5e1',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 2,
-              }}
-            >
-              {loading ? <Loader size="xs" /> : <IconPlus size={16} color="#94a3b8" />}
-              <Text size="xs" c="dimmed">Add</Text>
-            </UnstyledButton>
           </Group>
+          <Button
+            variant="light"
+            radius="xl"
+            mih={48}
+            fullWidth
+            onClick={capturePhoto}
+            loading={loading}
+            leftSection={<IconPlus size={20} />}
+          >
+            {`Add another photo (${shots.length} taken)`}
+          </Button>
           {activeShot && (
             <Box>
               <Image src={activeShot.dataUrl} alt="Selected photo" radius="md" h={140} fit="cover" />

@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { APP_UPDATE_EVENT } from '@/lib/appUpdate'
 import { appHref } from '@/lib/appPath'
 
 /** Matches the server channel. Importance 4 is Android HIGH: sound and a banner. */
@@ -10,6 +11,10 @@ let deviceToken: string | null = null
 function inboxPath(data: unknown): string {
   const path = data && typeof data === 'object' ? (data as { path?: unknown }).path : undefined
   return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') ? path : '/inbox'
+}
+
+function isAppUpdate(data: unknown): boolean {
+  return Boolean(data && typeof data === 'object' && (data as { kind?: unknown }).kind === 'app_update')
 }
 
 export async function registerAndroidPush(): Promise<void> {
@@ -60,7 +65,15 @@ export async function registerAndroidPush(): Promise<void> {
     // Missing Firebase setup. The message can echo a token, so it is not logged.
   })
 
+  await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+    if (isAppUpdate(notification.data)) window.dispatchEvent(new Event(APP_UPDATE_EVENT))
+  })
+
   await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+    if (isAppUpdate(action.notification?.data)) {
+      window.dispatchEvent(new Event(APP_UPDATE_EVENT))
+      return
+    }
     const path = inboxPath(action.notification?.data)
     window.location.assign(appHref(path))
   })

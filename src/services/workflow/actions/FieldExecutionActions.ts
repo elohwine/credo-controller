@@ -279,6 +279,17 @@ function resolveReceiverId(context: WorkflowActionContext): string | undefined {
   return explicitAssignee(context.input?.receiverId) || configuredStagePerson(context.tenantId, 'acknowledge_execution')
 }
 
+/**
+ * Who signs the job off when the job names nobody and Workflow Actors has no sign-off person:
+ * the worker it was assigned to. A named sign-off person still signs.
+ */
+function signoffPersonOf(context: WorkflowActionContext): string | undefined {
+  return (
+    resolveReceiverId(context) ||
+    explicitAssignee(context.state?.assignment?.assigneeId || context.input?.assigneeUserId || context.input?.assigneeId)
+  )
+}
+
 function hasReachedForwardStage(current: unknown, target: string): boolean {
   const currentStage = String(current || '').toUpperCase()
   const currentIndex = FEPT_FORWARD_STAGE_INDEX[currentStage]
@@ -339,6 +350,7 @@ const NOT_ON_SITE_STEPS = new Set([
   'await_job_price',
   'await_completion_review',
   'await_acknowledgement',
+  'await_attendance_report',
   'await_payout_release',
 ])
 
@@ -632,7 +644,7 @@ export class FieldExecutionActions {
 
   /**
    * The attendance-report email has been filed on the job. Remember it, and move a job that is
-   * already waiting for it on to sign-off.
+   * already signed off and waiting for it on to billing and close.
    */
   public static async noteAttendanceReport(
     orgTenantId: string,
@@ -657,9 +669,10 @@ export class FieldExecutionActions {
     }
   }
 
-  /** The store's contractor attendance report, kept on the job before sign-off. */
+  /** The store's contractor attendance report, kept on the job after sign-off and before it closes. */
   public static async recordAttendanceReport(context: WorkflowActionContext) {
     const existing = context.state.attendanceReport
+    if (context.runId) FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:attendance-report`)
     if (existing?.receivedAt || existing?.waived) return
     const incoming = context.input?.attendanceReport
     if (incoming?.waived) {
@@ -744,11 +757,11 @@ export class FieldExecutionActions {
           workflowType: 'field_execution_fept',
           sourceId: `${context.runId}:attendance-report`,
           title: `Attendance report for job ${jobRef}`,
-          body: 'The store sends the contractor attendance report by email. It is filed on the job, then the job can be signed off.',
+          body: 'The job is signed off. The store sends the contractor attendance report by email. It is filed on the job, then the client is billed and the job closes.',
           extraMetadata: { workflowRunId: context.runId, pauseReason: reason },
         })
       } else if (reason === 'await_acknowledgement') {
-        const receiverId = resolveReceiverId(context)
+        const receiverId = signoffPersonOf(context)
         routeWorkflowStageInbox({
           orgTenantId: context.tenantId,
           requestType: 'field.signoff',
@@ -1770,7 +1783,7 @@ export class FieldExecutionActions {
     // Sign-off is proven from the sign-off person's wallet (server-verified). Only when the
     // dispatcher turned customer sign-off off for this job may the step pass without it.
     const signoffRequired = flagEnabled(context.input, 'requireCustomerSignoff', true)
-    let receiverId = resolveReceiverId(context) || explicitAssignee(resolveValue(context, config.receiverId))
+    let receiverId = signoffPersonOf(context) || explicitAssignee(resolveValue(context, config.receiverId))
     if (!receiverId && !signoffRequired) {
       // Sign-off waived and nobody chosen for it: the owner stands in so the record names a person.
       const owner = orgWorkflowActorService.resolveActor({
@@ -1787,7 +1800,7 @@ export class FieldExecutionActions {
 
     if (!receiverId) {
       throw new Error(
-        'Choose who signs off this job, or set the customer sign-off person in Workflow Actors before this step.',
+        'Assign a worker, choose who signs off this job, or set the customer sign-off person in Workflow Actors before this step.',
       )
     }
 
@@ -1842,6 +1855,8 @@ export class FieldExecutionActions {
     })
 
     await FieldExecutionActions.transition(context, { to: 'ACKNOWLEDGED' })
+    // Signed off. A store order may still wait for its attendance report before it closes.
+    if (context.runId) FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:signoff`)
     if (payoutWanted(context.input)) FieldExecutionActions.recordPayoutOwed(context)
   }
 

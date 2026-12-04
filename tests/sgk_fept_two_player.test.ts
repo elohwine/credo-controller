@@ -308,6 +308,8 @@ describe('SGK web3 — office member and field worker', () => {
       },
     })
     expect(signedOff.status).toBe('running')
+    // The attendance report comes after sign-off, and only for a store order; this order has none.
+    expect(runState(start.runId).attendanceReport).toMatchObject({ waived: true })
     state = runState(start.runId)
     expect(state.pauseReason).toBe('await_payout_release')
     expect(state.ack?.isVerifiable).toBe(true)
