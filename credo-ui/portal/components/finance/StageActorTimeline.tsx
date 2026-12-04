@@ -170,28 +170,16 @@ export function StageActorTimeline({
           const who = actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName }) : undefined)
           const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('(assigned field worker)')
           const items = media?.[stage.key] || []
+          const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
           return (
             <Timeline.Item
               key={stage.key}
               bullet={stage.status === 'done' ? <IconCheck size={12} /> : stage.status === 'skipped' ? <IconMinus size={12} /> : stage.status === 'held' ? <IconAlertTriangle size={12} /> : isActive ? <IconClock size={12} /> : undefined}
               color={color}
               title={(
-                <Group gap="xs" justify="space-between" wrap="nowrap">
-                  <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-                    <Text size="sm" fw={isActive ? 700 : 500}>{stage.label}</Text>
-                    {isActive && <Badge size="xs" color="indigo">Current step</Badge>}
-                  </Group>
-                  {onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped' && (
-                    <ActionIcon
-                      variant="light"
-                      radius="xl"
-                      size={36}
-                      aria-label={`Add a photo to ${stage.label}`}
-                      onClick={() => onAddPhoto(stage.key)}
-                    >
-                      <IconPlus size={18} />
-                    </ActionIcon>
-                  )}
+                <Group gap="xs">
+                  <Text size="sm" fw={isActive ? 700 : 500}>{stage.label}</Text>
+                  {isActive && <Badge size="xs" color="indigo">Current step</Badge>}
                 </Group>
               )}
             >
@@ -213,8 +201,8 @@ export function StageActorTimeline({
               {stage.at && <Text size="xs" c="dimmed" mt={4}>{formatTxnTime(stage.at)}</Text>}
               <RelatedWorkLinks links={links?.[stage.key]} />
               {stageExtra?.[stage.key]}
-              {items.length > 0 && (
-                <Group gap={6} mt={8} wrap="wrap">
+              {(items.length > 0 || canAdd) && (
+                <Group gap={6} mt={8} wrap="wrap" align="flex-start">
                   {items.map((item, index) => (
                     <UnstyledButton key={`${stage.key}-${index}`} onClick={() => setPreview(item)} aria-label={`Open ${item.label}`}>
                       <Stack gap={2} align="center" maw={72}>
@@ -238,6 +226,21 @@ export function StageActorTimeline({
                       </Stack>
                     </UnstyledButton>
                   ))}
+                  {canAdd && (
+                    <Stack gap={2} align="center" maw={72}>
+                      <ActionIcon
+                        variant="light"
+                        radius="sm"
+                        size={48}
+                        aria-label={`Add a photo to ${stage.label}`}
+                        onClick={() => onAddPhoto!(stage.key)}
+                        style={{ border: '1px dashed var(--mantine-color-default-border)' }}
+                      >
+                        <IconPlus size={24} />
+                      </ActionIcon>
+                      <Text size="xs" c="dimmed" ta="center">Add photo</Text>
+                    </Stack>
+                  )}
                 </Group>
               )}
             </Timeline.Item>

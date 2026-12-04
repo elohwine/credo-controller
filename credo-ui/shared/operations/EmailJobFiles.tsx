@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
 import { IconFileText, IconPhoto } from '@tabler/icons-react'
 
-import { reserveFileTab, showFileInTab } from '../fileData'
+import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import { PdfThumb, type PdfSource } from '../FileViewer'
 import { fileFromDataUrl, isPdf } from '../pdfPages'
 import { stageAttachmentsOf } from '../../../src/config/stageAttachment'
@@ -188,7 +188,7 @@ export function EmailJobFiles({
                 ? (async () => {
                     const tab = reserveFileTab()
                     try {
-                      showFileInTab(tab, await api.requestFile!(requestId, file.id))
+                      showFileInTab(tab, await fetchFileForOpen(api.requestFile!(requestId, file.id)))
                     } catch (error: any) {
                       try {
                         tab?.close()

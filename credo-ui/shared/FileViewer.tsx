@@ -3,10 +3,20 @@ import { Box, Button, Center, CopyButton, Drawer, Group, Image, Loader, Modal, P
 import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 
-import { saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
+import { fetchFileForOpen, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
 import { bytesFromBase64, findPdfQr, isPdf, pdfThumbnail, renderPdfPages } from './pdfPages'
 
 type Surface = 'portal' | 'phone'
+
+/**
+ * Above every page sheet and dialog. Mantine mounts each sheet's layer when its page mounts, so at the
+ * default level a job sheet opened after the app started covers a file opened from it.
+ */
+const VIEWER_Z_INDEX = 1000
+/** No page drawn after this long: say so instead of spinning. */
+const FIRST_PAGE_TIMEOUT_MS = 30_000
+const FILE_NOT_SHOWN = 'This file could not be shown here. It may be damaged or locked with a password.'
+const FILE_TOO_SLOW_TO_SHOW = 'This file is taking too long to show. Try again.'
 
 /** A sheet on the phone, a dialog on the website. Same content on both. */
 function ViewerFrame({
@@ -31,6 +41,7 @@ function ViewerFrame({
         position="bottom"
         size="92dvh"
         radius="lg"
+        zIndex={VIEWER_Z_INDEX}
         styles={{
           content: { borderRadius: '16px 16px 0 0' },
           body: { paddingBottom: 'calc(16px + var(--app-safe-bottom, 0px))' },
@@ -42,7 +53,7 @@ function ViewerFrame({
     )
   }
   return (
-    <Modal opened={opened} onClose={onClose} title={title} size="xl" centered>
+    <Modal opened={opened} onClose={onClose} title={title} size="xl" centered zIndex={VIEWER_Z_INDEX}>
       {children}
     </Modal>
   )
@@ -53,28 +64,55 @@ function PdfPagesView({ file }: { file: ShownFile }) {
   const [total, setTotal] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
+    let drawn = 0
     setPages([])
     setError(null)
     setDone(false)
-    renderPdfPages(bytesFromBase64(file.dataBase64), {
-      width: 1200,
-      onPage: (src, _index, count) => {
-        if (!live) return
-        setTotal(count)
-        setPages((current) => [...current, src])
-      },
-    })
+    const watchdog = setTimeout(() => {
+      if (live && drawn === 0) setError(FILE_TOO_SLOW_TO_SHOW)
+    }, FIRST_PAGE_TIMEOUT_MS)
+    const work = (async () => {
+      const bytes = bytesFromBase64(file.dataBase64)
+      if (bytes.length === 0) throw new Error('empty')
+      return renderPdfPages(bytes, {
+        width: 1200,
+        onPage: (src, _index, count) => {
+          if (!live) return
+          drawn += 1
+          if (drawn === 1) setError(null)
+          setTotal(count)
+          setPages((current) => [...current, src])
+        },
+      })
+    })()
+    work
       .then(() => live && setDone(true))
-      .catch(() => live && setError('This file could not be shown here.'))
+      .catch(() => live && setError(FILE_NOT_SHOWN))
+      .finally(() => clearTimeout(watchdog))
     return () => {
       live = false
+      clearTimeout(watchdog)
     }
-  }, [file])
+  }, [file, attempt])
 
-  if (error) return <Text size="sm" c="red">{error}</Text>
+  if (error && pages.length === 0) {
+    return (
+      <Stack gap="sm">
+        <Text size="sm" c="red">
+          {error}
+        </Text>
+        <Group>
+          <Button variant="light" radius="xl" mih={48} onClick={() => setAttempt((value) => value + 1)}>
+            Try again
+          </Button>
+        </Group>
+      </Stack>
+    )
+  }
   return (
     <Stack gap="sm">
       {pages.map((src, index) => (
@@ -85,7 +123,12 @@ function PdfPagesView({ file }: { file: ShownFile }) {
           </Text>
         </Stack>
       ))}
-      {!done && (
+      {error && (
+        <Text size="sm" c="red" ta="center">
+          The rest of this file could not be shown here.
+        </Text>
+      )}
+      {!done && !error && (
         <Center py="md">
           <Group gap="xs">
             <Loader size="sm" />
@@ -185,7 +228,7 @@ export function PdfThumb({
   const open = async () => {
     setOpening(true)
     try {
-      const file = await loadOnce(source)
+      const file = await fetchFileForOpen(loadOnce(source))
       if (!showFileInApp(file)) saveBase64File(file)
     } catch (error: any) {
       notify?.(error?.message || 'The file could not be opened. Try again.', 'error')
@@ -265,7 +308,8 @@ function PageSheet({ url, opened, onClose, surface }: { url: string; opened: boo
 
 /**
  * The QR code printed on the job's purchase order, shown large enough to scan from the screen.
- * Store orders carry the contractor attendance form there. Nothing shows when no PDF has a code.
+ * Store orders carry the contractor attendance form there. A job with no purchase order PDF shows
+ * nothing; a purchase order without a readable code says so.
  */
 export function PoQrCode({
   sources,
@@ -280,24 +324,34 @@ export function PoQrCode({
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
 }) {
   const [found, setFound] = useState<{ source: PdfSource; text: string } | null>(null)
+  const [state, setState] = useState<'looking' | 'found' | 'none' | 'unreadable'>('looking')
   const [pageOpen, setPageOpen] = useState(false)
   const keys = useMemo(() => sources.map((source) => source.key).join('|'), [sources])
 
   useEffect(() => {
     let live = true
     setFound(null)
+    setState('looking')
     void (async () => {
+      let read = 0
       for (const source of sources.slice(0, 3)) {
         try {
-          const text = await findPdfQr(source.key, async () => bytesFromBase64((await loadOnce(source)).dataBase64))
+          const text = await findPdfQr(source.key, async () =>
+            bytesFromBase64((await fetchFileForOpen(loadOnce(source))).dataBase64),
+          )
+          read += 1
           if (text) {
-            if (live) setFound({ source, text })
+            if (live) {
+              setFound({ source, text })
+              setState('found')
+            }
             return
           }
         } catch {
           /* a PDF that cannot be read has no code to show */
         }
       }
+      if (live) setState(read > 0 ? 'none' : 'unreadable')
     })()
     return () => {
       live = false
@@ -306,21 +360,47 @@ export function PoQrCode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys])
 
-  if (!found) return null
+  if (sources.length === 0) return null
   const phone = surface === 'phone'
+  const heading = (
+    <Group gap="xs">
+      <IconQrcode size={phone ? 24 : 20} />
+      <Text size="sm" fw={500}>
+        Code on the purchase order
+      </Text>
+    </Group>
+  )
+  if (!found || state !== 'found') {
+    return (
+      <Paper withBorder radius="md" p="md">
+        <Stack gap="sm">
+          {heading}
+          {state === 'looking' ? (
+            <Group gap="xs">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Looking for the code on the purchase order…
+              </Text>
+            </Group>
+          ) : (
+            <Text size="sm" c="dimmed">
+              {state === 'none'
+                ? 'No QR code was found on the purchase order.'
+                : 'The purchase order could not be read here, so its code cannot be shown.'}
+            </Text>
+          )}
+        </Stack>
+      </Paper>
+    )
+  }
   const link = isWebAddress(found.text)
   return (
     <Paper withBorder radius="md" p="md">
       <Stack gap="sm">
-        <Group gap="xs">
-          <IconQrcode size={phone ? 24 : 20} />
-          <Text size="sm" fw={500}>
-            Code on the purchase order
-          </Text>
-        </Group>
+        {heading}
         <Group align="flex-start" gap="md" wrap="wrap">
           <Box p="sm" bg="white" style={{ borderRadius: 8, lineHeight: 0 }}>
-            <QRCode value={found.text} size={180} />
+            <QRCode value={found.text} size={phone ? 220 : 200} />
           </Box>
           {showThumb && <PdfThumb source={found.source} surface={surface} width={96} notify={notify} />}
         </Group>

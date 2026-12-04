@@ -78,7 +78,14 @@ import {
   trailFromSupplierBill,
 } from '@/components/finance/jobAuditTrail'
 import { EnvContext } from '@/pages/_app'
-import { getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext'
+import { getOrgScopedToken, readActiveOrganization, readCurrentUserId } from '@/utils/organizationContext'
+import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
+import {
+  canAddFilesForOthers,
+  STAGE_FILE_STEPS,
+  WORKER_FILE_STEPS,
+  workerMayAddFiles,
+} from '../../../../src/config/stageAttachment'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
 import { useXeroBooksLines } from '../../../shared/connected/useXeroBooksLines'
 import { PRODUCT_NAME, readOrgProfile } from '@/utils/orgProfile'
@@ -113,7 +120,7 @@ export default function FinanceModulesPage() {
   useRequireOrgContext('/inbox')
 
   const env = useContext(EnvContext)
-  const { api: operations } = usePortalOperations()
+  const { api: operations, notify } = usePortalOperations()
   const router = useRouter()
   const openRelatedWork = useRelatedWorkNavigation()
   const [inboxTask, setInboxTask] = useState(false)
@@ -848,6 +855,31 @@ export default function FinanceModulesPage() {
     }
   }, [selected, actorReports, people])
 
+  const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
+  const myRole = String(readActiveOrganization()?.role || '').toLowerCase()
+  const fieldRun = selected?.kind === 'field' ? selected.row : null
+  const fieldRunStage = String(fieldRun?.output?.workflowStage || '').toUpperCase()
+  const ownFiles = !canAddFilesForOthers(myRole)
+  const fieldAssigneeId = String(
+    fieldRun?.output?.assignment?.assigneeId || fieldRun?.output?.workflowInput?.assigneeId || fieldRun?.input?.assigneeId || '',
+  )
+  const canAddFieldFiles = Boolean(
+    fieldRun?.id &&
+      operations &&
+      ((!ownFiles &&
+        !['CANCELLED', 'REVOKED'].includes(fieldRunStage) &&
+        String(fieldRun?.status || '').toLowerCase() !== 'cancelled') ||
+        (Boolean(readCurrentUserId()) &&
+          fieldAssigneeId === readCurrentUserId() &&
+          workerMayAddFiles(fieldRun?.output, fieldRun?.status))),
+  )
+  const fieldPhotoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
+  useEffect(() => {
+    if (selected?.kind !== 'field') return
+    const fresh = runs.find((run) => run.id === selected.row?.id)
+    if (fresh && fresh !== selected.row) setSelected({ kind: 'field', row: fresh })
+  }, [runs, selected])
+
   const visibleTabs = TAB_ORDER.filter((key) => (key === 'ar' || key === 'ap') && (enabled[key] || key === tab))
 
   return (
@@ -1341,6 +1373,8 @@ export default function FinanceModulesPage() {
                     whoDid={detail.whoDid}
                     media={detail.media}
                     previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
+                    photoSteps={canAddFieldFiles ? fieldPhotoSteps : undefined}
+                    onAddPhoto={canAddFieldFiles ? (stageKey) => setAttachStage(stageKey) : undefined}
                   />
                 ),
               },
@@ -1356,6 +1390,20 @@ export default function FinanceModulesPage() {
           </Button>
         )}
       </Drawer>
+      {fieldRun?.id && operations && (
+        <StageAttachSheet
+          opened={Boolean(attachStage) && canAddFieldFiles}
+          onClose={() => setAttachStage(undefined)}
+          surface="portal"
+          runId={String(fieldRun.id)}
+          pauseReason={String(fieldRun.output?.pauseReason || '')}
+          own={ownFiles}
+          lockedStage={attachStage}
+          api={operations}
+          notify={notify}
+          onSaved={() => void load()}
+        />
+      )}
 
       <Drawer
         opened={Boolean(billingItem)}

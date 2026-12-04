@@ -1,4 +1,4 @@
-import { reserveFileTab, showFileInTab } from '../fileData'
+import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import type { OperationsApi } from './operationsApi'
 
 /**
@@ -25,7 +25,7 @@ export async function openIntakeFile(
 ): Promise<void> {
   const tab = reserveFileTab()
   try {
-    showFileInTab(tab, await api.intakeAttachment(file.intakeId, file.attachmentId))
+    showFileInTab(tab, await fetchFileForOpen(api.intakeAttachment(file.intakeId, file.attachmentId)))
   } catch (error: any) {
     try {
       tab?.close()

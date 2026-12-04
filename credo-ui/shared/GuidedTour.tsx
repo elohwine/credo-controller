@@ -244,10 +244,8 @@ export function TourHost({
       if (!ready) return
       window.clearInterval(timer)
       sessionStorage.removeItem(HIGHLIGHT_KEY)
-      if (!shown.length) {
-        notify('That control is not on this screen.')
-        return
-      }
+      // A ring is a hint: when its control is not on screen (a worker's job, a sheet on top) it is dropped quietly.
+      if (!shown.length) return
       const ordered = card ? [card, ...shown.filter((item) => item !== card)] : shown
       setStep(0)
       setRunning({ key: null, steps: ordered, highlight: true })

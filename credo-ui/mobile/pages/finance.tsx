@@ -619,7 +619,7 @@ function JobEvidenceTabs({
   canAttach?: boolean
   /** The worker on the job adds more photos to their own steps: no PO, no finishing a step for someone else. */
   ownFiles?: boolean
-  /** A worker sees the details timeline only, so they can carry out the step. */
+  /** Someone who is neither the office nor the worker on the job sees the details timeline only. */
   detailsOnly?: boolean
   operations?: OperationsApi | null
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
@@ -627,6 +627,8 @@ function JobEvidenceTabs({
   emails?: {
     intakeId?: string
     canReply: boolean
+    /** The whole conversation under History is for the office; the worker on the job does not see it. */
+    showThread: boolean
     fallback: { subject?: string; sender?: string; body?: string; receivedAt?: string }
   }
 }) {
@@ -818,6 +820,21 @@ function JobEvidenceTabs({
                 }}
               />
             </Card>
+            {detailsOnly && (
+              <Stack gap="sm">
+                {notify && (
+                  <EmailJobFiles
+                    files={emailFiles}
+                    intakeId={String(jobInput.jobIntakeId || '')}
+                    api={operations || null}
+                    notify={notify}
+                    show="photos"
+                    surface="phone"
+                  />
+                )}
+                <PoQrCode sources={poSources} surface="phone" showThumb={false} notify={notify} />
+              </Stack>
+            )}
             {emails && notify && (
               <JobEmails
                 api={operations || null}
@@ -829,7 +846,6 @@ function JobEvidenceTabs({
                 notify={notify}
               />
             )}
-            {detailsOnly && <PoQrCode sources={poSources} surface="phone" showThumb={false} notify={notify} />}
             {details}
           </Stack>
         </Tabs.Panel>
@@ -1026,7 +1042,7 @@ function JobEvidenceTabs({
         </Tabs.Panel>
         <Tabs.Panel value="history">
           <Stack gap="md">
-            {emails && notify && (
+            {emails?.showThread && notify && (
               <JobEmails
                 api={operations || null}
                 surface="phone"
@@ -9292,7 +9308,7 @@ export default function FinancePage() {
                           (isWorker && workerMayAddFiles(run.output, run.status))
                         }
                         ownFiles={!canAddFilesForOthers(myRole)}
-                        detailsOnly={!seesJobOffice(myRole)}
+                        detailsOnly={!seesJobOffice(myRole) && !isWorker}
                         operations={phoneOperations}
                         notify={phoneNotify}
                         emails={
@@ -9300,6 +9316,7 @@ export default function FinancePage() {
                             ? {
                                 intakeId: String(input.jobIntakeId || '') || undefined,
                                 canReply: ['owner', 'admin', 'dispatcher', 'manager'].includes(myRole),
+                                showThread: seesJobOffice(myRole),
                                 fallback: {
                                   subject: input.sourceSubject,
                                   sender: input.sourceSender,

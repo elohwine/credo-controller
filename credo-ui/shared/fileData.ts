@@ -38,6 +38,31 @@ function blobUrl(file: ShownFile): string {
   return URL.createObjectURL(new Blob([bytes], { type: file.mediaType || 'application/octet-stream' }))
 }
 
+/** Rejects with `message` when `work` has not settled after `ms`, so a spinner never waits forever. */
+export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+export const FILE_FETCH_TIMEOUT_MS = 45_000
+export const FILE_TOO_SLOW = 'The file took too long to arrive. Check the connection and try again.'
+
+/** Fetches a file for Open, giving up with a plain sentence when the connection stalls. */
+export function fetchFileForOpen<T>(work: Promise<T>): Promise<T> {
+  return withTimeout(work, FILE_FETCH_TIMEOUT_MS, FILE_TOO_SLOW)
+}
+
 let inAppViewer: ((file: ShownFile) => void) | null = null
 
 /**

@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, Stac
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
 import { JobScheduleFields } from './JobScheduleFields'
-import { reserveFileTab, showFileInTab } from '../fileData'
+import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
 import { readableDate, readableDateTime, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
 
@@ -173,7 +173,7 @@ export function IncomingJobs({
     if (!api) return
     const tab = reserveFileTab()
     try {
-      showFileInTab(tab, await api.intakeAttachment(item.id, attachmentId))
+      showFileInTab(tab, await fetchFileForOpen(api.intakeAttachment(item.id, attachmentId)))
     } catch (error) {
       try {
         tab?.close()

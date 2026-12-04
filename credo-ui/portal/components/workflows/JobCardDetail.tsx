@@ -242,9 +242,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
   const photoSteps = (ownFiles ? WORKER_FILE_STEPS : STAGE_FILE_STEPS).map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
-  useEffect(() => {
-    if (!jobOffice && tab !== 'details') setTab('details')
-  }, [jobOffice, tab])
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
     !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
@@ -259,6 +256,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const poSources = jobPoSources(state, sourceAttachments, String(input.jobIntakeId || '') || undefined, operations)
 
   const assigneeId = String(state?.assignment?.assigneeId || state?.assigneeId || input.assigneeId || '')
+  // The office and the worker on the job see every tab; anyone else sees the details only.
+  const seesWholeJob = jobOffice || (Boolean(currentUserId) && assigneeId === currentUserId)
+  useEffect(() => {
+    if (!seesWholeJob && tab !== 'details') setTab('details')
+  }, [seesWholeJob, tab])
   const canAddFiles =
     officeAddsFiles ||
     (Boolean(currentUserId) && assigneeId === currentUserId && workerMayAddFiles(job?.output, job?.status))
@@ -833,7 +835,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             photos: photoEvidence.length + officePhotos.length + emailJobPhotos(sourceAttachments).length,
             receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length + officeDocuments.length,
             documents: emailDocuments.length + issuedRecords.length,
-            panels: jobOffice ? undefined : ['details'],
+            panels: seesWholeJob ? undefined : ['details'],
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={DETAIL_TAB_ICONS[item.key]}>
               {item.label}
@@ -843,7 +845,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="history">
           <Stack gap="md">
-            {emailedJob && (
+            {emailedJob && jobOffice && (
               <JobEmails
                 api={operations}
                 surface="portal"
@@ -861,7 +863,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
-            {!jobOffice && <PoQrCode sources={poSources} surface="portal" showThumb={false} notify={notify} />}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
@@ -1062,6 +1063,19 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 }}
               />
             </Card>
+
+            {!seesWholeJob && (
+              <Stack gap="sm">
+                <EmailJobFiles
+                  files={sourceAttachments}
+                  intakeId={String(input.jobIntakeId || '')}
+                  api={operations}
+                  notify={notify}
+                  show="photos"
+                />
+                <PoQrCode sources={poSources} surface="portal" showThumb={false} notify={notify} />
+              </Stack>
+            )}
 
             {job?.id && (
               <JobOnSite
