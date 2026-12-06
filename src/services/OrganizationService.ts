@@ -2227,9 +2227,9 @@ export class OrganizationService {
         if (!saved) return false
         return saved === normalizeContactEmail(value)
       }
-      const saved = row.phone?.trim() ? this.normalizePhone(row.phone) : ''
+      const saved = row.phone?.trim() || ''
       if (!saved) return false
-      return saved === this.normalizePhone(value)
+      return this.normalizePhone(saved) === this.normalizePhone(value)
     } catch {
       return true
     }
@@ -2240,10 +2240,11 @@ export class OrganizationService {
     for (const suffix of ['member', 'owner'] as const) {
       const existing = getContactById(`${orgTenantId}:${suffix}:${userId}`, orgTenantId)
       if (!existing) continue
+      const phone = existing.phone?.trim() || ''
       const held =
         kind === 'email'
           ? normalizeContactEmail(existing.email || '') === normalizeContactEmail(value)
-          : Boolean(existing.phone?.trim()) && this.normalizePhone(existing.phone) === this.normalizePhone(value)
+          : phone !== '' && this.normalizePhone(phone) === this.normalizePhone(value)
       if (!held) continue
       upsertContact({
         id: existing.id,
@@ -2270,7 +2271,8 @@ export class OrganizationService {
           .prepare('SELECT id, phone FROM employees WHERE tenant_id = ? AND user_id = ?')
           .all(orgTenantId, userId) as Array<{ id: string; phone?: string | null }>
         for (const row of rows) {
-          if (!row.phone?.trim() || this.normalizePhone(row.phone) !== this.normalizePhone(value)) continue
+          const phone = row.phone?.trim() || ''
+          if (!phone || this.normalizePhone(phone) !== this.normalizePhone(value)) continue
           db.prepare('UPDATE employees SET phone = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(row.id)
         }
       }
