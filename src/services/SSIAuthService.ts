@@ -45,7 +45,7 @@ import { MONEY_STEP_ROLES } from './GuideProgressService'
 import { memberInviteService } from './MemberInviteService'
 import { notificationService } from './NotificationService'
 import { personalSessionVersion, requireDeviceLoginApproval } from './PersonalSessionPolicy'
-import { contactHash, contactHashCandidates, normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
+import { contactHash, contactHashCandidates, emailHashCandidates, normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
 import { hashPin, needsRehash, pinProblem, secretKind, secretProblem, verifyPin } from './ssi/pinHash'
 import { PRODUCT_NAME, editionStaffCardSignsIn } from '../config/productEdition'
 
@@ -2168,6 +2168,31 @@ export class SSIAuthService {
       return byPhone
     }
     return byPhone || byEmail
+  }
+
+  /**
+   * The account that signs in with this phone or email. Empty when the contact is free.
+   * A phone is not matched against an email hash, or the other way round.
+   */
+  signInAccount(kind: 'phone' | 'email', value: string): { userId: string } | undefined {
+    const normalized = kind === 'phone' ? this.normalizePhone(value) : normalizeContactEmail(value)
+    if (!normalized) return undefined
+    const user = kind === 'phone' ? this.findUserByContact(normalized) : this.findUserByContact(undefined, normalized)
+    if (!user?.id) return undefined
+    const column = kind === 'phone' ? 'phone_hash' : 'email_hash'
+    const candidates = kind === 'phone' ? phoneHashCandidates(normalized) : emailHashCandidates(normalized)
+    if (!candidates.includes(user[column])) return undefined
+    return { userId: String(user.id) }
+  }
+
+  /** Take a phone or email off the account that signs in with it, so it can be used for someone else. */
+  releaseSignInContact(kind: 'phone' | 'email', value: string): void {
+    const account = this.signInAccount(kind, value)
+    if (!account) return
+    const column = kind === 'phone' ? 'phone_hash' : 'email_hash'
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE ssi_users SET ${column} = NULL, updated_at = ? WHERE id = ?`)
+      .run(new Date().toISOString(), account.userId)
   }
 
   /** Writes a phone or email onto this account when no account signs in with it yet. */

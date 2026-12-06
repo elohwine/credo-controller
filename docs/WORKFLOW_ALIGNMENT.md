@@ -1,3 +1,11 @@
+## 2026-12-06 — An invite no longer puts back someone else who held that email
+
+Team invites, on the website and the phone. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- Taking someone off the team leaves their People record, without the app account linked to it.
+- Inviting a different person with an email or phone that still signs the removed person in, or that the office has already taken off their People record, uses a new account. Inviting the same person again puts them back.
+- An email that is still on the People record of someone on the team is refused, and the message names that person.
+
 ## 2026-12-05 — A job records the invoice made outside, and which provider made it
 
 Field jobs, on the website and the phone. Purchases, supplier bills, school fees, counter sales, collection plans and payroll are unchanged. Sending an invoice from here to Xero is unchanged.

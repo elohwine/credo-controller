@@ -12,6 +12,7 @@
 
 import { APPROVAL_PERMISSIONS, scopeForApprovalArea } from '../config/authorityAreas'
 import { editionHasPresetSetup } from '../config/productEdition'
+import { sameStaffName } from '../config/staffNames'
 import { REQUEST_FAMILIES } from '../config/requestExperience'
 import { authorizationService } from './AuthorizationService'
 import type { SectorType, WorkflowTemplateDefinition } from '../types/WorkflowTemplate'
@@ -49,7 +50,7 @@ import {
 import { ensureDefaultDepartment } from './OrgStarterDepartments'
 import { ensureStarterRoles } from './OrgStarterRoles'
 import { SSIAuthService } from './SSIAuthService'
-import { phoneHashCandidates } from './ssi/contactHash'
+import { normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
 import {
   orgSetupProfileService,
   REQUEST_TYPE_NAMES,
@@ -1743,6 +1744,13 @@ export class OrganizationService {
     if (options.email?.trim() && !email) throw new Error('Enter a valid email address, or leave it empty')
     if (!normalizedPhone && !email) throw new Error('Enter a phone number or an email address for the invite')
     const givenName = OrganizationService.cleanPersonName(options.name)
+    // A phone or email left on someone who was taken off the team, or changed on their People
+    // record, must not put that person back when the office invites someone else.
+    this.detachSignInHeldBySomeoneElse(orgTenantId, {
+      phone: normalizedPhone,
+      email,
+      name: givenName,
+    })
     const proposedName = givenName || (normalizedPhone ? this.contactNameForPhone(orgTenantId, normalizedPhone) : undefined)
     const known = normalizedPhone ? this.lookupUserByPhone(orgTenantId, normalizedPhone).userId : undefined
     if (!proposedName && !known && !options.allowUnnamed)
@@ -2130,6 +2138,147 @@ export class OrganizationService {
     return name
   }
 
+  /**
+   * The office is inviting `name` with a phone or email that still signs someone else in.
+   * The same person is left as they are, so inviting them again puts them back.
+   * Someone else keeps the contact when they are still on the team and their People record
+   * still shows it. Otherwise it is taken off that account so this invite can use it.
+   */
+  private detachSignInHeldBySomeoneElse(
+    orgTenantId: string,
+    invite: { phone?: string; email?: string; name?: string },
+  ): void {
+    if (!invite.name) return
+    const auth = new SSIAuthService({} as any)
+    const db = DatabaseManager.getDatabase()
+    const contacts: Array<{ kind: 'phone' | 'email'; value: string }> = []
+    if (invite.email) contacts.push({ kind: 'email', value: invite.email })
+    if (invite.phone) contacts.push({ kind: 'phone', value: invite.phone })
+    for (const contact of contacts) {
+      const holder = auth.signInAccount(contact.kind, contact.value)
+      if (!holder) continue
+      const knownName = this.personName(orgTenantId, holder.userId)
+      // No name on file: this may be the same person being invited again. Leave the account.
+      if (!knownName || sameStaffName(invite.name, knownName)) continue
+      const membership = db
+        .prepare('SELECT status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?')
+        .get(holder.userId, orgTenantId) as { status: string } | undefined
+      const activeHere = membership?.status === 'active'
+      const activeAnywhere = Boolean(
+        db
+          .prepare(`SELECT 1 FROM org_memberships WHERE user_id = ? AND status = 'active' LIMIT 1`)
+          .get(holder.userId),
+      )
+      const stillOnRecord = this.peopleStillUses(orgTenantId, holder.userId, contact.kind, contact.value)
+      const word = contact.kind === 'email' ? 'email' : 'phone number'
+      if (activeHere && stillOnRecord) {
+        throw new Error(
+          knownName
+            ? `That ${word} belongs to ${knownName}, who is still on the team. Take them off the team, then send this invite.`
+            : `That ${word} belongs to someone who is still on the team. Take them off the team, then send this invite.`,
+        )
+      }
+      if (activeAnywhere && !activeHere) {
+        throw new Error(`That ${word} belongs to someone who already signs in with it. Use a different ${word}.`)
+      }
+      auth.releaseSignInContact(contact.kind, contact.value)
+      this.clearHeldContact(orgTenantId, holder.userId, contact.kind, contact.value)
+    }
+  }
+
+  /** The name on the People record, or the team contact when there is no People record. */
+  private personName(orgTenantId: string, userId: string): string | undefined {
+    try {
+      const employee = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT first_name, last_name FROM employees
+            WHERE tenant_id = ? AND user_id = ? AND status != 'terminated'
+            LIMIT 1`,
+        )
+        .get(orgTenantId, userId) as { first_name?: string | null; last_name?: string | null } | undefined
+      const fromEmployee = `${employee?.first_name || ''} ${employee?.last_name || ''}`.trim()
+      if (fromEmployee) return fromEmployee
+    } catch {
+      // People & payroll is not set up. The team contact name is enough.
+    }
+    const contact =
+      getContactById(`${orgTenantId}:member:${userId}`, orgTenantId) ||
+      getContactById(`${orgTenantId}:owner:${userId}`, orgTenantId)
+    return OrganizationService.cleanPersonName(contact?.name)
+  }
+
+  /**
+   * True when the People record still shows this phone or email.
+   * No People record counts as still theirs, so an address is not taken from someone
+   * whose record we cannot see. A blank field means the office has already moved it.
+   */
+  private peopleStillUses(orgTenantId: string, userId: string, kind: 'phone' | 'email', value: string): boolean {
+    try {
+      const row = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT email, phone FROM employees
+            WHERE tenant_id = ? AND user_id = ? AND status != 'terminated'
+            LIMIT 1`,
+        )
+        .get(orgTenantId, userId) as { email?: string | null; phone?: string | null } | undefined
+      if (!row) return true
+      if (kind === 'email') {
+        const saved = normalizeContactEmail(row.email || '')
+        if (!saved) return false
+        return saved === normalizeContactEmail(value)
+      }
+      const saved = row.phone?.trim() ? this.normalizePhone(row.phone) : ''
+      if (!saved) return false
+      return saved === this.normalizePhone(value)
+    } catch {
+      return true
+    }
+  }
+
+  /** Drop a phone or email from the team contact and the People record when it is the one just freed. */
+  private clearHeldContact(orgTenantId: string, userId: string, kind: 'phone' | 'email', value: string): void {
+    for (const suffix of ['member', 'owner'] as const) {
+      const existing = getContactById(`${orgTenantId}:${suffix}:${userId}`, orgTenantId)
+      if (!existing) continue
+      const held =
+        kind === 'email'
+          ? normalizeContactEmail(existing.email || '') === normalizeContactEmail(value)
+          : Boolean(existing.phone?.trim()) && this.normalizePhone(existing.phone) === this.normalizePhone(value)
+      if (!held) continue
+      upsertContact({
+        id: existing.id,
+        orgTenantId,
+        contactScope: 'internal',
+        name: existing.name,
+        phone: kind === 'phone' ? undefined : existing.phone,
+        email: kind === 'email' ? undefined : existing.email,
+        did: existing.did,
+        notes: existing.notes,
+        walletTenantId: existing.walletTenantId,
+        linkedAt: existing.linkedAt,
+      })
+    }
+    try {
+      const db = DatabaseManager.getDatabase()
+      if (kind === 'email') {
+        db.prepare(
+          `UPDATE employees SET email = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE tenant_id = ? AND user_id = ? AND lower(trim(email)) = ?`,
+        ).run(orgTenantId, userId, normalizeContactEmail(value))
+      } else {
+        const rows = db
+          .prepare('SELECT id, phone FROM employees WHERE tenant_id = ? AND user_id = ?')
+          .all(orgTenantId, userId) as Array<{ id: string; phone?: string | null }>
+        for (const row of rows) {
+          if (!row.phone?.trim() || this.normalizePhone(row.phone) !== this.normalizePhone(value)) continue
+          db.prepare('UPDATE employees SET phone = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(row.id)
+        }
+      }
+    } catch {
+      // The team contact was cleared. People & payroll may not be set up.
+    }
+  }
+
   /** Keep the phone (and email, when given) on the team contact so the list can tell they have an account. */
   private rememberMemberPhone(
     orgTenantId: string,
@@ -2311,6 +2460,14 @@ export class OrganizationService {
       targetUserId,
       orgTenantId,
     )
+    try {
+      // The People record stays, without the app account, so that account can be linked to the right person.
+      db.prepare(
+        `UPDATE employees SET user_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND user_id = ?`,
+      ).run(orgTenantId, targetUserId)
+    } catch (err: any) {
+      logger.warn({ error: err?.message, orgTenantId }, 'Could not unlink the People record when the person left')
+    }
     this.withdrawEmployeeCredentials(orgTenantId, targetUserId)
 
     logger.info({ targetUserId, orgTenantId, removedBy }, 'Member removed from org')

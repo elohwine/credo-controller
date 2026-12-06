@@ -408,6 +408,75 @@ describe('member invite links', () => {
     }
   })
 
+  test('an email left on someone else is freed for the person being invited', async () => {
+    setEditionStaffCardSignsIn(true)
+    const did = jest
+      .spyOn(SSIAuthService.prototype as any, 'provisionTenantDid')
+      .mockResolvedValue('did:key:moved-email')
+    const agent = container.resolve(Agent) as any
+    agent.modules = {
+      tenants: {
+        createTenant: async () => ({ id: `wallet-moved-${Math.random().toString(36).slice(2)}` }),
+        getTenantById: async () => {
+          throw new Error('none')
+        },
+      },
+    }
+    const email = jest.spyOn(notificationService, 'queueInviteEmail').mockResolvedValue(false)
+    const held = 'simon.powell@example.com'
+    try {
+      const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+      const organizations = container.resolve(OrganizationService)
+      const db = DatabaseManager.getDatabase()
+      const simon = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Simon K',
+        email: held,
+      })
+      db.prepare(
+        `INSERT INTO employees (id, tenant_id, first_name, last_name, email, base_salary, currency, status, user_id)
+         VALUES (?, ?, 'Simon', 'K', ?, 0, 'GBP', 'active', ?)`,
+      ).run(`emp-${simon.targetUserId}`, org.orgTenantId, held, simon.targetUserId)
+
+      await expect(
+        organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+          name: 'Simon Powell',
+          email: held,
+        }),
+      ).rejects.toThrow('Simon K, who is still on the team')
+
+      const again = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Simon K',
+        email: held,
+      })
+      expect(again.targetUserId).toBe(simon.targetUserId)
+
+      db.prepare(`UPDATE employees SET email = 'dummy@example.com' WHERE id = ?`).run(`emp-${simon.targetUserId}`)
+      const powell = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Simon Powell',
+        email: held,
+      })
+      expect(powell.targetUserId).not.toBe(simon.targetUserId)
+      expect(powell.accountCreated).toBe(true)
+      expect(
+        db.prepare(`SELECT status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?`).get(
+          simon.targetUserId,
+          org.orgTenantId,
+        ),
+      ).toEqual({ status: 'active' })
+      expect(new SSIAuthService({} as any).signInAccount('email', held)?.userId).toBe(powell.targetUserId)
+
+      organizations.removeMember(org.orgTenantId, simon.targetUserId, org.ownerUserId)
+      expect(db.prepare('SELECT user_id FROM employees WHERE id = ?').get(`emp-${simon.targetUserId}`)).toEqual({
+        user_id: null,
+      })
+    } finally {
+      email.mockRestore()
+      did.mockRestore()
+      delete agent.modules
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
   test('typed names are cleaned and placeholders refused', () => {
     expect(OrganizationService.cleanPersonName('  Tendai   Moyo ')).toBe('Tendai Moyo')
     expect(OrganizationService.cleanPersonName('Team member')).toBeUndefined()
