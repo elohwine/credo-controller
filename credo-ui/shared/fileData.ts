@@ -55,7 +55,7 @@ export function withTimeout<T>(work: Promise<T>, ms: number, message: string): P
   })
 }
 
-export const FILE_FETCH_TIMEOUT_MS = 45_000
+export const FILE_FETCH_TIMEOUT_MS = 120_000
 export const FILE_TOO_SLOW = 'The file took too long to arrive. Check the connection and try again.'
 
 /** Fetches a file for Open, giving up with a plain sentence when the connection stalls. */
@@ -81,6 +81,25 @@ export function showFileInApp(file: ShownFile): boolean {
   if (!inAppViewer || !opensInBrowser(String(file.mediaType || '').toLowerCase())) return false
   inAppViewer(file)
   return true
+}
+
+let nativeFileOpener: ((file: ShownFile) => Promise<void>) | null = null
+
+/** The phone app registers this so "Open with another app" can hand the file to Android. The website never does. */
+export function setNativeFileOpener(opener: (file: ShownFile) => Promise<void>): () => void {
+  nativeFileOpener = opener
+  return () => {
+    if (nativeFileOpener === opener) nativeFileOpener = null
+  }
+}
+
+/** Hands a file to another app on the phone. Saves a copy when the phone opener is not there. */
+export async function openWithAnotherApp(file: ShownFile): Promise<void> {
+  if (!nativeFileOpener) {
+    saveBase64File(file)
+    return
+  }
+  await nativeFileOpener(file)
 }
 
 /** Saves a file to the device, bypassing the in-app viewer. */

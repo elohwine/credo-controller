@@ -10,6 +10,7 @@
 import { fieldStageOutcome, isOrganisationJobRecord } from '../../shared/fieldJobOutcomes'
 import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '../../shared/relatedWork'
 import { stageAttachmentsOf, type StageAttachment } from '../../../src/config/stageAttachment'
+import { invoiceProviderLabel, outsideInvoiceOnTrail } from '../../../src/config/jobClientInvoice'
 import { emailSubjectLine, fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../src/config/fieldJobSource'
 
 /** A practice job uses the real steps and never bills, pays or counts. */
@@ -528,7 +529,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
       client_invoice: 'CLIENT_INVOICE',
     }
     const stageKey = stageKeys[step.id]
-    const outcome = stageKey ? fieldStageOutcome(stageKey, state) : undefined
+    const outcome = stageKey ? fieldStageOutcome(stageKey, state, input) : undefined
     steps.push({
       ...step,
       ...(outcome ? { status: outcome.status } : {}),
@@ -823,7 +824,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   if (collection || signedOff) {
     const collectionStatus = String(collection?.status || '')
     const noCharge = state.jobPrice?.noCharge === true
-    push({
+    push(outsideInvoiceOnTrail<Parameters<typeof push>[0]>({
       id: 'client_invoice',
       title: 'Client invoice',
       status:
@@ -851,7 +852,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
                 ? 'Invoice not sent'
                 : '',
       ],
-    })
+    }, state, input, signedOff))
   }
 
   // 13. Worker or subcontractor payout: only when the job has a payout amount.
@@ -982,6 +983,10 @@ function addedFileItem(file: StageAttachment, people: AuditPerson[]): AuditAdded
       ? by
         ? `Purchase order added by ${by}`
         : 'Purchase order added by the office'
+      : file.purpose === 'outside_invoice'
+        ? by
+          ? `Invoice from ${invoiceProviderLabel(file.provider)} added by ${by}`
+          : `Invoice from ${invoiceProviderLabel(file.provider)} added by the office`
       : by
         ? `Added by ${by}`
         : 'Added by the office',
@@ -992,7 +997,13 @@ function addedFileItem(file: StageAttachment, people: AuditPerson[]): AuditAdded
   ].filter(Boolean)
   const label =
     file.fileName ||
-    (file.purpose === 'po' ? 'Purchase order' : file.kind === 'photo' ? 'Photo added by the office' : 'File added by the office')
+    (file.purpose === 'po'
+      ? 'Purchase order'
+      : file.purpose === 'outside_invoice'
+        ? `Invoice from ${invoiceProviderLabel(file.provider)}`
+        : file.kind === 'photo'
+          ? 'Photo added by the office'
+          : 'File added by the office')
   return {
     stage: file.stage,
     item: file.kind === 'photo' ? { src: file.fileUri, label, lines } : { label, record: true, href: file.fileUri, lines },

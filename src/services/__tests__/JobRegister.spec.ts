@@ -193,11 +193,11 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
       .trim()
       .split('\r\n')
     expect(lines[0]).toBe(
-      'Job,Source,Status,Store,PO,Client,Description,Location,Problem,Booked for,Branch,Priority,Worker,Van,Call-out,Amount,Currency,Received,Completed',
+      'Job,Source,Status,Step,Store,PO,Client,Description,Location,Problem,Booked for,Branch,Priority,Worker,Van,Call-out,Amount,Currency,Received,Completed',
     )
     expect(lines).toHaveLength(6)
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
-    expect(lines.find((line) => line.includes('Door closer'))).toContain('From email,Assigned,1042')
+    expect(lines.find((line) => line.includes('Door closer'))).toContain('From email,Assigned,Waiting: Worker to start,1042')
     expect(lines.find((line) => line.includes('Door closer'))).toContain('Farai Ncube')
 
     const report = register.report(ORG)
@@ -572,6 +572,45 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     const created = stageMedia(buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }])).REQUEST_CREATED
     expect(created).toHaveLength(1)
     expect(created[0].lines).toContain('Purchase order added by Tendai Owner')
+  })
+
+  it('records which provider made the invoice on the client invoice step without moving the job', () => {
+    addJob('RUN-OUTSIDE-INV', { reference: 'FR-X', assigneeId: FARAI, poNumber: '2034' }, 'paused', {
+      workflowStage: 'ACKNOWLEDGED',
+      ack: { status: 'acknowledged' },
+      attendanceReport: { receivedAt: '2026-12-05T10:00:00Z' },
+      pauseReason: 'await_job_price',
+    })
+    const pdf = { dataUrl: `data:application/pdf;base64,${Buffer.from('%PDF-1.4 invoice').toString('base64')}`, fileName: 'INV-0042.pdf' }
+    expect(() => sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { number: '' }, 'user-boss')).toThrow('invoice number')
+    expect(() =>
+      sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'native', number: 'INV-1', file: pdf }, 'user-boss'),
+    ).toThrow('not set up for client invoices')
+    expect(() =>
+      sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'quickbooks', number: 'INV-1', file: pdf }, 'user-boss'),
+    ).toThrow('not set up for client invoices')
+    const recorded = sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6', file: pdf }, 'user-boss')
+    expect(recorded).toMatchObject({ source: 'manual', provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6', filename: 'INV-0042.pdf' })
+    const replaced = sheets.recordClientInvoice(
+      ORG,
+      'RUN-OUTSIDE-INV',
+      { number: 'INV-0043', file: { dataUrl: pdf.dataUrl, fileName: 'INV-0043.pdf' } },
+      'user-boss',
+    )
+    expect(replaced.number).toBe('INV-0043')
+    const row = db.prepare(`SELECT status, output FROM workflow_runs WHERE id = 'RUN-OUTSIDE-INV'`).get() as { status: string; output: string }
+    expect(row.status).toBe('paused')
+    const state = JSON.parse(row.output)
+    expect(state.pauseReason).toBe('await_job_price')
+    expect(state.clientInvoice).toMatchObject({ provider: 'xero', number: 'INV-0043' })
+    expect(state.stageAttachments.filter((file: { purpose?: string }) => file.purpose === 'outside_invoice')).toHaveLength(1)
+    expect(state.stageAttachments.find((file: { purpose?: string }) => file.purpose === 'outside_invoice')).toMatchObject({ provider: 'xero' })
+    const run = { id: 'RUN-OUTSIDE-INV', status: 'paused', input: { reference: 'FR-X', poNumber: '2034', assigneeId: FARAI }, output: state }
+    const step = buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }]).steps.find((item) => item.id === 'client_invoice')
+    expect(step?.status).toBe('done')
+    expect(step?.details[0]).toBe('In Xero as INV-0043')
+    expect(stageMedia(buildJobAuditTrail(run, [])).CLIENT_INVOICE[0]).toMatchObject({ record: true, label: 'INV-0043.pdf' })
+    expect(events).toContain('CLIENT_INVOICE_RECORDED')
   })
 
   it('shows where a job came from, puts email files on Job created, and says when an emailed job has no PO', () => {

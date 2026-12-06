@@ -24,6 +24,8 @@ interface TrailLike {
   reference?: string
   steps: Array<{ id: string; title: string; photos: string[]; by?: string; at?: string }>
   holds?: Array<{ id?: string; label: string; photo?: string; by?: string; at?: string }>
+  /** The invoice PDF and email attachments. A data URL is read here. An emailed file needs loadFile. */
+  files?: Array<{ name: string; step: string; src?: string; intake?: { intakeId: string; attachmentId: string } }>
 }
 
 const EXTENSIONS: Record<string, string> = {
@@ -177,7 +179,8 @@ export async function buildEvidencePack(
   trail: TrailLike,
   auditCsv: string,
   fetcher: typeof fetch = fetch,
-): Promise<{ bytes: Uint8Array; photoCount: number; missing: string[] }> {
+  loadFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string>,
+): Promise<{ bytes: Uint8Array; photoCount: number; fileCount: number; missing: string[] }> {
   const encoder = new TextEncoder()
   const files: Array<{ name: string; data: Uint8Array }> = []
   const manifest: string[][] = [['file', 'step', 'by', 'at', 'status']]
@@ -193,8 +196,25 @@ export async function buildEvidencePack(
       manifest.push(['', photo.step, photo.takenBy || '', photo.at || '', 'could not be loaded'])
     }
   }
+  let fileCount = 0
+  for (const extra of trail.files || []) {
+    const folder = extra.step === 'Client invoice' ? 'invoice' : 'attachments'
+    try {
+      const src = extra.src || (extra.intake && loadFile ? await loadFile(extra.intake) : '')
+      if (!src) continue
+      const file = await photoFile(src, fetcher)
+      const base = extra.name.replace(/\.[A-Za-z0-9]{1,5}$/, '')
+      const name = `${folder}/${slug(base)}.${file.extension}`
+      files.push({ name, data: file.bytes })
+      manifest.push([name, extra.step, '', '', 'included'])
+      fileCount += 1
+    } catch {
+      missing.push(extra.step)
+      manifest.push(['', extra.step, '', '', 'could not be loaded'])
+    }
+  }
   const cell = (value: string) => `"${value.replace(/"/g, '""')}"`
   files.push({ name: 'audit.csv', data: encoder.encode(auditCsv) })
   files.push({ name: 'manifest.csv', data: encoder.encode(manifest.map((row) => row.map(cell).join(',')).join('\n')) })
-  return { bytes: zipFiles(files), photoCount: files.length - 2, missing }
+  return { bytes: zipFiles(files), photoCount: files.length - 2 - fileCount, fileCount, missing }
 }

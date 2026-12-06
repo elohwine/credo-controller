@@ -89,6 +89,24 @@ export function setEditionStaffCardSignsIn(value: boolean): void {
 }
 
 /**
+ * Customer invoices stay in the accounts software (Xero at SGK). The office records which provider made the
+ * invoice, its number and its PDF on the job.
+ * This platform does not raise that bill. The multi-organisation platform (`false`) still sends its own.
+ */
+export const EDITION_INVOICES_KEPT_OUTSIDE = true
+
+let invoicesKeptOutside = EDITION_INVOICES_KEPT_OUTSIDE
+
+export function editionInvoicesKeptOutside(): boolean {
+  return invoicesKeptOutside
+}
+
+/** Tests of a platform that sends its own bill switch this off, then restore `EDITION_INVOICES_KEPT_OUTSIDE`. */
+export function setEditionInvoicesKeptOutside(value: boolean): void {
+  invoicesKeptOutside = value
+}
+
+/**
  * Outside software SGK keeps a job in: Xero for the books, SenseHR for staff. Zoho Books stays on
  * the multi-organisation platform (`null` there means every provider).
  */

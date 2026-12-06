@@ -15,6 +15,7 @@ import {
   type WorkflowActorStage,
 } from './financeStages'
 import type { StageMediaItem } from './jobAuditTrail'
+import { editionInvoicesKeptOutside } from '../../../../src/config/productEdition'
 import { IntakePhoto } from '../../../shared/operations/IntakePhoto'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { RelatedWorkLinks } from '@/components/workflows/JobHandoffsPanel'
@@ -174,7 +175,13 @@ export function StageActorTimeline({
           const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('(assigned field worker)')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
-          const canEdit = Boolean(onEditStep && photoSteps && !photoSteps.includes(stage.key) && stage.status !== 'skipped')
+          const canEdit = Boolean(
+            onEditStep &&
+              photoSteps &&
+              !photoSteps.includes(stage.key) &&
+              stage.status !== 'skipped' &&
+              !(stage.key === 'CLIENT_INVOICE' && editionInvoicesKeptOutside()),
+          )
           return (
             <Timeline.Item
               key={stage.key}

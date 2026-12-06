@@ -34,7 +34,8 @@ import {
   membershipFor,
   resumeFieldsForRun,
 } from '../../services/RunAccessPolicy'
-import { WORKER_FILE_STEPS, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
+import { WORKER_FILE_STEPS, seesJobOffice, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
+import { type JobClientInvoice, type OutsideInvoiceInput } from '../../config/jobClientInvoice'
 import {
   workflowAuditService,
   type WorkflowAuditFormat,
@@ -938,6 +939,35 @@ export class WorkflowController extends Controller {
         ? { ...(body || ({} as StageAttachmentInput)), finishStep: false, purpose: undefined }
         : body || ({} as StageAttachmentInput)
       return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, input, callerUserId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
+   * Record the invoice made outside on this job: the provider, the number and the PDF. The office only.
+   * It does not raise a bill here and it does not move the job.
+   */
+  @Post('runs/{runId}/client-invoice')
+  @Security('jwt', ['tenant'])
+  public recordClientInvoice(
+    @Path() runId: string,
+    @Body() body: OutsideInvoiceInput,
+    @Request() request: ExRequest,
+  ): JobClientInvoice | { error: string } {
+    try {
+      const user = (request as any).user || {}
+      const callerUserId = String(user.id || '')
+      const run = workflowRunRepository.findRunById(runId)
+      if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+        throw new StatusException('Run not found', 404)
+      }
+      const membership = membershipFor(run.tenantId, callerUserId)
+      if (callerUserId !== run.tenantId && !seesJobOffice(membership?.role)) {
+        throw new StatusException('Only the office can record the invoice.', 403)
+      }
+      return fieldJobSheetService.recordClientInvoice(run.tenantId, runId, body || {}, callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

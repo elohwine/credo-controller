@@ -112,7 +112,7 @@ function JobRows({ jobs, names, onOpenJob, surface }: { jobs: JobSummary[]; name
           key={job.runId}
           surface={surface}
           title={`${job.reference}${job.callOut ? ' · Call-out' : ''}`}
-          detail={`${job.description || 'No description'} — ${jobLine(job, names)}`}
+          detail={`${job.step ? `${job.step} — ` : ''}${job.description || 'No description'} — ${jobLine(job, names)}`}
           trailing={
             <Badge variant="filled" color={JOB_CATEGORY_WORDS[job.category].color} c="black">
               {JOB_CATEGORY_WORDS[job.category].label}

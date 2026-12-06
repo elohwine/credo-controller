@@ -28,6 +28,7 @@ import api, { safeArray } from '@/lib/api';
 import { appHref } from '@/lib/appPath';
 import { formatCredentialType } from '@/lib/format';
 import { jobClientWait } from '../../shared/fieldJobOutcomes';
+import { jobClientInvoiceOf } from '../../../src/config/jobClientInvoice';
 import { OrgSwitchDialog } from '../../shared/operations/OrgSwitchDialog';
 import { JobStepSummary } from '../../shared/operations/JobStepSummary';
 import type { OrgSwitchDetail, OrgSwitchPurpose } from '../../shared/operations/orgSwitchCopy';
@@ -2496,11 +2497,13 @@ export default function InboxPage() {
             workflowStage: stage,
             pauseReason: String(run.output?.pauseReason || ''),
             module: 'field',
-          }) || jobClientWait(run.output)?.label || getFieldRunActionLabel(stage),
+            output: run.output,
+          }) || jobClientWait(run.output)?.label || (jobClientInvoiceOf(run.output) ? 'Open' : getFieldRunActionLabel(stage)),
           itemType: 'workflow' as const,
           workflowRunId: run.id,
           workflowStage: stage,
           pauseReason: String(run.output?.pauseReason || ''),
+          output: run.output,
           amount: Number.isFinite(Number(workflowInput.amount)) ? Number(workflowInput.amount) : Number.isFinite(Number(workflowInput.budget)) ? Number(workflowInput.budget) : undefined,
           currency: String(workflowInput.currency || 'USD').trim() || 'USD',
           ownerOrgTenantId: activeOrgId || undefined,

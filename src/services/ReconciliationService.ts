@@ -68,6 +68,7 @@ export type ReconciliationEventType =
   | 'COMPLETION_REVIEWED'
   | 'JOB_STARTED'
   | 'JOB_CLOSED'
+  | 'CLIENT_INVOICE_RECORDED'
 
 export type ReconciliationStatus =
   | 'QUOTE_ISSUED'

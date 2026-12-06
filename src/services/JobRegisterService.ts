@@ -34,6 +34,8 @@ export interface JobRegisterRow {
   reference: string
   source: FieldJobSource
   category: JobRegisterCategory
+  /** The step an open job is on, in plain words (`fieldJobStep`). Missing for jobs nobody has yet or that are finished. */
+  step?: string
   storeNumber?: string
   poNumber?: string
   clientName?: string
@@ -88,6 +90,8 @@ export interface NamedJob {
   location?: string
   description: string
   category: JobRegisterCategory
+  /** The step an open job is on, in plain words (`fieldJobStep`). */
+  step?: string
   scheduledDate?: string
   workerName?: string
   receivedAt: string
@@ -292,6 +296,7 @@ export const JOB_REGISTER_SORTS: Record<string, SortValue<JobRegisterRow>> = {
   store: (row) => row.storeNumber,
   client: (row) => row.clientName,
   status: (row) => CATEGORY_ORDER.indexOf(row.category),
+  step: (row) => row.step || '',
   amount: (row) => row.amount,
 }
 
@@ -326,6 +331,7 @@ export class JobRegisterService {
       reference: job.reference,
       source: job.source,
       category: job.category,
+      ...(job.step ? { step: job.step } : {}),
       storeNumber: job.storeNumber,
       poNumber: job.poNumber,
       clientName: job.clientName,
@@ -472,6 +478,7 @@ export class JobRegisterService {
       'Job',
       'Source',
       'Status',
+      'Step',
       'Store',
       'PO',
       'Client',
@@ -494,6 +501,7 @@ export class JobRegisterService {
         row.reference,
         fieldJobSourceLabel(row.source),
         jobRegisterCategoryLabel(row.category),
+        row.step,
         row.storeNumber,
         row.poNumber,
         row.clientName,
@@ -717,6 +725,7 @@ function dayFigures(
       ...(row.location ? { location: row.location } : {}),
       description: String(row.description || '').replace(/\s+/g, ' ').slice(0, 140),
       category: row.category,
+      ...(row.step ? { step: row.step } : {}),
       ...(row.scheduledDate ? { scheduledDate: row.scheduledDate } : {}),
       ...(workerOf(row) ? { workerName: workerOf(row) } : {}),
       receivedAt: Number.isFinite(receivedAt(row)) ? new Date(receivedAt(row)).toISOString() : row.createdAt,

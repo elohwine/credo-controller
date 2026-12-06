@@ -17,6 +17,8 @@ export interface FinanceListRow {
   flowColor: string
   status: string
   statusColor?: string
+  /** The step an open job is on ("Waiting: Before photos"): under the status in cards, its own Step column in the table. */
+  step?: string
   /** A loud marker next to the status, e.g. an urgent job, in both views. */
   flag?: { label: string; color: string }
   dateLabel?: string
@@ -41,7 +43,7 @@ export const FINANCE_TABLE_HEADERS = (noteLabel: string, dateTitle = 'Date') => 
 
 /** Plain cells for a CSV export: same columns, same order as the table. */
 export function financeRowsToCells(rows: FinanceListRow[]): unknown[][] {
-  return rows.map((row) => [row.title, row.flowLabel, row.status, row.dateLabel || '', [row.note, row.financeLine].filter(Boolean).join(' · '), row.amountLabel || ''])
+  return rows.map((row) => [row.title, row.flowLabel, row.step ? `${row.status} · ${row.step}` : row.status, row.dateLabel || '', [row.note, row.financeLine].filter(Boolean).join(' · '), row.amountLabel || ''])
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -67,6 +69,7 @@ export const FINANCE_SORTS: Record<string, SortValue<FinanceListRow>> = {
   item: (row) => row.title,
   type: (row) => row.flowLabel,
   status: (row) => row.status,
+  step: (row) => row.step || '',
   date: (row) => row.dateValue || financeDateKey(row.dateLabel),
   amount: (row) => row.amountValue ?? financeAmountValue(row.amountLabel),
 }
@@ -77,6 +80,7 @@ export function FinanceListCard({
   flowColor,
   status,
   statusColor = 'gray',
+  step,
   flag,
   dateLabel,
   note,
@@ -97,6 +101,7 @@ export function FinanceListCard({
             <Badge size="sm" color={statusColor} variant="light">{status}</Badge>
             {dateLabel && <Text size="xs" c="dimmed">{dateLabel}</Text>}
           </Group>
+          {step && <Text size="xs" fw={500} mt={4}>{step}</Text>}
           {note && <Text size="xs" c="dimmed" mt={2} lineClamp={2}>{note}</Text>}
           {financeLine && <Text size="xs" c="dimmed" mt={2} lineClamp={2}>{financeLine}</Text>}
           {extra}
@@ -120,7 +125,10 @@ const BADGE_MIN = 112
  */
 const badgeStyles = { root: { maxWidth: 'none' }, label: { overflow: 'visible' } } as const
 
-function financeColumns(noteLabel: string, dateTitle: string): Array<DataColumn<FinanceListRow>> {
+function financeColumns(noteLabel: string, dateTitle: string, withStep = false): Array<DataColumn<FinanceListRow>> {
+  const stepColumn: Array<DataColumn<FinanceListRow>> = withStep
+    ? [{ key: 'step', title: 'Step', sortable: true, minWidth: 150, render: (row) => <Text size="xs">{row.step || '—'}</Text> }]
+    : []
   return [
     { key: 'item', title: 'Item', sortable: true, sticky: true, maxWidth: 180, render: (row) => <Text size="sm" fw={600} truncate>{row.title}</Text> },
     {
@@ -144,6 +152,7 @@ function financeColumns(noteLabel: string, dateTitle: string): Array<DataColumn<
         </Group>
       ),
     },
+    ...stepColumn,
     { key: 'date', title: dateTitle, sortable: true, firstDir: 'desc', nowrap: true, render: (row) => <Text size="xs" c="dimmed">{row.dateLabel || '—'}</Text> },
     {
       key: 'note',
@@ -193,7 +202,7 @@ export function FinanceListRows({
   return (
     <DataTable
       rows={items}
-      columns={financeColumns(noteLabel, dateTitle)}
+      columns={financeColumns(noteLabel, dateTitle, rows.some((row) => Boolean(row.step)))}
       rowKey={(row) => row.id}
       view={view}
       renderCard={({ id: _id, ...row }) => <FinanceListCard {...row} />}

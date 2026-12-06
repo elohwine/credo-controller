@@ -1,3 +1,15 @@
+import {
+  invoiceKeptLine,
+  invoiceProviders,
+  jobClientInvoiceOf,
+  jobSignedOff,
+  outsideInvoiceAfterReportWords,
+  outsideInvoiceAfterSignOffWords,
+  outsideInvoiceRecordWords,
+  storeOrderWaitingForReport,
+} from '../../src/config/jobClientInvoice'
+import { editionInvoicesKeptOutside } from '../../src/config/productEdition'
+
 export type FieldStageOutcome = { status: 'done' | 'active' | 'pending' | 'skipped' | 'held'; note: string }
 
 export function isOrganisationJobRecord(type: string, info?: { holderScope?: string }): boolean {
@@ -45,7 +57,10 @@ export function jobClientWait(
   return undefined
 }
 
-export function clientInvoiceOutcome(output: any): FieldStageOutcome {
+export function clientInvoiceOutcome(output: any, input?: any): FieldStageOutcome {
+  const recorded = jobClientInvoiceOf(output)
+  if (recorded) return { status: 'done', note: invoiceKeptLine(recorded.provider, recorded.number) }
+  const jobInput = { ...(output?.workflowInput || {}), ...(input || {}) }
   const bill = output?.clientBill
   const collection = output?.startedWorkflows?.['tpl-payment-collection']
   const wait = jobClientWait(output)
@@ -93,12 +108,17 @@ export function clientInvoiceOutcome(output: any): FieldStageOutcome {
     return { status: 'skipped', note: `Invoice not sent: ${collection.reason || 'billing workflow skipped'}` }
   if (collection?.runId)
     return { status: 'active', note: 'Billing workflow started; invoice delivery is not yet confirmed' }
+  if (editionInvoicesKeptOutside() && invoiceProviders().length > 0) {
+    if (storeOrderWaitingForReport(jobInput, output)) return { status: 'pending', note: outsideInvoiceAfterReportWords() }
+    if (jobSignedOff(output)) return { status: 'active', note: outsideInvoiceRecordWords() }
+    return { status: 'pending', note: outsideInvoiceAfterSignOffWords() }
+  }
   return { status: 'pending', note: 'Client invoice has not been sent' }
 }
 
-export function fieldStageOutcome(key: string, output: any): FieldStageOutcome | undefined {
+export function fieldStageOutcome(key: string, output: any, input?: any): FieldStageOutcome | undefined {
   if (!output) return undefined
-  if (key === 'CLIENT_INVOICE') return clientInvoiceOutcome(output)
+  if (key === 'CLIENT_INVOICE') return clientInvoiceOutcome(output, input)
   if (key === 'RECONCILED') {
     const wait = jobClientWait(output)
     if (wait) return { status: wait.failed ? 'held' : 'active', note: wait.note }

@@ -58,6 +58,8 @@ import JobHandoffsPanel, { RequestMaterials, useJobBillingNavigation, useRelated
 import { handoffLinks } from '../../../shared/relatedWork'
 import JobAuditTrailPanel from './JobAuditTrailPanel'
 import JobPriceModal from './JobPriceModal'
+import { OutsideInvoiceSheet } from '../../../shared/operations/OutsideInvoiceSheet'
+import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../../src/config/jobClientInvoice'
 import WorkerJobSteps from './WorkerJobSteps'
 import {
   buildJobAuditTrail,
@@ -241,6 +243,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
   const [editOpen, setEditOpen] = useState(false)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
@@ -313,7 +316,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
     await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release from the money person',
-    await_job_price: 'An owner or admin to set the price and how the client pays',
+    await_job_price: jobClientInvoiceOf(state)
+      ? ''
+      : outsideInvoiceWaitFor('await_job_price') || 'An owner or admin to set the price and how the client pays',
   }
   const priceState = jobPriceState({ ...job, input })
   const canSetPrice = canReassign && priceState.canSet
@@ -703,7 +708,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     >
       <Stack gap="sm" mb="md">
         {isPracticeJob(input) && <PracticeJobBanner />}
-        {job?.status === 'paused' && <Text fw={600}>Next step</Text>}
+        {job?.status === 'paused' && (childWait || waitingFor[pauseReason]) && (
+          <Text fw={600}>Next step</Text>
+        )}
         {job?.status === 'paused' && (childWait || waitingFor[pauseReason]) && (
           <Text size="sm" c="dimmed">
             Waiting for:{' '}
@@ -909,7 +916,18 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               refreshKey={job}
               canNote={jobOffice}
             />
-            <JobAuditTrailPanel trail={auditTrail} showSteps={false} />
+            <JobAuditTrailPanel
+              trail={auditTrail}
+              showSteps={false}
+              loadPackFile={
+                operations
+                  ? async (file) => {
+                      const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
+                      return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
+                    }
+                  : undefined
+              }
+            />
           </Stack>
         </Tabs.Panel>
 
@@ -1085,7 +1103,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             <Card withBorder radius="md">
               <StageActorTimeline
                 caption={jobWorkLine(input) || undefined}
-                stages={feptStages(String(state?.workflowStage || state?.stage || job?.status || ''), state)}
+                stages={feptStages(String(state?.workflowStage || state?.stage || job?.status || ''), state, input)}
                 actors={fieldActors}
                 people={namedPeople}
                 assigneeName={assigneeName}
@@ -1120,6 +1138,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                       onChanged={onRefresh}
                     />
                   ) : null,
+                  CLIENT_INVOICE:
+                    job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state }) ? (
+                      <Button variant="light" radius="xl" mt={6} onClick={() => setInvoiceOpen(true)}>
+                        {state.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                      </Button>
+                    ) : null,
                 }}
               />
             </Card>
@@ -1584,6 +1608,17 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         </Button>
       </Group>
 
+      {job?.id && operations && jobOffice && (
+        <OutsideInvoiceSheet
+          opened={invoiceOpen}
+          onClose={() => setInvoiceOpen(false)}
+          surface="portal"
+          runId={String(job.id)}
+          api={operations}
+          notify={notify}
+          onSaved={onRefresh}
+        />
+      )}
       {job?.id && operations && seesWholeJob && (
         <StageEditSheet
           opened={editOpen}

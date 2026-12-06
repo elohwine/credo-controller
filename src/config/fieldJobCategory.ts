@@ -3,6 +3,7 @@
  * the store file, the attendant file and the schedule check.
  */
 import { failedVisitsOf, openFailedVisit } from './failedVisit'
+import { invoiceKeptLine, jobClientInvoiceOf, pausedOutsideInvoiceLabel } from './jobClientInvoice'
 
 export type FieldJobCategory =
   | 'pending'
@@ -122,6 +123,61 @@ export function fieldJobCategory(job: FieldJobRunLike): FieldJobCategory {
     return 'active'
   }
   return 'pending'
+}
+
+/**
+ * What a paused field job is waiting for, in a few words (keyed by the run's pauseReason).
+ * The job board, the job drawer and the phone lists all read this one map.
+ */
+export const FIELD_JOB_WAITING_LABEL: Record<string, string> = {
+  await_site_inspection: 'Site inspection',
+  await_risk_assessment: 'Worker safety check',
+  await_assignment: 'Someone to be chosen for the job',
+  await_worker_start: 'Worker to start',
+  await_arrival: 'Worker arrival',
+  await_evidence_before: 'Before photos',
+  await_evidence_concealed: 'Photo before work is covered',
+  await_evidence_after: 'After photos',
+  await_evidence_receipt: 'Receipts for materials',
+  await_completion_review: 'Work review',
+  await_attendance_report: 'Contractor attendance report (signed off)',
+  await_acknowledgement: 'Sign-off',
+  await_job_price: 'The price for the client',
+  await_payout_release: 'Worker payout',
+}
+
+/**
+ * The step an open job is on, in plain words, for the Step column and the line under the status
+ * badge ("In progress" says where the job is in the list; this says what it is doing). Nothing for a
+ * job nobody has been given, one that needs attention, or one that is finished: their badge says it all.
+ */
+export function fieldJobStep(job: FieldJobRunLike): string | undefined {
+  const category = fieldJobCategory(job)
+  if (category === 'pending' || !OPEN_FIELD_JOB_CATEGORIES.has(category)) return undefined
+  const state = job.output || {}
+  const status = String(job.status || '').toLowerCase()
+  const stage = String(state.workflowStage || state.stage || '').toUpperCase()
+  const pause = String(state.pauseReason || '').toLowerCase()
+  const outside = status === 'paused' ? pausedOutsideInvoiceLabel(pause) : undefined
+  if (outside) {
+    const invoice = jobClientInvoiceOf(state)
+    return invoice ? invoiceKeptLine(invoice.provider, invoice.number) : outside
+  }
+  if (status === 'paused' && FIELD_JOB_WAITING_LABEL[pause]) return `Waiting: ${FIELD_JOB_WAITING_LABEL[pause]}`
+  if (
+    category === 'on_hold' &&
+    Array.isArray(state.checkpointBlocks) &&
+    state.checkpointBlocks.some((hold: any) => hold?.checkpoint === 'risk_assessment' && holdIsLive(hold?.status))
+  ) {
+    return 'Waiting: Worker safety check'
+  }
+  // Running between two waits: say how far the work has got.
+  if (state.evidenceAfter?.evidenceHash || state.evidence?.after?.evidenceHash) return 'After photos taken'
+  if (state.evidenceBefore?.evidenceHash || state.evidence?.before?.evidenceHash) return 'Work in progress'
+  if (state.checkpoints?.arrival?.status === 'completed') return 'On site'
+  if (stage === 'IN_PROGRESS') return 'Job started'
+  if (stage === 'ASSIGNED') return `Waiting: ${FIELD_JOB_WAITING_LABEL.await_worker_start}`
+  return undefined
 }
 
 const FIELD_JOB_STAGES = new Set([

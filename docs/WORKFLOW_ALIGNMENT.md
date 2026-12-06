@@ -1,3 +1,30 @@
+## 2026-12-05 — A job records the invoice made outside, and which provider made it
+
+Field jobs, on the website and the phone. Purchases, supplier bills, school fees, counter sales, collection plans and payroll are unchanged. Sending an invoice from here to Xero is unchanged.
+
+- While customer invoices stay in outside software, the office does not raise a bill on the job. On the Client invoice step they record which provider made the invoice, its number and the PDF. The provider's invoice id is optional. Saving does not move the job. The step then says "In Xero as INV-0042" (the provider's own name) and the PDF opens in the viewer as "Invoice from Xero". The worker can open it. Only the office can record or change it. A change is listed under History, in Changes.
+- Nothing is hard-coded to Xero. "Made in" is a choice of the accounts systems this edition offers for client invoices (`invoiceProviders()` in `src/config/jobClientInvoice.ts`, the client-invoicing row of "Who keeps what", minus "Kept here"). SGK offers Xero. The server refuses a provider that is not on that list. The record (`clientInvoice.provider`) and the PDF both keep the provider. While that invoice is still missing, the job says "Waiting: Xero invoice" and the next step asks the office to record it. Once it is recorded, the same places say "In Xero as INV-0042" and stop asking for it, including the phone Inbox step line.
+- A store order still waits for the attendance report before that step asks for the invoice.
+- The evidence pack on the job includes the photos, that invoice PDF, and the files that came with the email. A later live link writes the same invoice record (`source: connected`), so the pack does not change.
+
+## 2026-12-05 — A phone can open a file in another app
+
+Field jobs, on the phone. The website, purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- A PDF or picture still opens inside the app. On the phone the viewer adds Open with another app, which asks Android which app to use (Word, Copilot, Drive, or another). The website keeps Save a copy. This needs the 1.0.56 install; a phone already on 1.0.55 does not have the chooser until that install.
+
+## 2026-12-05 — A job list shows the step, not only "In progress"
+
+Field jobs, on the website and the phone. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- The Jobs table and the job cards keep the status word (In progress, Assigned, and the rest) and add the step the job is on: "Waiting: Worker arrival", "Waiting: Work review", "After photos taken". The same line is on Home, the calendar, the store file and the phone Jobs list. A job nobody has been given, and a finished job, keep their status word only.
+
+## 2026-12-05 — The purchase order code waits for the file
+
+Field jobs, on the website and the phone. Purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- The code on the purchase order sits under the photos. A large purchase order is read after it has arrived, so the code is shown even when the download takes longer than a minute. Opening the purchase order still draws it inside the app. The same wait covers Open on that file.
+
 ## 2026-12-04 — On SGK, getting started says staff card
 
 Sign-in and the getting-started guide. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.

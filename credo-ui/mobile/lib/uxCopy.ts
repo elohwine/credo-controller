@@ -1,4 +1,13 @@
 import { fieldStageOutcome, jobClientWait } from '../../shared/fieldJobOutcomes'
+import { FIELD_JOB_WAITING_LABEL } from '../../../src/config/fieldJobCategory'
+import {
+  invoiceKeptLine,
+  invoiceProviders,
+  jobClientInvoiceOf,
+  outsideInvoiceRecordWords,
+  pausedOutsideInvoiceLabel,
+} from '../../../src/config/jobClientInvoice'
+import { editionInvoicesKeptOutside } from '../../../src/config/productEdition'
 
 export { PRACTICE_JOB_NOTICE, PRACTICE_JOB_STEPS } from '../../shared/operations/practiceJobCopy'
 
@@ -116,22 +125,7 @@ export function toFeptStageLabel(stage: string): string {
 }
 
 /** What a paused field job is waiting for, in a few words. Same words as the portal job board. */
-export const FEPT_WAITING_LABEL: Record<string, string> = {
-  await_site_inspection: 'Site inspection',
-  await_risk_assessment: 'Worker safety check',
-  await_assignment: 'Someone to be chosen for the job',
-  await_worker_start: 'Worker to start',
-  await_arrival: 'Worker arrival',
-  await_evidence_before: 'Before photos',
-  await_evidence_concealed: 'Photo before work is covered',
-  await_evidence_after: 'After photos',
-  await_evidence_receipt: 'Receipts for materials',
-  await_completion_review: 'Work review',
-  await_attendance_report: 'Contractor attendance report (signed off)',
-  await_acknowledgement: 'Sign-off',
-  await_job_price: 'The price for the client',
-  await_payout_release: 'Worker payout',
-}
+export const FEPT_WAITING_LABEL: Record<string, string> = FIELD_JOB_WAITING_LABEL
 
 /**
  * Badge text for a field job. A paused job says what it is waiting for (so "after photos
@@ -142,6 +136,12 @@ export function fieldJobStatusLabel(status: unknown, stage: unknown, pauseReason
   if (wait) return wait.label
   const runStatus = String(status || '').toLowerCase()
   const pause = String(pauseReason || '').toLowerCase()
+  if (runStatus === 'paused') {
+    const recorded = jobClientInvoiceOf(output)
+    if (recorded) return invoiceKeptLine(recorded.provider, recorded.number)
+  }
+  const outside = pausedOutsideInvoiceLabel(pause)
+  if (outside) return outside
   if (runStatus === 'paused' && FEPT_WAITING_LABEL[pause]) return `Waiting: ${FEPT_WAITING_LABEL[pause]}`
   if (runStatus === 'failed') return 'Needs attention'
   const key = normalizeStage(String(stage || ''))
@@ -606,6 +606,17 @@ export function jobPriceState(run: any): JobPriceState {
   const output = run?.output || {}
   const status = String(run?.status || '').toLowerCase()
   const billOut = Boolean(output.clientBill?.linkId)
+  if (editionInvoicesKeptOutside() && invoiceProviders().length > 0 && !billOut) {
+    const invoice = jobClientInvoiceOf(output)
+    return {
+      canSet: false,
+      waiting: false,
+      line: invoice
+        ? invoiceKeptLine(invoice.provider, invoice.number)
+        : `${outsideInvoiceRecordWords()} Use the client invoice step.`,
+      action: invoice ? 'Change the invoice' : 'Attach the invoice',
+    }
+  }
   const waiting = status === 'paused' && output.pauseReason === 'await_job_price'
   const amount = Number(input.amount)
   const priced = Number.isFinite(amount) && amount > 0
@@ -636,6 +647,8 @@ export interface StepRequiredInput {
   module?: string
   platformRequestId?: string
   workflowRequestId?: string
+  /** Job output, so a recorded outside invoice is not still asked for. */
+  output?: unknown
 }
 
 /**
@@ -661,6 +674,10 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   const pause = String(input.pauseReason || '')
     .trim()
     .toLowerCase()
+  if (pausedOutsideInvoiceLabel(pause)) {
+    if (jobClientInvoiceOf(input.output)) return undefined
+    return 'Attach the invoice'
+  }
   if (pause && STEP_REQUIRED_BY_PAUSE[pause]) return STEP_REQUIRED_BY_PAUSE[pause]
   const itemType = String(input.itemType || '').toLowerCase()
   if (input.sourceType === 'workflow_vc_offer') return 'Keep the record'
@@ -968,7 +985,7 @@ function jobCheckpointDone(output: any, name: string): boolean {
   return status === 'completed' || status === 'waived'
 }
 
-export function feptStages(stage?: string, output?: any): JobStageView[] {
+export function feptStages(stage?: string, output?: any, input?: any): JobStageView[] {
   const idx = jobEngineIndex(stage)
   const afterDone = idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
   const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone
@@ -1003,7 +1020,7 @@ export function feptStages(stage?: string, output?: any): JobStageView[] {
     .map((key) => byKey.get(key))
     .filter((item): item is Omit<JobStageView, 'status'> => Boolean(item))
   return stages.map((item) => {
-    const outcome = fieldStageOutcome(item.key, output)
+    const outcome = fieldStageOutcome(item.key, output, input)
     if (outcome) return { ...item, ...outcome }
     if (done[item.key]) return { ...item, status: 'done' }
     if (!activeAssigned) {

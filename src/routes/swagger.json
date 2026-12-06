@@ -11425,9 +11425,9 @@
 			"StageAttachmentPurpose": {
 				"type": "string",
 				"enum": [
-					"po"
-				],
-				"nullable": false
+					"po",
+					"outside_invoice"
+				]
 			},
 			"StageAttachment": {
 				"description": "A file the office adds to one step of a job for someone who could not add it themselves:\na photo, a purchase order, a receipt. It sits on the step's timeline next to what the worker\nadded, with who added it. Read by the server, the website and the phone.",
@@ -11464,7 +11464,11 @@
 					},
 					"purpose": {
 						"$ref": "#/components/schemas/StageAttachmentPurpose",
-						"description": "`po` when the office added the client's purchase order or work order. Absent on every older file."
+						"description": "`po` for the purchase order. `outside_invoice` for the client invoice made in the accounts software. Absent on every older file."
+					},
+					"provider": {
+						"type": "string",
+						"description": "The provider that made an `outside_invoice` (Xero, and any other later)."
 					},
 					"addedBy": {
 						"type": "string"
@@ -11557,6 +11561,93 @@
 					"stage",
 					"files"
 				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"InvoiceProvider": {
+				"$ref": "#/components/schemas/Exclude_ConnectedProvider.native_",
+				"description": "Any provider that is not this platform."
+			},
+			"Exclude_ConnectedProvider.native_": {
+				"$ref": "#/components/schemas/InvoiceProvider",
+				"description": "Exclude from T those types that are assignable to U"
+			},
+			"JobClientInvoice": {
+				"properties": {
+					"source": {
+						"type": "string",
+						"enum": [
+							"manual",
+							"connected"
+						],
+						"description": "`manual` when someone typed it. `connected` when a live link wrote it."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/InvoiceProvider",
+						"description": "The provider that made the invoice."
+					},
+					"number": {
+						"type": "string",
+						"description": "The invoice number people see, such as INV-0042."
+					},
+					"externalId": {
+						"type": "string",
+						"description": "The provider's own id for the invoice, when it is known."
+					},
+					"attachmentId": {
+						"type": "string"
+					},
+					"filename": {
+						"type": "string"
+					},
+					"recordedBy": {
+						"type": "string"
+					},
+					"recordedAt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"source",
+					"provider",
+					"number",
+					"attachmentId",
+					"recordedBy",
+					"recordedAt"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"OutsideInvoiceFile": {
+				"properties": {
+					"dataUrl": {
+						"type": "string"
+					},
+					"fileName": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"dataUrl"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"OutsideInvoiceInput": {
+				"properties": {
+					"provider": {
+						"type": "string"
+					},
+					"number": {
+						"type": "string"
+					},
+					"externalId": {
+						"type": "string"
+					},
+					"file": {
+						"$ref": "#/components/schemas/OutsideInvoiceFile"
+					}
+				},
 				"type": "object",
 				"additionalProperties": false
 			},
@@ -18962,6 +19053,10 @@
 					"category": {
 						"$ref": "#/components/schemas/FieldJobCategory"
 					},
+					"step": {
+						"type": "string",
+						"description": "The step an open job is on, in plain words (`fieldJobStep`)."
+					},
 					"callOut": {
 						"type": "boolean"
 					},
@@ -20422,6 +20517,10 @@
 					"category": {
 						"$ref": "#/components/schemas/JobRegisterCategory"
 					},
+					"step": {
+						"type": "string",
+						"description": "The step an open job is on, in plain words (`fieldJobStep`). Missing for jobs nobody has yet or that are finished."
+					},
 					"storeNumber": {
 						"type": "string"
 					},
@@ -20728,6 +20827,10 @@
 					},
 					"category": {
 						"$ref": "#/components/schemas/JobRegisterCategory"
+					},
+					"step": {
+						"type": "string",
+						"description": "The step an open job is on, in plain words (`fieldJobStep`)."
 					},
 					"scheduledDate": {
 						"type": "string"
@@ -38672,6 +38775,69 @@
 						"application/json": {
 							"schema": {
 								"$ref": "#/components/schemas/StageAttachmentInput"
+							}
+						}
+					}
+				}
+			}
+		},
+		"/workflows/runs/{runId}/client-invoice": {
+			"post": {
+				"operationId": "RecordClientInvoice",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/JobClientInvoice"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Record the invoice made outside on this job: the provider, the number and the PDF. The office only.\nIt does not raise a bill here and it does not move the job.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/OutsideInvoiceInput"
 							}
 						}
 					}

@@ -3,7 +3,7 @@ import { Box, Button, Center, CopyButton, Drawer, Group, Image, Loader, Modal, P
 import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 
-import { fetchFileForOpen, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
+import { fetchFileForOpen, openWithAnotherApp, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
 import { bytesFromBase64, findPdfQr, isPdf, pdfThumbnail, renderPdfPages } from './pdfPages'
 
 type Surface = 'portal' | 'phone'
@@ -153,6 +153,7 @@ function PdfPagesView({ file }: { file: ShownFile }) {
  */
 export function FileViewerHost({ surface }: { surface: Surface }) {
   const [file, setFile] = useState<ShownFile | null>(null)
+  const [openingWith, setOpeningWith] = useState(false)
   useEffect(() => setInAppFileViewer(setFile), [])
   const pdf = file ? isPdf(file.mediaType, file.filename) : false
   return (
@@ -170,6 +171,20 @@ export function FileViewerHost({ surface }: { surface: Surface }) {
                 Save a copy
               </Button>
             </Group>
+          )}
+          {surface === 'phone' && (
+            <Button
+              variant="light"
+              radius="xl"
+              mih={48}
+              loading={openingWith}
+              onClick={() => {
+                setOpeningWith(true)
+                void openWithAnotherApp(file).finally(() => setOpeningWith(false))
+              }}
+            >
+              Open with another app
+            </Button>
           )}
         </Stack>
       )}
@@ -336,8 +351,11 @@ export function PoQrCode({
       let read = 0
       for (const source of sources.slice(0, 3)) {
         try {
+          // Wait for the same download as the preview. A large purchase order can take longer than
+          // the Open button is willing to wait, and giving up here left the code missing after the
+          // file had arrived.
           const text = await findPdfQr(source.key, async () =>
-            bytesFromBase64((await fetchFileForOpen(loadOnce(source))).dataBase64),
+            bytesFromBase64((await loadOnce(source)).dataBase64),
           )
           read += 1
           if (text) {

@@ -207,6 +207,7 @@ An organisation keeps Xero, SenseHR or Zoho Books and moves one job at a time to
   names it, a connected Zoho Books holds customer invoices, and anything else is "Kept here". An import
   never overwrites a choice the owner made. Payroll kept here carries the note "Pay runs here do not
   file with HMRC. Keep a recognised payroll product for that."
+- **Invoices made outside, attached to a job.** Until a live link writes them, the office records on a field job's Client invoice step which provider made the invoice, its number and the PDF (`POST /api/workflows/runs/{runId}/client-invoice`, `clientInvoice` on the job). Providers come from the client-invoicing row of Who keeps what, so any provider added there is offered without a code change on the screens.
 - **Record links.** Every imported row is linked: outside id (Xero invoice number, SenseHR employee
   number or email, absence key) to the record here (customer obligation, supplier bill, job history,
   employee, leave booking, absence). Each link is `linked` or `failed` with the last error and a count.

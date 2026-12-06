@@ -6,6 +6,7 @@ import { Center, Loader, MantineProvider, localStorageColorSchemeManager, v8CssV
 import { Notifications } from '@mantine/notifications'
 import { MilestoneHost } from '@/components/feedback/Milestone'
 import { FileViewerHost } from '../../shared/FileViewer'
+import { registerNativeFileOpener } from '@/lib/openWith'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { AppUpdateSheet } from '@/components/AppUpdateSheet'
 import { registerAndroidPush } from '@/lib/androidPush'
@@ -236,6 +237,7 @@ export default function App({ Component, pageProps, router }: AppProps) {
   // from them would not match it. Pages draw only after the app has mounted on the device.
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
+  useEffect(() => registerNativeFileOpener(), [])
   useEffect(() => {
     if (!mounted || !Capacitor.isNativePlatform()) return
     const frame = window.requestAnimationFrame(() => {

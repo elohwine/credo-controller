@@ -27,6 +27,7 @@ import {
   fieldJobCategory,
   fieldJobInput,
   fieldJobPriority,
+  fieldJobStep,
   fieldJobUrgent,
   type FieldJobCategory,
   type FieldJobPriority,
@@ -79,6 +80,8 @@ export interface JobSummary {
   branch?: string
   priority?: FieldJobPriority
   category: FieldJobCategory
+  /** The step an open job is on, in plain words (`fieldJobStep`). */
+  step?: string
   callOut: boolean
   assigneeId?: string
   vanId?: string
@@ -400,6 +403,7 @@ export class OperationsRegisterService {
         branch: clean(input.branch || input.importedDetails?.branch, 100) || undefined,
         priority: fieldJobPriority(run),
         category: fieldJobCategory(run),
+        ...(fieldJobStep(run) ? { step: fieldJobStep(run) } : {}),
         callOut: fieldJobUrgent(run),
         assigneeId: fieldJobAssigneeId(run) || undefined,
         vanId: vanId || undefined,

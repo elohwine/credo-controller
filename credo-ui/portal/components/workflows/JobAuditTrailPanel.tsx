@@ -70,7 +70,20 @@ function stageLines(step: AuditStep, extra: string[] = []): string[] {
     return lines;
 }
 
-export default function JobAuditTrailPanel({ trail, compact = false, embedded = false, subject: subjectProp, defaultView = 'timeline', showSteps = true }: { trail: JobAuditTrail; compact?: boolean; embedded?: boolean; /** Overrides the trail's own subject. */ subject?: AuditSubject; /** A job's History opens on the table; its Details tab already shows the steps as a timeline. */ defaultView?: 'timeline' | 'table'; /** History leaves the step list off. Details already shows it. */ showSteps?: boolean }) {
+function packFiles(trail: JobAuditTrail) {
+    return (trail.added || []).flatMap((file) => {
+        const item = file.item
+        if (!item.href && !item.intakeFile) return []
+        return [{
+            name: item.label,
+            step: file.stage === 'CLIENT_INVOICE' ? 'Client invoice' : 'Attachment from the email',
+            src: item.href,
+            intake: item.intakeFile,
+        }]
+    })
+}
+
+export default function JobAuditTrailPanel({ trail, compact = false, embedded = false, subject: subjectProp, defaultView = 'timeline', showSteps = true, loadPackFile }: { trail: JobAuditTrail; compact?: boolean; embedded?: boolean; /** Overrides the trail's own subject. */ subject?: AuditSubject; /** A job's History opens on the table; its Details tab already shows the steps as a timeline. */ defaultView?: 'timeline' | 'table'; /** History leaves the step list off. Details already shows it. */ showSteps?: boolean; /** Loads an emailed file into the evidence pack. */ loadPackFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string> }) {
     const subject: AuditSubject = subjectProp || trail.subject || 'job';
     const words = AUDIT_SUBJECT_WORDS[subject];
     const closeout = closeoutSummary(trail);
@@ -87,6 +100,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
     const [fileBusy, setFileBusy] = useState<'photo' | 'pack' | null>(null);
     const [fileNote, setFileNote] = useState<{ color: 'red' | 'dimmed'; text: string } | null>(null);
     const photoCount = evidencePhotos(trail).length;
+    const fileCount = packFiles(trail).length;
 
     const auditRows = () => tableRows.map((row) => ({
             step: row.event,
@@ -126,12 +140,12 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
         setFileBusy('pack');
         setFileNote(null);
         try {
-            const pack = await buildEvidencePack(trail, auditCsv());
+            const pack = await buildEvidencePack({ ...trail, files: packFiles(trail) }, auditCsv(), fetch, loadPackFile);
             const name = exportFileName(`${trail.reference || subject}-evidence`, 'zip');
             await saveBinaryExport(name, EXPORT_MIME.zip, pack.bytes, () => bytesToBase64(pack.bytes));
             setFileNote(pack.missing.length
                 ? { color: 'red', text: `Saved ${pack.photoCount} photos. Could not load: ${pack.missing.join(', ')}.` }
-                : { color: 'dimmed', text: `Evidence pack saved: ${pack.photoCount} photos, audit table and photo list.` });
+                : { color: 'dimmed', text: `Evidence pack saved: ${pack.photoCount} photos${pack.fileCount ? `, ${pack.fileCount} files` : ''}, audit table and photo list.` });
         } catch (error: any) {
             setFileNote({ color: 'red', text: error?.message || 'The evidence pack could not be made.' });
         } finally {
@@ -174,6 +188,13 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
                 </Alert>
             )}
 
+            {!showSteps && canExport && (photoCount > 0 || fileCount > 0) && (
+                <Group justify="flex-end">
+                    <Button size="xs" variant="default" leftSection={<IconFileZip size={14} />} loading={fileBusy === 'pack'} disabled={fileBusy === 'photo'} onClick={() => void downloadEvidencePack()}>
+                        Evidence pack
+                    </Button>
+                </Group>
+            )}
             <Card withBorder radius="md" padding={compact ? 'sm' : 'md'}>
                 <Text fw={600} size="sm" mb="xs">People on this {words.noun}</Text>
                 {trail.people.length === 0 ? (
@@ -210,7 +231,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
                     <Group gap="xs">
                         {canExport && <Button size="xs" variant="default" onClick={() => downloadAudit('csv')}>Export CSV</Button>}
                         {canExport && <Button size="xs" variant="default" onClick={() => downloadAudit('json')}>Export JSON</Button>}
-                        {canExport && photoCount > 0 && (
+                        {canExport && (photoCount > 0 || fileCount > 0) && (
                             <Button size="xs" variant="default" leftSection={<IconFileZip size={14} />} loading={fileBusy === 'pack'} disabled={fileBusy === 'photo'} onClick={() => void downloadEvidencePack()}>
                                 Evidence pack
                             </Button>

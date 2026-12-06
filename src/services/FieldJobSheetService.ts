@@ -40,6 +40,16 @@ import {
   type StageAttachmentInput,
   type StageAttachmentResult,
 } from '../config/stageAttachment'
+import {
+  checkedInvoiceId,
+  checkedInvoiceNumber,
+  checkedInvoiceProvider,
+  invoiceKeptLine,
+  invoiceProviderLabel,
+  jobClientInvoiceOf,
+  type JobClientInvoice,
+  type OutsideInvoiceInput,
+} from '../config/jobClientInvoice'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
 
@@ -379,6 +389,79 @@ export class FieldJobSheetService {
     }
     const after = finished ? this.openRun(runId, orgTenantId).state : state
     return { attachments: stageAttachmentsOf(after), added: fresh.length, finished, ...(stepError ? { stepError } : {}) }
+  }
+
+  /**
+   * Record the client invoice made outside on the client invoice step. The office keeps invoicing in its
+   * accounts software (Xero, or another provider set up for client invoices). This stores which provider made
+   * it, the number and the PDF. It does not raise a bill here and it does not move the job.
+   * A later live link writes the same record with source `connected`.
+   */
+  public recordClientInvoice(orgTenantId: string, runId: string, body: OutsideInvoiceInput, by: string): JobClientInvoice {
+    const { state, input } = this.openRun(runId, orgTenantId)
+    const provider = checkedInvoiceProvider(body?.provider)
+    const label = invoiceProviderLabel(provider)
+    const number = checkedInvoiceNumber(body?.number)
+    const externalId = checkedInvoiceId(body?.externalId)
+    const match = /^data:(application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(body?.file?.dataUrl || ''))
+    if (!match) throw new Error(`Choose the invoice PDF from ${label}.`)
+    const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
+    if (bytes.length === 0) throw new Error('The invoice PDF is empty. Choose it again.')
+    if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('The invoice PDF must be 8 MB or smaller.')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const previous = jobClientInvoiceOf(state)
+    const filename = clean(body?.file?.fileName, 160) || `${number}.pdf`
+    const recordedAt = new Date().toISOString()
+    const attachment: StageAttachment = {
+      id: randomUUID(),
+      stage: 'CLIENT_INVOICE',
+      kind: 'document',
+      fileUri: `data:application/pdf;base64,${bytes.toString('base64')}`,
+      fileName: filename,
+      mimeType: 'application/pdf',
+      sha256,
+      notes: invoiceKeptLine(provider, number),
+      purpose: 'outside_invoice',
+      provider,
+      addedBy: by,
+      addedAt: recordedAt,
+    }
+    const invoice: JobClientInvoice = {
+      source: 'manual',
+      provider,
+      number,
+      ...(externalId ? { externalId } : {}),
+      attachmentId: attachment.id,
+      filename,
+      recordedBy: by,
+      recordedAt,
+    }
+    state.stageAttachments = [
+      ...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'),
+      attachment,
+    ]
+    state.clientInvoice = invoice
+    this.saveState(runId, state)
+    const was = previous?.number
+    workEventService.record({
+      orgTenantId,
+      caseId: runId,
+      caseKind: 'field_job',
+      activity: 'job.step_edited',
+      actorId: by,
+      at: recordedAt,
+      source: 'credo',
+      outsideId: `CLIENT_INVOICE:${randomUUID()}`,
+      detail: was && was !== number ? `${label} invoice ${was} → ${number}` : `${label} invoice ${number} recorded`,
+    })
+    new ReconciliationService().recordEvent(jobEventReference(input, runId), 'CLIENT_INVOICE_RECORDED', 'workflow', {
+      tenantId: orgTenantId,
+      runId,
+      provider,
+      number,
+      by,
+    })
+    return invoice
   }
 }
 

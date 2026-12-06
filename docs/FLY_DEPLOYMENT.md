@@ -29,6 +29,8 @@ Verify the APK's version and signing certificate before sharing it.
 
 2026-12-04 — Android 1.0.55 (56) is the updater shell, signed with the same key. Phones that already have it take later copies from the API, not the Play Store. One install of that build is still by hand. After it, screens publish with `WEB_ONLY=1` and `MOBILE_RELEASE_TOKEN`, and a newer APK shows **Update the app** for one Android confirm. The token stays in the Render dashboard.
 
+2026-12-06 — A job can record the invoice made in the accounts software, and the Jobs list names the step the job is on. Phones already on 1.0.55 take those screens from the web publish. Open with another app is in the phone project and needs the next native install; 1.0.55 does not include that chooser.
+
 The 1.0.38 (39) Android release includes the shared sample-receipt/sharing onboarding
 guide and eight original 1080×1080, 60 fps vector animations. The same guide is included
 in the portal source; deploying Fly's `/app` does not publish the separate portal.

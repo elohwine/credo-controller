@@ -51,6 +51,8 @@ export interface JobSummary {
   /** When the job was closed, if it is finished. */
   completedAt?: string
   category: JobCategory
+  /** The step an open job is on, in plain words. */
+  step?: string
   callOut: boolean
   assigneeId?: string
   vanId?: string
@@ -164,6 +166,8 @@ export interface JobRegisterRow {
   reference: string
   source: JobSource
   category: JobRegisterCategory
+  /** The step an open job is on, in plain words. Missing for a job nobody has yet or one that is finished. */
+  step?: string
   storeNumber?: string
   poNumber?: string
   clientName?: string
@@ -232,6 +236,8 @@ export interface NamedJob {
   location?: string
   description: string
   category: JobRegisterCategory
+  /** The step an open job is on, in plain words. */
+  step?: string
   scheduledDate?: string
   workerName?: string
   receivedAt: string
@@ -1253,6 +1259,15 @@ export function operationsApi(backend: string, token: string | null | undefined)
     /** A photo, PO or receipt added to one step for someone who could not add it. */
     attachToStage: (runId: string, body: StageAttachmentInput) =>
       call<StageAttachmentResult>(`/workflows/runs/${encodeURIComponent(runId)}/attachments`, { method: 'POST', body }),
+    /** The invoice made outside: provider, number and PDF on the job. Does not raise a bill here. */
+    recordClientInvoice: (
+      runId: string,
+      body: { provider?: string; number: string; externalId?: string; file: { dataUrl: string; fileName?: string } },
+    ) =>
+      call<{ number: string }>(`/workflows/runs/${encodeURIComponent(runId)}/client-invoice`, {
+        method: 'POST',
+        body,
+      }),
     createStatusLink: (runId: string) =>
       call<{ url: string; code: string }>(`/workflows/runs/${encodeURIComponent(runId)}/status-link`, {
         method: 'POST',

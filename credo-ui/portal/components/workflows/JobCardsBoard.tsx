@@ -62,6 +62,7 @@ import {
   fieldJobInput,
   fieldJobOnWorkingList,
   fieldJobPriority,
+  fieldJobStep,
   fieldJobUrgent,
   isFieldJobRun,
   type FieldJobCategory as JobCategory,
@@ -126,6 +127,7 @@ const JOB_SORTS: Record<string, SortValue<JobCard>> = {
     received: (job) => jobReceivedAt(job),
     source: (job) => fieldJobSourceLabel(fieldJobSourceOf(fieldJobInput(job))),
     status: (job) => fieldJobCategory(job),
+    step: (job) => fieldJobStep(job) || '',
 }
 
 interface JobCard {
@@ -809,6 +811,13 @@ export default function JobCardsBoard() {
     },
         { key: 'status', title: 'Status', sortable: true, nowrap: true, render: (job) => statusBadge(job) },
         {
+          key: 'step',
+          title: 'Step',
+          sortable: true,
+          minWidth: 160,
+          render: (job) => <Text size="sm">{fieldJobStep(job) || '—'}</Text>,
+        },
+        {
       key: 'action',
       title: 'Action',
       render: (job) => (
@@ -1115,6 +1124,11 @@ export default function JobCardsBoard() {
                                     </Group>
                                     {statusBadge(job)}
                                 </Group>
+                                {fieldJobStep(job) && (
+                                  <Text size="sm" fw={500} mb="xs">
+                                    {fieldJobStep(job)}
+                                  </Text>
+                                )}
 
                                 <Divider my="sm" />
 

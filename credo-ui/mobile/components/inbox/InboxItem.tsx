@@ -72,6 +72,8 @@ export interface InboxItemData {
   workflowStage?: string;
   /** Why a field job is paused. The step line uses this ahead of the coarse stage. */
   pauseReason?: string;
+  /** Workflow output, so a recorded outside invoice is not still asked for. */
+  output?: unknown;
   /** For delegated approval notifications in personal inbox. */
   workflowRequestId?: string;
   workflowRequestType?: string;
@@ -189,7 +191,7 @@ function getStageBadge(item: InboxItemData): { label: string; color: string } {
     const stage = String(item.workflowStage).toUpperCase();
     const pause = String(item.pauseReason || '').trim();
     if (pause) {
-      return { label: fieldJobStatusLabel('paused', stage, pause), color: 'orange' };
+      return { label: fieldJobStatusLabel('paused', stage, pause, item.output), color: 'orange' };
     }
     return {
       label: toFeptStageLabel(stage),

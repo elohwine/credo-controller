@@ -3975,7 +3975,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "StageAttachmentPurpose": {
         "dataType": "refAlias",
-        "type": {"dataType":"enum","enums":["po"],"validators":{}},
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["po"]},{"dataType":"enum","enums":["outside_invoice"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "StageAttachment": {
@@ -3990,6 +3990,7 @@ const models: TsoaRoute.Models = {
             "sha256": {"dataType":"string","required":true},
             "notes": {"dataType":"string"},
             "purpose": {"ref":"StageAttachmentPurpose"},
+            "provider": {"dataType":"string"},
             "addedBy": {"dataType":"string","required":true},
             "addedAt": {"dataType":"string","required":true},
         },
@@ -4024,6 +4025,51 @@ const models: TsoaRoute.Models = {
             "notes": {"dataType":"string"},
             "purpose": {"ref":"StageAttachmentPurpose"},
             "finishStep": {"dataType":"boolean"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "InvoiceProvider": {
+        "dataType": "refAlias",
+        "type": {"ref":"Exclude_ConnectedProvider.native_","validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "Exclude_ConnectedProvider.native_": {
+        "dataType": "refAlias",
+        "type": {"ref":"InvoiceProvider","validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "JobClientInvoice": {
+        "dataType": "refObject",
+        "properties": {
+            "source": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["connected"]}],"required":true},
+            "provider": {"ref":"InvoiceProvider","required":true},
+            "number": {"dataType":"string","required":true},
+            "externalId": {"dataType":"string"},
+            "attachmentId": {"dataType":"string","required":true},
+            "filename": {"dataType":"string"},
+            "recordedBy": {"dataType":"string","required":true},
+            "recordedAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OutsideInvoiceFile": {
+        "dataType": "refObject",
+        "properties": {
+            "dataUrl": {"dataType":"string","required":true},
+            "fileName": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "OutsideInvoiceInput": {
+        "dataType": "refObject",
+        "properties": {
+            "provider": {"dataType":"string"},
+            "number": {"dataType":"string"},
+            "externalId": {"dataType":"string"},
+            "file": {"ref":"OutsideInvoiceFile"},
         },
         "additionalProperties": false,
     },
@@ -6359,6 +6405,7 @@ const models: TsoaRoute.Models = {
             "branch": {"dataType":"string"},
             "priority": {"ref":"FieldJobPriority"},
             "category": {"ref":"FieldJobCategory","required":true},
+            "step": {"dataType":"string"},
             "callOut": {"dataType":"boolean","required":true},
             "assigneeId": {"dataType":"string"},
             "vanId": {"dataType":"string"},
@@ -6828,6 +6875,7 @@ const models: TsoaRoute.Models = {
             "reference": {"dataType":"string","required":true},
             "source": {"ref":"FieldJobSource","required":true},
             "category": {"ref":"JobRegisterCategory","required":true},
+            "step": {"dataType":"string"},
             "storeNumber": {"dataType":"string"},
             "poNumber": {"dataType":"string"},
             "clientName": {"dataType":"string"},
@@ -6909,6 +6957,7 @@ const models: TsoaRoute.Models = {
             "location": {"dataType":"string"},
             "description": {"dataType":"string","required":true},
             "category": {"ref":"JobRegisterCategory","required":true},
+            "step": {"dataType":"string"},
             "scheduledDate": {"dataType":"string"},
             "workerName": {"dataType":"string"},
             "receivedAt": {"dataType":"string","required":true},
@@ -19540,6 +19589,44 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'addStageAttachments',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWorkflowController_recordClientInvoice: Record<string, TsoaRoute.ParameterSchema> = {
+                runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"ref":"OutsideInvoiceInput"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/workflows/runs/:runId/client-invoice',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController)),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController.prototype.recordClientInvoice)),
+
+            async function WorkflowController_recordClientInvoice(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWorkflowController_recordClientInvoice, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WorkflowController>(WorkflowController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'recordClientInvoice',
                 controller,
                 response,
                 next,

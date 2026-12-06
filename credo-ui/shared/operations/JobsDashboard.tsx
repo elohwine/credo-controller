@@ -930,6 +930,11 @@ function NamedJobRow({ job, phone, onOpen }: { job: NamedJob; phone: boolean; on
               {status.label}
             </Badge>
           )}
+          {job.step && (
+            <Text size="xs" fw={500}>
+              {job.step}
+            </Text>
+          )}
           <JobMarkBadges marks={job.marks} />
         </Stack>
       </Group>

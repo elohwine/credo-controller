@@ -15,16 +15,18 @@ export interface StageAttachment {
   mimeType: string
   sha256: string
   notes?: string
-  /** `po` when the office added the client's purchase order or work order. Absent on every older file. */
+  /** `po` for the purchase order. `outside_invoice` for the client invoice made in the accounts software. Absent on every older file. */
   purpose?: StageAttachmentPurpose
+  /** The provider that made an `outside_invoice` (Xero, and any other later). */
+  provider?: string
   addedBy: string
   addedAt: string
 }
 
-export type StageAttachmentPurpose = 'po'
+export type StageAttachmentPurpose = 'po' | 'outside_invoice'
 
 export function isStageAttachmentPurpose(value: unknown): value is StageAttachmentPurpose {
-  return value === 'po'
+  return value === 'po' || value === 'outside_invoice'
 }
 
 export interface StageAttachmentFile {

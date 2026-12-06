@@ -10,6 +10,7 @@ import { IntakePhoto } from '../../../shared/operations/IntakePhoto'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { RelatedWorkLinks } from './JobHandoffsPanel'
 import type { RelatedWorkLink } from '../../../shared/relatedWork'
+import { editionInvoicesKeptOutside } from '../../../../src/config/productEdition'
 import {
   actorDisplay,
   actorForStage,
@@ -167,7 +168,13 @@ export function StageActorTimeline({
             !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
-          const canEdit = Boolean(onEditStep && photoSteps && !photoSteps.includes(stage.key) && stage.status !== 'skipped')
+          const canEdit = Boolean(
+            onEditStep &&
+              photoSteps &&
+              !photoSteps.includes(stage.key) &&
+              stage.status !== 'skipped' &&
+              !(stage.key === 'CLIENT_INVOICE' && editionInvoicesKeptOutside()),
+          )
           return (
             <Timeline.Item
               key={stage.key}

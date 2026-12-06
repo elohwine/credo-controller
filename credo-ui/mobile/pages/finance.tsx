@@ -99,7 +99,7 @@ import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
-import { FIELD_JOB_CATEGORY_LABELS, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
+import { FIELD_JOB_CATEGORY_LABELS, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobStep, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
@@ -253,6 +253,8 @@ import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
+import { OutsideInvoiceSheet } from '../../shared/operations/OutsideInvoiceSheet'
+import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../src/config/jobClientInvoice'
 import { StageEditSheet } from '../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
@@ -643,6 +645,7 @@ function JobEvidenceTabs({
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
   const [editOpen, setEditOpen] = useState(false)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
@@ -790,6 +793,7 @@ function JobEvidenceTabs({
                 stages={feptStages(
                   String(run?.output?.workflowStage || run?.output?.stage || run?.status || ''),
                   run?.output,
+                  run?.input,
                 )}
                 actors={actors}
                 people={orgMembers}
@@ -830,6 +834,12 @@ function JobEvidenceTabs({
                       onChanged={() => void onRefresh()}
                     />
                   ) : null,
+                  CLIENT_INVOICE:
+                    run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run) ? (
+                      <Button variant="light" radius="xl" mt={6} mih={48} onClick={() => setInvoiceOpen(true)}>
+                        {run.output?.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                      </Button>
+                    ) : null,
                 }}
               />
             </Card>
@@ -1073,7 +1083,20 @@ function JobEvidenceTabs({
               refreshKey={run}
               canNote={Boolean(canNote)}
             />
-            <JobAuditTrailPanel trail={auditTrail} compact embedded showSteps={false} />
+            <JobAuditTrailPanel
+              trail={auditTrail}
+              compact
+              embedded
+              showSteps={false}
+              loadPackFile={
+                operations
+                  ? async (file) => {
+                      const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
+                      return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
+                    }
+                  : undefined
+              }
+            />
           </Stack>
         </Tabs.Panel>
       </Tabs>
@@ -1102,6 +1125,17 @@ function JobEvidenceTabs({
           purpose={ownFiles ? undefined : attachPurpose}
           own={ownFiles}
           lockedStage={attachStage}
+          api={operations}
+          notify={notify}
+          onSaved={() => void onRefresh()}
+        />
+      )}
+      {canNote && operations && notify && run?.id && (
+        <OutsideInvoiceSheet
+          opened={invoiceOpen}
+          onClose={() => setInvoiceOpen(false)}
+          surface="phone"
+          runId={String(run.id)}
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
@@ -1507,7 +1541,8 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
     await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
     await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release by the money person',
-    await_job_price: 'An owner or admin to set the price and how the client pays',
+    await_job_price:
+      outsideInvoiceWaitFor('await_job_price') || 'An owner or admin to set the price and how the client pays',
   }
   return lines[pauseReason]
 }
@@ -5621,6 +5656,7 @@ export default function FinancePage() {
       flowColor: FINANCE_FLOW_WORDS.job.color,
       status: wait ? fieldJobStatusLabel(run.status, stage, run.output?.pauseReason, run.output) : words.label,
       statusColor: wait ? (wait.failed ? 'red' : 'orange') : words.color,
+      step: fieldJobStep(run),
       flag: (() => {
         const priority = fieldJobPriority(run)
         if (!closed && (priority === 'urgent' || (!priority && fieldJobUrgent(run))))
@@ -8996,7 +9032,11 @@ export default function FinancePage() {
             const waitingWho =
               !actingAsOrg && isWorker ? 'You' : genericAssignee ? 'The person assigned' : assigneeLabel
             const childWait = handoffWaitingLine(run?.output?.handoffs)
-            const pauseLine = (stepsHeld && childWait?.line) || fieldPauseLine(pauseReason, waitingWho)
+            const pauseLine =
+              (stepsHeld && childWait?.line) ||
+              (pauseReason === 'await_job_price' && jobClientInvoiceOf(run.output)
+                ? undefined
+                : fieldPauseLine(pauseReason, waitingWho))
             const knownPause = Boolean(pauseLine)
             const reassignOptions = fieldJobPeople.map((option) =>
               option.value.startsWith('contact:') ? option : { ...option, value: `member:${option.value}` },

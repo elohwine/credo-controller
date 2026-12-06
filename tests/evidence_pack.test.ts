@@ -89,6 +89,24 @@ describe('job photo downloads and evidence pack', () => {
     expect(manifest).toContain('"","Covered work","","","could not be loaded"')
   })
 
+  test('the invoice PDF and an email file sit beside the photos', async () => {
+    const withFiles = {
+      ...trail,
+      files: [
+        { name: 'INV-0042.pdf', step: 'Client invoice', src: `data:application/pdf;base64,${Buffer.from('%PDF-1.4').toString('base64')}` },
+        { name: 'order.pdf', step: 'Attachment from the email', intake: { intakeId: 'in-1', attachmentId: 'at-1' } },
+      ],
+    }
+    const loadFile = async () => pngUri
+    const pack = await buildEvidencePack(withFiles, 'audit', fakeFetch, loadFile)
+    expect(pack.fileCount).toBe(2)
+    const names = Object.keys(await readZip(pack.bytes))
+    expect(names).toContain('invoice/INV-0042.pdf')
+    expect(names).toContain('attachments/order.png')
+    const portal = await portalPack.buildEvidencePack(withFiles, 'audit', fakeFetch, loadFile)
+    expect(Object.keys(await readZip(portal.bytes)).sort()).toEqual(names.sort())
+  })
+
   test('a hold photo that is not on a step is included as its own file', async () => {
     const holdOnly = { reference: 'FR-2', steps: [], holds: [{ label: 'Risk check', photo: pngUri, by: 'Eloh' }] }
     const files = await readZip((await buildEvidencePack(holdOnly, '')).bytes)

@@ -8,6 +8,7 @@ import { getActiveOrgId, getContextMode, getOrgRoleClaim, getPreferredToken, get
 import { seesJobOffice } from '../../../src/config/stageAttachment';
 import { openInboxOffers } from '@/lib/inboxAttention';
 import { jobClientWait } from '../../shared/fieldJobOutcomes';
+import { fieldJobStep } from '../../../src/config/fieldJobCategory';
 
 type RunRow = {
   id: string;
@@ -206,7 +207,7 @@ export default function FieldJobsPage() {
 
         {hasAccess && !loading && runs.map((run) => {
           const stage = toStage(run);
-          const stageLabel = jobClientWait(run.output)?.label || FEPT_LABELS[stage] || stage || 'Unknown';
+          const stageLabel = jobClientWait(run.output)?.label || fieldJobStep(run) || FEPT_LABELS[stage] || stage || 'Unknown';
           const input = run.output?.workflowInput || run.input || {};
           const location = input.location || 'Field site';
           const summary = input.description || input.reference || run.id;

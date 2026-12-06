@@ -30,6 +30,7 @@ import { SectionTip } from '@/components/guides/SectionGuides';
 import { ClientBillingDetails } from '@/components/finance/ClientBillingDetails'
 import { ContactPickerSelect, type PickerContact } from '@/components/finance/ContactPickerSelect'
 import { fieldJobBillingExceptions } from '../../../shared/fieldJobOutcomes'
+import { fieldJobStep } from '../../../../src/config/fieldJobCategory'
 import { captureOrganizationSwitchContext, isBoundTaskPath, registerLinkedTaskPath, TASK_CONTEXT_KEY } from '../../../shared/taskContext'
 import { FINANCE_TABLE_HEADERS, FinanceListRows, FinanceViewToggle, financeRowsToCells, useFinanceListView, type FinanceListRow } from '../../../shared/FinanceList'
 import { canExportReports, csvFrom, EXPORT_MIME, exportFileName, saveExport } from '@/lib/exportFile'
@@ -631,6 +632,7 @@ export default function FinanceModulesPage() {
           flowColor: FINANCE_FLOW_WORDS.job.color,
           status: jobStatusLabel(String(run.status || ''), stage, String(run.output?.pauseReason || ''), run.output),
           statusColor: 'teal',
+          step: fieldJobStep(run),
           note: input.location,
           dateLabel: formatTxnTime(run.updatedAt || run.updated_at || run.createdAt || run.created_at) || undefined,
           amountLabel: input.amount ? fmt(Number(input.amount), input.currency || 'USD') : undefined,
@@ -816,7 +818,7 @@ export default function FinanceModulesPage() {
           ...(input.reference || input.poNumber ? [{ text: `Reference: ${input.reference || input.poNumber}` }] : []),
           ...(input.location ? [{ text: `Location: ${input.location}` }] : []),
         ],
-        stages: feptStages(stage, run.output || {}).map((item) => ({
+        stages: feptStages(stage, run.output || {}, input).map((item) => ({
           ...item,
           at: stageTimes(trail)[item.key],
         })),

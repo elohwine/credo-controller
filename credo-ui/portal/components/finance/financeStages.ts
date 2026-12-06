@@ -7,6 +7,15 @@
  */
 
 import { fieldStageOutcome, jobClientWait } from '../../../shared/fieldJobOutcomes'
+import { FIELD_JOB_WAITING_LABEL } from '../../../../src/config/fieldJobCategory'
+import {
+  invoiceKeptLine,
+  invoiceProviders,
+  jobClientInvoiceOf,
+  outsideInvoiceRecordWords,
+  pausedOutsideInvoiceLabel,
+} from '../../../../src/config/jobClientInvoice'
+import { editionInvoicesKeptOutside } from '../../../../src/config/productEdition'
 
 export { PRACTICE_JOB_NOTICE, PRACTICE_JOB_STEPS } from '../../../shared/operations/practiceJobCopy'
 export { fieldStepExplanation } from '../../../shared/operations/orgSwitchCopy'
@@ -464,7 +473,7 @@ function checkpointDone(output: any, name: string): boolean {
  * Timeline for a field run. Pass the run output so checkpoints inside a stage (inspection,
  * risk assessment, arrival, before evidence) are shown as their own steps.
  */
-export function feptStages(stage?: string, output?: any): FinanceStageView[] {
+export function feptStages(stage?: string, output?: any, input?: any): FinanceStageView[] {
   const idx = engineIndex(stage)
   if (!output) {
     const key = String(stage || '').toUpperCase()
@@ -510,7 +519,7 @@ export function feptStages(stage?: string, output?: any): FinanceStageView[] {
     .map((key) => byKey.get(key))
     .filter((item): item is FinanceStageDef => Boolean(item))
   return stages.map((item) => {
-    const outcome = fieldStageOutcome(item.key, output)
+    const outcome = fieldStageOutcome(item.key, output, input)
     if (outcome) return { ...item, ...outcome }
     const isDone = item.key in done ? done[item.key] : idx >= engineIndex(item.key)
     if (isDone) return { ...item, status: 'done' as const }
@@ -523,22 +532,7 @@ export function feptStages(stage?: string, output?: any): FinanceStageView[] {
 }
 
 /** What a paused job is waiting for, in plain words (keyed by the run's pauseReason). */
-export const JOB_WAITING_LABEL: Record<string, string> = {
-  await_site_inspection: 'Site inspection',
-  await_risk_assessment: 'Worker safety check',
-  await_assignment: 'Someone to be chosen for the job',
-  await_worker_start: 'Worker to start',
-  await_arrival: 'Worker arrival',
-  await_evidence_before: 'Before photos',
-  await_evidence_concealed: 'Photo before work is covered',
-  await_evidence_after: 'After photos',
-  await_evidence_receipt: 'Receipts for materials',
-  await_completion_review: 'Work review',
-  await_attendance_report: 'Contractor attendance report (signed off)',
-  await_acknowledgement: 'Sign-off',
-  await_job_price: 'The price for the client',
-  await_payout_release: 'Worker payout',
-}
+export const JOB_WAITING_LABEL: Record<string, string> = FIELD_JOB_WAITING_LABEL
 
 /** Plain stage names for a field job, aligned with the mobile Jobs tab. */
 export const JOB_STAGE_LABEL: Record<string, string> = {
@@ -571,6 +565,12 @@ export function jobStatusColor(status: string, stage?: string, output?: any): st
 export function jobStatusLabel(status: string, stage?: string, pauseReason?: string, output?: any): string {
   const wait = jobClientWait(output)
   if (wait) return wait.label
+  if (String(status || '').toLowerCase() === 'paused') {
+    const recorded = jobClientInvoiceOf(output)
+    if (recorded) return invoiceKeptLine(recorded.provider, recorded.number)
+  }
+  const outside = pausedOutsideInvoiceLabel(pauseReason)
+  if (outside) return outside
   if (status === 'paused' && pauseReason && JOB_WAITING_LABEL[pauseReason])
     return `Waiting: ${JOB_WAITING_LABEL[pauseReason]}`
   if (status === 'failed') return 'Needs attention'
@@ -867,6 +867,17 @@ export function jobPriceState(run: any): JobPriceState {
   const output = run?.output || {}
   const status = String(run?.status || '').toLowerCase()
   const billOut = Boolean(output.clientBill?.linkId)
+  if (editionInvoicesKeptOutside() && invoiceProviders().length > 0 && !billOut) {
+    const invoice = jobClientInvoiceOf(output)
+    return {
+      canSet: false,
+      waiting: false,
+      line: invoice
+        ? invoiceKeptLine(invoice.provider, invoice.number)
+        : `${outsideInvoiceRecordWords()} Use the client invoice step.`,
+      action: invoice ? 'Change the invoice' : 'Attach the invoice',
+    }
+  }
   const waiting = status === 'paused' && output.pauseReason === 'await_job_price'
   const amount = Number(input.amount)
   const priced = Number.isFinite(amount) && amount > 0
@@ -897,6 +908,8 @@ export interface StepRequiredInput {
   module?: string
   platformRequestId?: string
   workflowRequestId?: string
+  /** Job output, so a recorded outside invoice is not still asked for. */
+  output?: unknown
 }
 
 export interface OfferReplacementNote {
@@ -986,6 +999,10 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   const pause = String(input.pauseReason || '')
     .trim()
     .toLowerCase()
+  if (pausedOutsideInvoiceLabel(pause)) {
+    if (jobClientInvoiceOf(input.output)) return undefined
+    return 'Attach the invoice'
+  }
   if (pause && STEP_REQUIRED_BY_PAUSE[pause]) return STEP_REQUIRED_BY_PAUSE[pause]
   const itemType = String(input.itemType || '').toLowerCase()
   if (input.sourceType === 'workflow_vc_offer') return 'Keep the record'

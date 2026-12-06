@@ -447,6 +447,13 @@ export function JobBoard({
       ),
     },
     { key: 'status', title: 'Status', sortable: true, minWidth: 180, render: badges },
+    {
+      key: 'step',
+      title: 'Step',
+      sortable: true,
+      minWidth: 160,
+      render: (row) => <Text size="sm">{row.step || '—'}</Text>,
+    },
     { key: 'store', title: 'Store', sortable: true, nowrap: true, render: (row) => row.storeNumber || '—' },
     {
       key: 'client',
@@ -484,6 +491,7 @@ export function JobBoard({
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
           {badges(row)}
+          {row.step && <Text size="sm" fw={500}>{row.step}</Text>}
           <Text fw={500}>{row.reference}</Text>
           <Text size="sm">Store {row.storeNumber || '—'}</Text>
           {row.description && (
@@ -757,9 +765,16 @@ export function JobBoard({
                           .join(' · ')}
                       </Text>
                     </Stack>
-                    <Badge variant="filled" color={statusWord(row).color} c="black" style={{ flexShrink: 0 }}>
-                      {statusWord(row).label}
-                    </Badge>
+                    <Stack gap={2} align="flex-end" style={{ flexShrink: 0 }}>
+                      <Badge variant="filled" color={statusWord(row).color} c="black">
+                        {statusWord(row).label}
+                      </Badge>
+                      {row.step && (
+                        <Text size="xs" fw={500} ta="right">
+                          {row.step}
+                        </Text>
+                      )}
+                    </Stack>
                   </Group>
                 </Paper>
               ))}
@@ -810,6 +825,7 @@ export function JobBoard({
                           <Text size="xs" lineClamp={3} ta="left">
                             {row.scheduledTime ? `${row.scheduledTime} ` : ''}
                             {row.reference}
+                            {row.step ? ` · ${row.step}` : ''}
                             {row.assigneeId ? ` · ${names[row.assigneeId] || 'Assigned'}` : ''}
                           </Text>
                         </Button>
@@ -839,7 +855,7 @@ export function JobBoard({
                         {row.reference} · {rowTitle(row)}
                       </Text>
                       <Text size="xs" c="dimmed" lineClamp={1}>
-                        {[statusWord(row).label, row.storeNumber ? `Store ${row.storeNumber}` : '', workerLine(row, names)]
+                        {[statusWord(row).label, row.step, row.storeNumber ? `Store ${row.storeNumber}` : '', workerLine(row, names)]
                           .filter(Boolean)
                           .join(' · ')}
                       </Text>
@@ -1071,6 +1087,11 @@ function BookingSheet({
             <Badge variant="filled" color={statusWord(row).color} c="black">
               {statusWord(row).label}
             </Badge>
+            {row.step && (
+              <Text size="sm" fw={500}>
+                {row.step}
+              </Text>
+            )}
             <Badge variant="default" leftSection={row.source === 'email' ? <IconMail size={12} /> : undefined}>
               {fieldJobSourceLabel(row.source)}
             </Badge>
