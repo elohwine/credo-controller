@@ -1,19 +1,26 @@
 /**
- * Reads back what the books did to records that are linked here (`connected.pull` outbox topic).
+ * Reads back what the books did (`connected.pull` outbox topic), for every organisation with a live
+ * Xero link, whether or not it sends records to Xero.
  *
  *  - A payment made in Xero on a linked invoice or bill becomes a payment here through the existing
  *    `allocateSettlement` path, keyed on Xero's payment id, so it is applied once. Payments that
- *    were sent from here are already linked and are skipped.
+ *    were sent from here are already linked and are skipped. It reduces what is owed here; it does
+ *    not mark the pay link paid.
  *  - An invoice voided in Xero cancels the amount owed here (`setObligationStatus`); the cancel is
  *    not sent back.
+ *  - A sales invoice made in Xero and not linked here yet goes through the same importer as
+ *    "Bring in from Xero" (`AccountsImportService.commit`): it lands on the job it matches as the
+ *    client invoice, and is added to Money in unless that job already has its bill. Unlinked bills
+ *    are read and left alone.
  *  - Triggers: a signed Xero webhook (it only says "something changed": the record is fetched),
  *    a changes-since read every 15 minutes with 15 minutes of overlap, and a nightly reconcile of
  *    every linked record still open here.
  */
 import { ConnectedWriteError, type AccountsWriter, type ExternalDocumentState } from '../../integrations/connected/types'
-import { verifyXeroSignature } from '../../integrations/connected/xeroApi'
+import { verifyXeroSignature, xeroLiveAdapter } from '../../integrations/connected/xeroApi'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { rootLogger } from '../../utils/pinoLogger'
+import { accountsImportService } from '../AccountsImportService'
 import { businessTransactionService } from '../BusinessTransactionService'
 import { workEventService } from '../WorkEventService'
 import { DispatchError, outboxService } from '../OutboxService'
@@ -27,6 +34,8 @@ const logger = rootLogger.child({ module: 'ConnectedPullService' })
 
 const OVERLAP_MS = 15 * 60_000
 const RECONCILE_EVERY_MS = 24 * 60 * 60_000
+/** The first read of an organisation that never sent: invoices changed in the last 30 days. */
+const FIRST_READ_MS = 30 * 24 * 60 * 60_000
 
 interface PullPayload {
   tenantId: string
@@ -40,6 +49,8 @@ export interface PullResult {
   payments: number
   voided: number
   differences: number
+  /** Sales invoices not linked here before, brought in this read. */
+  brought?: number
 }
 
 export class ConnectedPullService {
@@ -65,24 +76,47 @@ export class ConnectedPullService {
   /** Changes since the last read (with overlap), or exactly these Xero ids. */
   public async pull(orgTenantId: string, options: { ids?: string[]; provider?: SendProvider } = {}): Promise<PullResult> {
     const provider = options.provider || 'xero'
-    if (!connectedSendingRules.sendingOn(orgTenantId, provider)) return { read: 0, payments: 0, voided: 0, differences: 0 }
+    if (!connectedSendingRules.connected(orgTenantId, provider)) return { read: 0, payments: 0, voided: 0, differences: 0 }
     const writer = await this.writer(orgTenantId, provider)
     const started = new Date().toISOString()
     const state = connectedSendingRules.linkState(orgTenantId, provider)
+    const sendFrom = connectedSendingRules.settings(orgTenantId, provider)?.sendFrom
     const since = state.changesSince
       ? new Date(Date.parse(state.changesSince) - OVERLAP_MS).toISOString()
-      : `${connectedSendingRules.settings(orgTenantId, provider)?.sendFrom}T00:00:00`
+      : sendFrom
+        ? `${sendFrom}T00:00:00`
+        : new Date(Date.parse(started) - FIRST_READ_MS).toISOString()
     const documents = options.ids?.length ? await writer.changedSince(undefined, options.ids) : await writer.changedSince(since)
     const result = this.applyAll(orgTenantId, provider, documents)
+    result.brought = this.bringIn(orgTenantId, provider, documents)
     if (!options.ids?.length) connectedSendingRules.saveLinkState(orgTenantId, provider, { changesSince: started })
     if (result.payments || result.voided) this.log(orgTenantId, provider, 'read_back', result)
     return result
   }
 
+  /** Sales invoices with no link here, through the same importer as "Bring in from Xero". */
+  private bringIn(orgTenantId: string, provider: SendProvider, documents: ExternalDocumentState[]): number {
+    const unlinked = documents.flatMap((state) => {
+      const document = state.document
+      if (state.direction !== 'sales' || !document || document.documentType !== 'sales') return []
+      if (document.state === 'draft' || document.state === 'voided') return []
+      const link = connectedCapabilityService.find({ orgTenantId, provider, capability: 'customer_invoicing', externalType: 'invoice', externalId: state.externalId })
+      return link?.syncStatus === 'linked' ? [] : [document]
+    })
+    if (unlinked.length === 0) return 0
+    const records = unlinked.map((document, index) => ({ ...document, row: index + 1 }))
+    try {
+      return accountsImportService.commit(orgTenantId, 'xero_invoices', xeroLiveAdapter(records)).added
+    } catch (error: any) {
+      logger.warn({ orgTenantId, count: records.length, error: error?.message }, 'Invoices read from Xero were not brought in')
+      return 0
+    }
+  }
+
   /** Every linked record still open here, checked against the books. Differences go in the sync log. */
   public async reconcile(orgTenantId: string, provider: SendProvider = 'xero'): Promise<PullResult> {
     const total: PullResult = { read: 0, payments: 0, voided: 0, differences: 0 }
-    if (!connectedSendingRules.sendingOn(orgTenantId, provider)) return total
+    if (!connectedSendingRules.connected(orgTenantId, provider)) return total
     const rows = this.db()
       .prepare(
         `SELECT DISTINCT l.external_id FROM external_record_links l
@@ -107,10 +141,10 @@ export class ConnectedPullService {
     return total
   }
 
-  /** Every 15 minutes: read changes for each organisation that sends, and reconcile once a day. */
+  /** Every 15 minutes: read changes for each organisation with a live Xero link, and reconcile once a day. */
   public sweep(now = Date.now()): number {
     let queued = 0
-    for (const orgTenantId of connectedSendingRules.sendingOrganisations('xero')) {
+    for (const orgTenantId of connectedSendingRules.connectedOrganisations('xero')) {
       const bucket = Math.floor(now / OVERLAP_MS)
       outboxService.enqueue({ topic: 'connected.pull', aggregateKey: orgTenantId, dedupeKey: `pull:xero:${orgTenantId}:${bucket}`, payload: { tenantId: orgTenantId, provider: 'xero' } })
       const reconciledAt = connectedSendingRules.linkState(orgTenantId, 'xero').reconciledAt
@@ -145,7 +179,7 @@ export class ConnectedPullService {
     let queued = 0
     for (const event of events) {
       const orgTenantId = externalConnectionService.orgForXeroTenant(String(event.tenantId || ''))
-      if (!orgTenantId || !connectedSendingRules.sendingOn(orgTenantId, 'xero')) continue
+      if (!orgTenantId || !connectedSendingRules.connected(orgTenantId, 'xero')) continue
       const category = String(event.eventCategory || '').toUpperCase()
       const resourceId = String(event.resourceId || '')
       const at = String(event.eventDateUtc || '')

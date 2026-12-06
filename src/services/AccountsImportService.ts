@@ -7,7 +7,11 @@
  *    unpaid bill an ordinary supplier bill in Money out. Payments, reminders, statements and bank
  *    matching then work on them as on any other.
  *  - Each is put under the job it was for when the job number, PO number or invoice number matches a
- *    job already brought in (or run here), so the job's money family holds it.
+ *    job already brought in (or run here), so the job's money family holds it. A customer invoice
+ *    that fits two jobs, with a client and total that do not say which, goes under neither.
+ *  - A customer invoice matched to a job run here is written on the job as its client invoice
+ *    (`FieldJobSheetService.linkConnectedClientInvoice`). When that job already has its bill here,
+ *    no second amount owed or pay link is added; the Xero invoice is linked to the job instead.
  *  - Dated on or before the opening balances date, it is already inside the opening debtors or
  *    creditors: it is marked `openingBalance` and never posted again (`LedgerPostingService`).
  *    A payment then moves bank against debtors or creditors; a write-off goes to "Opening balance
@@ -26,6 +30,7 @@ import {
   type OldSystemImportRow,
 } from '../config/accountsImport'
 import type { ConnectedCapability } from '../config/connectedCapabilities'
+import { isFieldJobRun } from '../config/fieldJobCategory'
 import { StatusException } from '../errors'
 import type { AccountsAdapter, ExternalBatch, ExternalDocument } from '../integrations/connected/types'
 import { xeroFileAdapter } from '../integrations/connected/xeroFile'
@@ -37,6 +42,7 @@ import { rootLogger } from '../utils/pinoLogger'
 import { accountsPayableLedgerService } from './AccountsPayableLedgerService'
 import { businessTransactionService } from './BusinessTransactionService'
 import { connectedCapabilityService } from './connected/ConnectedCapabilityService'
+import { fieldJobSheetService } from './FieldJobSheetService'
 import { jobHistoryPromotionService } from './JobHistoryPromotionService'
 import { ledgerService } from './LedgerService'
 import { orgBrandService } from './OrgBrandService'
@@ -54,6 +60,23 @@ interface JobMatch {
   reference: string
   runId?: string
   historyId?: string
+  /** Client name and price on the job, used only to choose between two jobs that both match. */
+  client?: string
+  amount?: number
+}
+
+type JobKeys = Map<string, JobMatch[]>
+
+interface JobIndex {
+  byInvoice: JobKeys
+  byRef: JobKeys
+}
+
+/** The job an invoice is for, or why it is under none. */
+interface JobFound {
+  job?: JobMatch
+  /** Two or more jobs fit and the client and total did not settle it. */
+  tied?: JobMatch[]
 }
 
 interface Planned {
@@ -72,6 +95,8 @@ interface Planned {
   currency: string
   opening: boolean
   job?: JobMatch
+  /** The job already has its client bill here, so this invoice adds no second one. */
+  jobBilled?: boolean
   status: OldSystemImportRow['status']
   problem?: string
   note?: string
@@ -134,10 +159,32 @@ export class AccountsImportService {
     return row?.date || undefined
   }
 
-  /** Jobs this organisation already has, by job number, PO number and the invoice number the old job system kept. */
-  private jobIndex(tenantId: string): { byInvoice: Map<string, JobMatch>; byRef: Map<string, JobMatch> } {
-    const byInvoice = new Map<string, JobMatch>()
-    const byRef = new Map<string, JobMatch>()
+  /**
+   * Jobs this organisation already has, by job number, PO number, the job's own reference, the
+   * client invoice number recorded on the job, and the invoice number the old job system kept.
+   * One key can point at several jobs; `matchJob` decides. The jobs' own PO, reference and client
+   * invoice number are read for customer invoices only; supplier bills match as they always did.
+   */
+  private jobIndex(tenantId: string, kind: AccountsImportKind): JobIndex {
+    const byInvoice: JobKeys = new Map()
+    const byRef: JobKeys = new Map()
+    const add = (keys: JobKeys, key: string, match: JobMatch) => {
+      if (!key) return
+      const list = keys.get(key) || []
+      const same = list.find(
+        (entry) =>
+          (match.runId && entry.runId === match.runId) ||
+          (match.historyId && entry.historyId === match.historyId) ||
+          ((!entry.runId || !match.runId) && squash(entry.reference) === squash(match.reference)),
+      )
+      if (same) {
+        same.runId ||= match.runId
+        same.historyId ||= match.historyId
+        same.client ||= match.client
+        same.amount ??= match.amount
+      } else list.push({ ...match })
+      keys.set(key, list)
+    }
     const history = this.db()
       .prepare(
         `SELECT id, external_reference AS reference, po_number AS po, details_json AS details, workflow_run_id AS runId
@@ -146,35 +193,94 @@ export class AccountsImportService {
       .all(tenantId) as Array<{ id: string; reference: string; po?: string; details?: string; runId?: string }>
     for (const job of history) {
       const match: JobMatch = { reference: job.reference, runId: job.runId || undefined, historyId: job.id }
-      const ref = squash(job.reference || '')
-      if (ref && !byRef.has(ref)) byRef.set(ref, match)
-      const po = squash(job.po || '')
-      if (po && !byRef.has(po)) byRef.set(po, match)
-      for (const token of tokens(parse(job.details).invoiceNote)) if (!byInvoice.has(token)) byInvoice.set(token, match)
+      add(byRef, squash(job.reference || ''), match)
+      add(byRef, squash(job.po || ''), match)
+      for (const token of tokens(parse(job.details).invoiceNote)) add(byInvoice, token, match)
     }
-    const runs = this.db()
+    const transactions = this.db()
       .prepare(
         `SELECT reference, source_id AS runId FROM business_transactions
          WHERE tenant_id = ? AND transaction_type = 'field_job' AND source_type = 'workflow_run' AND reference IS NOT NULL`,
       )
       .all(tenantId) as Array<{ reference: string; runId: string }>
+    for (const run of transactions) add(byRef, squash(run.reference), { reference: run.reference, runId: run.runId })
+    if (kind !== 'xero_invoices') return { byInvoice, byRef }
+    const runs = this.db()
+      .prepare(
+        `SELECT id, workflow_id AS workflowId, input, output FROM workflow_runs
+         WHERE tenant_id = ? AND COALESCE(status, '') NOT IN ('cancelled', 'failed')`,
+      )
+      .all(tenantId) as Array<{ id: string; workflowId?: string; input?: string; output?: string }>
     for (const run of runs) {
-      const ref = squash(run.reference)
-      if (ref && !byRef.has(ref)) byRef.set(ref, { reference: run.reference, runId: run.runId })
+      const output = parse(run.output)
+      if (!isFieldJobRun({ workflowId: run.workflowId, output })) continue
+      const input = { ...parse(run.input), ...(output.workflowInput && typeof output.workflowInput === 'object' ? output.workflowInput : {}) }
+      const reference = String(input.reference || input.poNumber || '').trim()
+      const po = String(input.poNumber || '').trim()
+      const invoiceNumber = String(output.clientInvoice?.number || '').trim()
+      if (!reference && !invoiceNumber) continue
+      const amount = Number(output.jobPrice?.amount ?? input.amount)
+      const match: JobMatch = {
+        reference: reference || invoiceNumber,
+        runId: run.id,
+        client: String(input.clientName || '').trim() || undefined,
+        amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+      }
+      add(byRef, squash(String(input.reference || '')), match)
+      add(byRef, squash(po), match)
+      add(byInvoice, squash(invoiceNumber), match)
     }
     return { byInvoice, byRef }
   }
 
-  private matchJob(index: ReturnType<AccountsImportService['jobIndex']>, row: { number: string; reference?: string; description?: string }) {
-    const byNumber = index.byInvoice.get(squash(row.number))
-    if (byNumber) return byNumber
-    const ref = squash(row.reference || '')
-    if (ref && index.byRef.has(ref)) return index.byRef.get(ref)
-    for (const token of [...tokens(row.reference), ...tokens(row.description)]) {
-      const found = index.byRef.get(token)
-      if (found) return found
+  /**
+   * The job an invoice is for. Tried in order: the invoice number recorded on a job, the exact
+   * reference, then each job- or PO-like word in the reference and description. When one step finds
+   * two jobs, the one whose client and price match the invoice wins; if that still does not settle
+   * it, the invoice goes under no job rather than a guessed one.
+   */
+  private matchJob(index: JobIndex, row: { number: string; contact?: string; total?: number; reference?: string; description?: string }): JobFound {
+    const choose = (found: JobMatch[]): JobFound | undefined => {
+      if (found.length === 0) return undefined
+      if (found.length === 1) return { job: found[0] }
+      const score = (job: JobMatch) =>
+        (job.client && row.contact && squash(job.client) === squash(row.contact) ? 1 : 0) +
+        (job.amount !== undefined && row.total !== undefined && Math.abs(job.amount - row.total) < 0.01 ? 1 : 0)
+      const best = Math.max(...found.map(score))
+      const top = found.filter((job) => score(job) === best)
+      return best > 0 && top.length === 1 ? { job: top[0] } : { tied: found }
     }
-    return undefined
+    const union = (lists: Array<JobMatch[] | undefined>) => {
+      const all: JobMatch[] = []
+      for (const job of lists.flat()) if (job && !all.includes(job)) all.push(job)
+      return all
+    }
+    const ref = squash(row.reference || '')
+    return (
+      choose(index.byInvoice.get(squash(row.number)) || []) ||
+      choose(ref ? index.byRef.get(ref) || [] : []) ||
+      choose(union([...tokens(row.reference), ...tokens(row.description)].map((token) => index.byRef.get(token)))) ||
+      {}
+    )
+  }
+
+  /** The job already has its client bill here: a job bill, or any amount owed on the job itself. */
+  private jobBilled(tenantId: string, job?: JobMatch): boolean {
+    if (!job?.runId) return false
+    const run = this.db().prepare(`SELECT output FROM workflow_runs WHERE id = ? AND tenant_id = ?`).get(job.runId, tenantId) as { output?: string } | undefined
+    if (parse(run?.output).clientBill?.linkId) return true
+    return Boolean(
+      this.db()
+        .prepare(
+          `SELECT 1 FROM financial_obligations o
+           LEFT JOIN business_transactions t ON t.id = o.business_transaction_id
+           WHERE o.tenant_id = ? AND o.direction = 'receivable' AND o.status != 'cancelled'
+             AND ((o.source_type = 'job_bill' AND o.source_id = ?)
+               OR (t.transaction_type = 'field_job' AND t.source_type = 'workflow_run' AND t.source_id = ?))
+           LIMIT 1`,
+        )
+        .get(tenantId, job.runId, job.runId),
+    )
   }
 
   private exists(kind: AccountsImportKind, tenantId: string, number: string, contact: string): boolean {
@@ -231,13 +337,17 @@ export class AccountsImportService {
     const orgCurrency = orgBrandService.currency(tenantId)
     const system = adapter.provider === 'xero' ? 'Xero' : 'the accounts package'
 
-    const index = this.jobIndex(tenantId)
+    const index = this.jobIndex(tenantId, kind)
     const rows: Planned[] = []
     const seen = new Set<string>()
     for (const doc of batch.records) {
       const { row, number, contact, total, due } = doc
       const currency = doc.currency || orgCurrency
-      const job = number ? this.matchJob(index, { number, reference: doc.reference, description: doc.description }) : undefined
+      const found: JobFound = number
+        ? this.matchJob(index, { number, contact, total, reference: doc.reference, description: doc.description })
+        : {}
+      // Supplier bills keep the first job found, as before; only customer invoices refuse to guess.
+      const job = found.job || (kind === 'xero_bills' ? found.tied?.[0] : undefined)
       const planned: Planned = {
         row,
         externalId: doc.externalId || number,
@@ -275,12 +385,16 @@ export class AccountsImportService {
         const linked = connectedCapabilityService.find(this.ref(tenantId, kind, adapter, planned.externalId))?.syncStatus === 'linked'
         const already = linked || (due > 0 ? this.exists(kind, tenantId, number, contact) : this.jobNoted(job, kind, number))
         if (already) planned.status = 'exists'
+        if (kind === 'xero_invoices' && due > 0 && !already) planned.jobBilled = this.jobBilled(tenantId, job)
         const parts: string[] = []
         if (due <= 0) parts.push(`Paid; noted on job ${job!.reference}.`)
         else {
           parts.push(due < total ? `${moneyText(due, currency)} of it still unpaid.` : 'Unpaid.')
-          parts.push(job ? `For job ${job.reference}.` : 'Not matched to a job.')
-          if (!planned.opening) parts.push(`Dated after ${dayText(asOf)}, so it goes in the books as new.`)
+          if (job) parts.push(`For job ${job.reference}.`)
+          else if (found.tied) parts.push(`Not matched to a job: it fits jobs ${found.tied.map((entry) => entry.reference).join(' and ')}, and the client and total do not say which.`)
+          else parts.push('Not matched to a job.')
+          if (planned.jobBilled) parts.push('The job already has its bill here, so no second one is added.')
+          else if (!planned.opening) parts.push(`Dated after ${dayText(asOf)}, so it goes in the books as new.`)
         }
         planned.note = parts.join(' ')
       } else {
@@ -379,6 +493,25 @@ export class AccountsImportService {
     return true
   }
 
+  /**
+   * A customer invoice matched to a job run here becomes that job's client invoice (source
+   * `connected`), whether or not this platform raised a bill for it. The PDF is not fetched yet;
+   * the office's own attachment stays the one in the evidence pack.
+   */
+  private invoiceOnJob(tenantId: string, kind: AccountsImportKind, adapter: AccountsAdapter, row: Planned, userId?: string): void {
+    if (kind !== 'xero_invoices' || !row.job?.runId) return
+    try {
+      fieldJobSheetService.linkConnectedClientInvoice(
+        tenantId,
+        row.job.runId,
+        { provider: adapter.provider, number: row.number, externalId: adapter.how === 'api' && row.externalId !== row.number ? row.externalId : undefined },
+        userId,
+      )
+    } catch (error: any) {
+      logger.warn({ tenantId, runId: row.job.runId, number: row.number, error: error?.message }, 'Client invoice not written on the job')
+    }
+  }
+
   private addInvoice(tenantId: string, row: Planned, merchantName?: string): { type: string; id: string } {
     const contactId = this.contactFor(tenantId, row.contact, row.email)
     const transactionId =
@@ -469,17 +602,28 @@ export class AccountsImportService {
       const { row: line, status, summary, problem, note } = row
       const ref = this.ref(tenantId, kind, plan.adapter, row.externalId)
       if (status !== 'new') {
+        if (status === 'exists') this.invoiceOnJob(tenantId, kind, plan.adapter, row, userId)
         rows.push({ row: line, status, summary, problem, note })
         continue
       }
       try {
         this.db().transaction(() => {
           let local: { type: string; id: string } | undefined
-          if (row.due > 0) local = kind === 'xero_invoices' ? this.addInvoice(tenantId, row, merchantName) : this.addBill(tenantId, row)
+          if (row.due > 0 && row.jobBilled && row.job?.runId) local = { type: 'workflow_run', id: row.job.runId }
+          else if (row.due > 0) local = kind === 'xero_invoices' ? this.addInvoice(tenantId, row, merchantName) : this.addBill(tenantId, row)
           if (this.noteOnJob(kind, row)) jobsTouched += 1
           if (!local && row.job?.historyId) local = { type: 'job_history', id: row.job.historyId }
-          if (local) connectedCapabilityService.link(ref, local, { number: row.number, jobReference: row.job?.reference, due: row.due, total: row.total })
+          if (local) {
+            connectedCapabilityService.link(ref, local, {
+              number: row.number,
+              jobReference: row.job?.reference,
+              due: row.due,
+              total: row.total,
+              ...(row.jobBilled ? { billedHere: true } : {}),
+            })
+          }
         })()
+        this.invoiceOnJob(tenantId, kind, plan.adapter, row, userId)
         added += 1
         rows.push({ row: line, status, summary, note })
       } catch (error: any) {

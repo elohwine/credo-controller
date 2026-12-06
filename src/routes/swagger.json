@@ -11595,7 +11595,8 @@
 						"description": "The provider's own id for the invoice, when it is known."
 					},
 					"attachmentId": {
-						"type": "string"
+						"type": "string",
+						"description": "The PDF on the job. A record written by a live link has none yet."
 					},
 					"filename": {
 						"type": "string"
@@ -11611,7 +11612,6 @@
 					"source",
 					"provider",
 					"number",
-					"attachmentId",
 					"recordedBy",
 					"recordedAt"
 				],
@@ -16342,7 +16342,8 @@
 					"ARRIVAL_CONFIRMED",
 					"COMPLETION_REVIEWED",
 					"JOB_STARTED",
-					"JOB_CLOSED"
+					"JOB_CLOSED",
+					"CLIENT_INVOICE_RECORDED"
 				]
 			},
 			"ReconciliationEvent": {

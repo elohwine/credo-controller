@@ -88,6 +88,8 @@ export interface ExternalDocumentState {
   total: number
   due: number
   payments: Array<{ externalId: string; amount: number; date: string }>
+  /** The whole record, so one not linked here yet can be brought in like an import. */
+  document?: ExternalDocument
 }
 
 /**

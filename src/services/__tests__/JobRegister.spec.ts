@@ -608,7 +608,7 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     const run = { id: 'RUN-OUTSIDE-INV', status: 'paused', input: { reference: 'FR-X', poNumber: '2034', assigneeId: FARAI }, output: state }
     const step = buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }]).steps.find((item) => item.id === 'client_invoice')
     expect(step?.status).toBe('done')
-    expect(step?.details[0]).toBe('In Xero as INV-0043')
+    expect(step?.details[0]).toBe('In Xero as INV-0043 · Recorded by hand')
     expect(stageMedia(buildJobAuditTrail(run, [])).CLIENT_INVOICE[0]).toMatchObject({ record: true, label: 'INV-0043.pdf' })
     expect(events).toContain('CLIENT_INVOICE_RECORDED')
   })

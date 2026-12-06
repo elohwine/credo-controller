@@ -4,16 +4,23 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { jest } from '@jest/globals'
 
-import type { AccountsAdapter } from '../../integrations/connected/types'
+import type { AccountsAdapter, AccountsWriter, ExternalDocument } from '../../integrations/connected/types'
+import { mapXeroDocumentState } from '../../integrations/connected/xeroApi'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
-import { AccountsImportService } from '../AccountsImportService'
+import { AccountsImportService, accountsImportService } from '../AccountsImportService'
 import { connectedCapabilityService } from '../connected/ConnectedCapabilityService'
+import { connectedPullService } from '../connected/ConnectedPullService'
+import { connectedPushService } from '../connected/ConnectedPushService'
 import { businessTransactionService } from '../BusinessTransactionService'
 import { jobHistoryPromotionService } from '../JobHistoryPromotionService'
 import { ledgerService } from '../LedgerService'
 import { LedgerPostingService } from '../LedgerPostingService'
 import { orgBrandService } from '../OrgBrandService'
+import { outboxService } from '../OutboxService'
 import { paymentLinkService } from '../PaymentLinkService'
+import { ReconciliationService } from '../ReconciliationService'
+import { clientInvoiceStepLine, jobClientInvoiceOf } from '../../config/jobClientInvoice'
+import { clientInvoiceOutcome } from '../../../credo-ui/shared/fieldJobOutcomes'
 
 const ORG = 'org-sgk'
 
@@ -56,6 +63,11 @@ function financeDb(): Database.Database {
     CREATE TABLE ap_payments (id TEXT PRIMARY KEY, source_request_id TEXT);
     CREATE TABLE job_history (
       id TEXT PRIMARY KEY, org_tenant_id TEXT, external_reference TEXT, po_number TEXT, details_json TEXT, workflow_run_id TEXT
+    );
+    CREATE TABLE workflow_runs (
+      id TEXT PRIMARY KEY, workflow_id TEXT, tenant_id TEXT, status TEXT, input TEXT, output TEXT, error TEXT,
+      trigger_type TEXT, trigger_ref TEXT, actions_snapshot TEXT, current_step INTEGER, total_steps INTEGER,
+      started_at TEXT, completed_at TEXT, created_at TEXT
     );
     INSERT INTO job_history VALUES ('h1', '${ORG}', 'J-1001', 'PO-55', '{"invoiceNote":"INV-0042"}', 'run-1001');
     INSERT INTO job_history VALUES ('h2', '${ORG}', 'J-1002', NULL, '{}', 'run-1002');
@@ -262,5 +274,171 @@ describe('AccountsImportService (Xero unpaid invoices and bills)', () => {
     expect(link?.localType).toBe('obligation')
     expect(connectedCapabilityService.holder(ORG, 'customer_invoicing')).toEqual({ provider: 'xero', how: 'api' })
     expect(service.commit(ORG, 'xero_invoices', live)).toMatchObject({ added: 0, alreadyThere: 1 })
+  })
+})
+
+describe('a Xero invoice for a job run here lands on that job', () => {
+  let db: Database.Database
+  let service: AccountsImportService
+  const recorded = '2026-11-18T09:00:00.000Z'
+  const manual = (number: string) => ({ source: 'manual', provider: 'xero', number, attachmentId: 'att-1', recordedBy: 'user-office', recordedAt: recorded })
+
+  const run = (id: string, input: Record<string, unknown>, output: Record<string, unknown> = {}) =>
+    db
+      .prepare(`INSERT INTO workflow_runs (id, workflow_id, tenant_id, status, input, output, created_at) VALUES (?, 'tpl-fept-field-execution', ?, 'paused', ?, ?, ?)`)
+      .run(id, ORG, JSON.stringify(input), JSON.stringify(output), recorded)
+  const stateOf = (id: string) => JSON.parse((db.prepare(`SELECT output FROM workflow_runs WHERE id = ?`).get(id) as any).output)
+  const doc = (number: string, patch: Partial<ExternalDocument> = {}): ExternalDocument => ({
+    row: 1,
+    externalId: `a1b2c3d4-0000-4000-8000-${number.replace(/\D/g, '').padStart(12, '0')}`,
+    number,
+    contact: 'Greendale Spar',
+    date: '2026-11-20',
+    dueDate: '2026-12-20',
+    total: 300,
+    due: 300,
+    tax: 0,
+    currency: 'GBP',
+    state: 'open',
+    documentType: 'sales',
+    ...patch,
+  })
+  const live = (records: ExternalDocument[]): AccountsAdapter => ({
+    provider: 'xero',
+    how: 'api',
+    documents: () => ({ understood: [], ignored: [], missing: [], records: records.map((record, index) => ({ ...record, row: index + 1 })) }),
+  })
+  const receivables = (number: string) =>
+    db.prepare(`SELECT * FROM financial_obligations WHERE source_type = 'xero_invoice' AND source_id = ?`).all(number) as any[]
+
+  beforeEach(() => {
+    db = financeDb()
+    db.exec(readFileSync(join(process.cwd(), 'migrations/173_external_connections.sql'), 'utf-8'))
+    db.exec(readFileSync(join(process.cwd(), 'migrations/174_connected_sending.sql'), 'utf-8'))
+    db.exec(readFileSync(join(process.cwd(), 'migrations/175_work_events.sql'), 'utf-8'))
+    jest.spyOn(DatabaseManager, 'getDatabase').mockReturnValue(db as any)
+    jest.spyOn(orgBrandService, 'currency').mockReturnValue('GBP')
+    jest.spyOn(orgBrandService, 'current').mockImplementation(() => {
+      throw new Error('no brand')
+    })
+    jest.spyOn(ReconciliationService.prototype, 'recordEvent').mockImplementation(() => undefined as any)
+    jest.spyOn(jobHistoryPromotionService, 'promote').mockReturnValue({ converted: 0, updated: 1 })
+    jest.spyOn(paymentLinkService, 'create').mockImplementation((input: any) => {
+      db.prepare(
+        `INSERT INTO payment_links (id, merchant_id, amount, currency, sector, status, metadata, obligation_id, business_transaction_id, invoice_ref, created_at)
+         VALUES (?, ?, ?, ?, 'general', 'active', ?, ?, ?, ?, ?)`,
+      ).run(`link-${input.invoiceRef}`, input.merchantId, input.amount, input.currency, JSON.stringify(input.metadata), input.obligationId, input.transactionId, input.invoiceRef, recorded)
+      return { id: `link-${input.invoiceRef}` } as any
+    })
+    service = new AccountsImportService()
+    for (const target of [service, accountsImportService]) {
+      jest.spyOn(target as any, 'contactFor').mockImplementation((...args: unknown[]) => `contact-${args[1]}`)
+    }
+    ledgerService.importOpeningBalances(ORG, TRIAL_BALANCE, '2026-10-31')
+
+    run('run-po', { reference: 'SGK-2001', poNumber: '45001234', clientName: 'Greendale Spar' })
+    run('run-same', { reference: 'SGK-2002' }, { clientInvoice: manual('INV-0700') })
+    run('run-other', { reference: 'SGK-2003' }, { clientInvoice: manual('INV-0800') })
+    run('run-billed', { reference: 'SGK-2004' })
+    run('run-tie-a', { reference: 'SGK-3001', poNumber: 'PO-9001', clientName: 'Harare Mall' })
+    run('run-tie-b', { reference: 'SGK-3002', poNumber: 'PO-9001', clientName: 'Mutare Mall' })
+    run('run-pick-a', { reference: 'SGK-3101', poNumber: 'PO-9100', clientName: 'Greendale Spar' })
+    run('run-pick-b', { reference: 'SGK-3102', poNumber: 'PO-9100', clientName: 'Avondale Lidl' })
+    const jobTx = businessTransactionService.ensureTransaction({ tenantId: ORG, transactionType: 'field_job', sourceType: 'workflow_run', sourceId: 'run-billed', title: 'Job SGK-2004', reference: 'SGK-2004' })
+    const billTx = businessTransactionService.ensureTransaction({ tenantId: ORG, transactionType: 'sale', sourceType: 'workflow_run', sourceId: 'run-billed-bill', title: 'Bill', parentTransactionId: jobTx })
+    businessTransactionService.ensureObligation({ transactionId: billTx, tenantId: ORG, direction: 'receivable', sourceType: 'job_bill', sourceId: 'run-billed', description: 'Job SGK-2004', amount: 300, currency: 'GBP' })
+  })
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it('matches on the job PO number and writes the invoice on the job as read from Xero', () => {
+    const result = service.commit(ORG, 'xero_invoices', live([doc('INV-0900', { reference: 'PO 45001234' })]), undefined, 'user-1')
+    expect(result.rows[0].note).toBe('Unpaid. For job SGK-2001. Dated after 31 Oct 2026, so it goes in the books as new.')
+    const [ob] = receivables('INV-0900')
+    const tx = db.prepare(`SELECT * FROM business_transactions WHERE id = ?`).get(ob.business_transaction_id) as any
+    expect(tx).toMatchObject({ transaction_type: 'field_job', source_id: 'run-po' })
+    expect(db.prepare(`SELECT 1 FROM payment_links WHERE invoice_ref = 'INV-0900'`).get()).toBeTruthy()
+    const invoice = stateOf('run-po').clientInvoice
+    expect(invoice).toMatchObject({ source: 'connected', provider: 'xero', number: 'INV-0900', externalId: 'a1b2c3d4-0000-4000-8000-000000000900', recordedBy: 'user-1' })
+    expect(invoice.attachmentId).toBeUndefined()
+    expect(jobClientInvoiceOf(stateOf('run-po'))).toBeTruthy()
+    expect(clientInvoiceOutcome(stateOf('run-po'))).toEqual({ status: 'done', note: 'In Xero as INV-0900 · From Xero' })
+    expect(clientInvoiceStepLine(manual('INV-0700') as any)).toBe('In Xero as INV-0700 · Recorded by hand')
+  })
+
+  it('links the invoice the office recorded with the same number, and keeps a different one', () => {
+    service.commit(ORG, 'xero_invoices', live([doc('INV-0700', { contact: 'Avondale Lidl' }), doc('INV-0801', { reference: 'SGK-2003' })]))
+    expect(stateOf('run-same').clientInvoice).toEqual({ ...manual('INV-0700'), source: 'connected', externalId: 'a1b2c3d4-0000-4000-8000-000000000700' })
+    expect(stateOf('run-other').clientInvoice).toEqual(manual('INV-0800'))
+    const notes = db.prepare(`SELECT detail, source FROM work_events WHERE case_id = 'run-other'`).all()
+    expect(notes).toEqual([{ detail: 'Xero has invoice INV-0801 for this job. Invoice INV-0800 recorded here is kept.', source: 'xero' }])
+    // Reading the same invoices again adds no second note.
+    service.commit(ORG, 'xero_invoices', live([doc('INV-0801', { reference: 'SGK-2003' })]))
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM work_events WHERE case_id = 'run-other'`).get()).toEqual({ n: 1 })
+  })
+
+  it('adds no second amount owed when the job already has its bill, and a job without one gets it', () => {
+    const result = service.commit(ORG, 'xero_invoices', live([doc('INV-0950', { reference: 'SGK-2004' })]))
+    expect(result.added).toBe(1)
+    expect(result.rows[0].note).toBe('Unpaid. For job SGK-2004. The job already has its bill here, so no second one is added.')
+    expect(receivables('INV-0950')).toEqual([])
+    expect(db.prepare(`SELECT 1 FROM payment_links WHERE invoice_ref = 'INV-0950'`).get()).toBeUndefined()
+    expect(stateOf('run-billed').clientInvoice).toMatchObject({ source: 'connected', number: 'INV-0950' })
+    const link = connectedCapabilityService.find({ orgTenantId: ORG, provider: 'xero', capability: 'customer_invoicing', externalType: 'invoice', externalId: doc('INV-0950').externalId })
+    expect(link).toMatchObject({ localType: 'workflow_run', localId: 'run-billed', metadata: { billedHere: true } })
+    expect(service.commit(ORG, 'xero_invoices', live([doc('INV-0950', { reference: 'SGK-2004' })]))).toMatchObject({ added: 0, alreadyThere: 1 })
+  })
+
+  it('does not guess between two jobs; the client name settles a tie when it can', () => {
+    const result = service.commit(ORG, 'xero_invoices', live([doc('INV-0960', { reference: 'PO-9001' }), doc('INV-0970', { reference: 'PO-9100', contact: 'Avondale Lidl' })]))
+    expect(result.rows[0].note).toContain('Not matched to a job: it fits jobs SGK-3001 and SGK-3002, and the client and total do not say which.')
+    const [tied] = receivables('INV-0960')
+    expect((db.prepare(`SELECT transaction_type FROM business_transactions WHERE id = ?`).get(tied.business_transaction_id) as any).transaction_type).toBe('sale')
+    expect(stateOf('run-tie-a').clientInvoice).toBeUndefined()
+    expect(stateOf('run-tie-b').clientInvoice).toBeUndefined()
+    expect(stateOf('run-pick-b').clientInvoice).toMatchObject({ number: 'INV-0970' })
+    expect(stateOf('run-pick-a').clientInvoice).toBeUndefined()
+  })
+
+  it('reads Xero with sending off and brings in a new invoice like the import, once', async () => {
+    db.prepare(
+      `INSERT INTO org_external_connections (org_tenant_id, provider, external_org_id, external_org_name, access_token, access_expires_at, status, updated_at)
+       VALUES (?, 'xero', 'xt-1', 'SGK Construction', 'access', '2099-01-01T00:00:00Z', 'connected', '2026-11-01')`,
+    ).run(ORG)
+    const raw = {
+      InvoiceID: 'b7e1c0de-0000-4000-8000-000000000990',
+      InvoiceNumber: 'INV-0990',
+      Type: 'ACCREC',
+      Status: 'AUTHORISED',
+      Reference: 'SGK-2001',
+      Contact: { Name: 'Greendale Spar' },
+      DateString: '2026-11-25T00:00:00',
+      DueDateString: '2026-12-25T00:00:00',
+      Total: 420,
+      AmountDue: 420,
+      TotalTax: 0,
+      CurrencyCode: 'GBP',
+    }
+    const writer = { provider: 'xero', changedSince: async () => [mapXeroDocumentState(raw)!] } as unknown as AccountsWriter
+    const writerFor = connectedPushService.writerFor
+    connectedPushService.writerFor = async () => writer
+    try {
+      const first = await connectedPullService.pull(ORG)
+      expect(first.brought).toBe(1)
+      expect(receivables('INV-0990')).toHaveLength(1)
+      expect(stateOf('run-po').clientInvoice).toMatchObject({ source: 'connected', number: 'INV-0990', externalId: raw.InvoiceID })
+      const again = await connectedPullService.pull(ORG)
+      expect(again.brought).toBe(0)
+      expect(receivables('INV-0990')).toHaveLength(1)
+    } finally {
+      connectedPushService.writerFor = writerFor
+    }
+    const queued: any[] = []
+    jest.spyOn(outboxService, 'enqueue').mockImplementation((input: any) => {
+      queued.push(input)
+      return 'ob-1'
+    })
+    expect(connectedPullService.sweep(Date.parse('2026-12-07T00:00:00Z'))).toBe(1)
+    expect(queued.map((entry) => entry.payload)).toContainEqual({ tenantId: ORG, provider: 'xero' })
   })
 })

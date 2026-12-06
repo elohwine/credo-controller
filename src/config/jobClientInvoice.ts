@@ -2,8 +2,9 @@
  * The client invoice on a field job, when the invoice is made in the organisation's own books
  * (Xero today, another provider tomorrow) and not here.
  *
- * The office records it, or a live link writes it later. Both fill this one record, and it says
- * which provider made the invoice. The timeline, the evidence pack and the job list read it.
+ * The office records it, or an invoice read from the provider (live link or exported file) that
+ * matches the job writes it. Both fill this one record, and it says which provider made the invoice
+ * and whether it was read from there (`connected`, no PDF yet) or typed here (`manual`). The timeline, the evidence pack and the job list read it.
  * It does not create a bill here. Providers come from "Who keeps what" (`connectedCapabilities`),
  * so a new provider appears here without a change to this file.
  */
@@ -28,7 +29,8 @@ export interface JobClientInvoice {
   number: string
   /** The provider's own id for the invoice, when it is known. */
   externalId?: string
-  attachmentId: string
+  /** The PDF on the job. A record written by a live link has none yet. */
+  attachmentId?: string
   filename?: string
   recordedBy: string
   recordedAt: string
@@ -104,8 +106,18 @@ export function jobClientInvoiceOf(state: unknown): JobClientInvoice | undefined
   const invoice = (state as { clientInvoice?: JobClientInvoice } | null | undefined)?.clientInvoice
   if (!invoice || !isConnectedProvider(invoice.provider) || (invoice.provider as string) === 'native') return undefined
   const number = String(invoice.number || '').trim()
-  if (!number || !invoice.attachmentId) return undefined
+  if (!number || (invoice.source !== 'connected' && !invoice.attachmentId)) return undefined
   return invoice
+}
+
+/** Where the client invoice on a job came from: read from the provider, or typed by the office. */
+export function invoiceSourceLabel(invoice: Pick<JobClientInvoice, 'source' | 'provider'>): string {
+  return invoice.source === 'connected' ? `From ${invoiceProviderLabel(invoice.provider)}` : 'Recorded by hand'
+}
+
+/** The client invoice step once an invoice is on the job: "In Xero as INV-0042 · From Xero". */
+export function clientInvoiceStepLine(invoice: Pick<JobClientInvoice, 'source' | 'provider' | 'number'>): string {
+  return `${invoiceKeptLine(invoice.provider, invoice.number)} · ${invoiceSourceLabel(invoice)}`
 }
 
 /** A store order waits for the contractor attendance report before it is billed. */
@@ -160,7 +172,7 @@ export function outsideInvoiceOnTrail<T extends { status: string; details?: stri
       at: recorded.recordedAt || step.at,
       byUserId: recorded.recordedBy || step.byUserId,
       details: [
-        invoiceKeptLine(recorded.provider, recorded.number),
+        clientInvoiceStepLine(recorded),
         ...(step.details || []).filter(
           (line) => line && line !== 'Waiting for the office to set the price and how the client pays' && !/^In .+ as /.test(line),
         ),

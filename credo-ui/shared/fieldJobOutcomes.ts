@@ -1,5 +1,5 @@
 import {
-  invoiceKeptLine,
+  clientInvoiceStepLine,
   invoiceProviders,
   jobClientInvoiceOf,
   jobSignedOff,
@@ -59,7 +59,7 @@ export function jobClientWait(
 
 export function clientInvoiceOutcome(output: any, input?: any): FieldStageOutcome {
   const recorded = jobClientInvoiceOf(output)
-  if (recorded) return { status: 'done', note: invoiceKeptLine(recorded.provider, recorded.number) }
+  if (recorded) return { status: 'done', note: clientInvoiceStepLine(recorded) }
   const jobInput = { ...(output?.workflowInput || {}), ...(input || {}) }
   const bill = output?.clientBill
   const collection = output?.startedWorkflows?.['tpl-payment-collection']

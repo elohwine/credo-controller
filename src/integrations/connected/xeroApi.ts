@@ -306,6 +306,7 @@ export function mapXeroDocumentState(raw: XeroRecord): ExternalDocumentState | n
     total: mapped.total,
     due: mapped.due,
     payments,
+    document: mapped,
   }
 }
 

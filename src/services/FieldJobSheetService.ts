@@ -47,9 +47,11 @@ import {
   invoiceKeptLine,
   invoiceProviderLabel,
   jobClientInvoiceOf,
+  type InvoiceProvider,
   type JobClientInvoice,
   type OutsideInvoiceInput,
 } from '../config/jobClientInvoice'
+import { isConnectedProvider } from '../config/connectedCapabilities'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
 
@@ -395,7 +397,7 @@ export class FieldJobSheetService {
    * Record the client invoice made outside on the client invoice step. The office keeps invoicing in its
    * accounts software (Xero, or another provider set up for client invoices). This stores which provider made
    * it, the number and the PDF. It does not raise a bill here and it does not move the job.
-   * A later live link writes the same record with source `connected`.
+   * An invoice read from the provider writes the same record with source `connected` (`linkConnectedClientInvoice`).
    */
   public recordClientInvoice(orgTenantId: string, runId: string, body: OutsideInvoiceInput, by: string): JobClientInvoice {
     const { state, input } = this.openRun(runId, orgTenantId)
@@ -440,28 +442,114 @@ export class FieldJobSheetService {
       ...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'),
       attachment,
     ]
-    state.clientInvoice = invoice
-    this.saveState(runId, state)
     const was = previous?.number
+    this.saveClientInvoice(orgTenantId, runId, { state, input }, invoice, {
+      by,
+      at: recordedAt,
+      source: 'credo',
+      detail: was && was !== number ? `${label} invoice ${was} → ${number}` : `${label} invoice ${number} recorded`,
+    })
+    return invoice
+  }
+
+  /**
+   * The client invoice read from a live link or a file the provider exported, for a job it matched.
+   * Same record as `recordClientInvoice`, with source `connected` and no PDF (fetching the PDF is later).
+   *  - No invoice on the job yet: this one is written.
+   *  - The office already recorded the same number: that record is linked (source `connected`, the
+   *    provider's id), not written twice.
+   *  - The office recorded a different number: theirs is kept, and the history says the provider has another.
+   */
+  public linkConnectedClientInvoice(
+    orgTenantId: string,
+    runId: string,
+    found: { provider: string; number: string; externalId?: string },
+    by?: string,
+  ): 'written' | 'linked' | 'kept' | 'unchanged' {
+    const { state, input } = this.openRun(runId, orgTenantId)
+    if (!isConnectedProvider(found.provider) || found.provider === 'native') throw new Error('That provider does not make client invoices.')
+    const provider = found.provider as InvoiceProvider
+    const label = invoiceProviderLabel(provider)
+    const number = checkedInvoiceNumber(found.number)
+    let externalId: string | undefined
+    try {
+      externalId = checkedInvoiceId(found.externalId)
+    } catch {
+      externalId = undefined
+    }
+    const previous = jobClientInvoiceOf(state)
+    const at = new Date().toISOString()
+    if (!previous) {
+      const invoice: JobClientInvoice = {
+        source: 'connected',
+        provider,
+        number,
+        ...(externalId ? { externalId } : {}),
+        recordedBy: by || '',
+        recordedAt: at,
+      }
+      this.saveClientInvoice(orgTenantId, runId, { state, input }, invoice, {
+        by,
+        at,
+        source: provider,
+        detail: `${label} invoice ${number} read from ${label}`,
+      })
+      return 'written'
+    }
+    if (previous.number.toLowerCase() === number.toLowerCase()) {
+      if (previous.source === 'connected' && (!externalId || previous.externalId === externalId)) return 'unchanged'
+      const invoice: JobClientInvoice = { ...previous, source: 'connected', ...(externalId ? { externalId } : {}) }
+      this.saveClientInvoice(orgTenantId, runId, { state, input }, invoice, {
+        by,
+        at,
+        source: provider,
+        detail: `${label} invoice ${number} linked to ${label}`,
+      })
+      return 'linked'
+    }
+    // One note per other number: the outside id keeps a re-read from adding it again.
     workEventService.record({
       orgTenantId,
       caseId: runId,
       caseKind: 'field_job',
       activity: 'job.step_edited',
       actorId: by,
-      at: recordedAt,
-      source: 'credo',
-      outsideId: `CLIENT_INVOICE:${randomUUID()}`,
-      detail: was && was !== number ? `${label} invoice ${was} → ${number}` : `${label} invoice ${number} recorded`,
+      at,
+      source: provider,
+      outsideId: `CLIENT_INVOICE:${provider}-other:${number.toLowerCase()}`,
+      detail: `${label} has invoice ${number} for this job. Invoice ${previous.number} recorded here is kept.`,
     })
-    new ReconciliationService().recordEvent(jobEventReference(input, runId), 'CLIENT_INVOICE_RECORDED', 'workflow', {
+    return 'kept'
+  }
+
+  private saveClientInvoice(
+    orgTenantId: string,
+    runId: string,
+    run: { state: Record<string, any>; input: Record<string, any> },
+    invoice: JobClientInvoice,
+    event: { by?: string; at: string; source: string; detail: string },
+  ): void {
+    run.state.clientInvoice = invoice
+    this.saveState(runId, run.state)
+    workEventService.record({
+      orgTenantId,
+      caseId: runId,
+      caseKind: 'field_job',
+      activity: 'job.step_edited',
+      actorId: event.by,
+      at: event.at,
+      source: event.source,
+      outsideId: `CLIENT_INVOICE:${randomUUID()}`,
+      detail: event.detail,
+    })
+    new ReconciliationService().recordEvent(jobEventReference(run.input, runId), 'CLIENT_INVOICE_RECORDED', 'workflow', {
       tenantId: orgTenantId,
       runId,
-      provider,
-      number,
-      by,
+      provider: invoice.provider,
+      number: invoice.number,
+      source: invoice.source,
+      by: event.by,
     })
-    return invoice
   }
 }
 

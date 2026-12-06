@@ -1,3 +1,14 @@
+## 2026-12-07 — An invoice made in Xero lands on its job
+
+Field job client invoices, and the Xero import and read (file, Bring in from Xero, and the 15-minute read), on the website and the phone. Purchases, supplier bills, school fees, counter sales, collection plans and payroll are unchanged. Sending invoices from here to Xero is unchanged.
+
+- A Xero sales invoice that matches one field job is written on that job as its client invoice, read from Xero (`clientInvoice.source: connected`, with Xero's id when the live link has it). It works when this edition raises no client bill of its own (SGK). The Xero PDF is not fetched yet.
+- A job now also matches on its own PO number, its reference and the invoice number already recorded on it. Two jobs that both fit are settled by the client name and total; if they still tie, the invoice goes under no job and the import row names both jobs. Supplier bills match as before.
+- The office's invoice with the same number is linked, not repeated. A different number recorded by the office is kept, and History says Xero has another number.
+- A job that already has its bill here gets no second amount owed or pay link from the Xero invoice. A job without one gets them as before. Nothing is sent to the client.
+- The read now runs for every organisation with a live Xero link, not only those that send, and brings in sales invoices that are not linked yet through the same importer. Linked records keep the payment and void path unchanged.
+- The Client invoice step on both apps says where the invoice came from: "In Xero as INV-0042 · From Xero" or "In Xero as INV-0042 · Recorded by hand". The job status badge still says "In Xero as INV-0042".
+
 ## 2026-12-06 — An invite no longer puts back someone else who held that email
 
 Team invites, on the website and the phone. Field jobs, purchases, school fees, counter sales, collection plans and payroll are unchanged.

@@ -239,13 +239,16 @@ export class ConnectedSendingRules {
     return Boolean(this.settings(orgTenantId, provider)?.sendFrom) && this.connected(orgTenantId, provider) && this.canSend(orgTenantId, provider)
   }
 
-  /** Organisations whose records are being sent, for the scheduled read. */
-  public sendingOrganisations(provider: SendProvider = 'xero'): string[] {
+  /** Organisations with a live link, whether or not they send: the scheduled read covers all of them. */
+  public connectedOrganisations(provider: SendProvider = 'xero'): string[] {
     try {
       const rows = this.db()
-        .prepare(`SELECT org_tenant_id FROM connected_sending_settings WHERE provider = ? AND send_from IS NOT NULL`)
+        .prepare(
+          `SELECT org_tenant_id FROM org_external_connections
+           WHERE provider = ? AND status = 'connected' AND external_org_id IS NOT NULL AND external_org_id != ''`,
+        )
         .all(provider) as Array<{ org_tenant_id: string }>
-      return rows.map((row) => row.org_tenant_id).filter((org) => this.sendingOn(org, provider))
+      return rows.map((row) => row.org_tenant_id)
     } catch {
       return []
     }
