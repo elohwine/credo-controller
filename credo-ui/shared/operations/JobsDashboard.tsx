@@ -32,6 +32,7 @@ import {
   IconUserQuestion,
 } from '@tabler/icons-react'
 
+import { FIELD_ROLES } from '../guideRoles'
 import { StatTile, type StatTileIcon } from '../StatTile'
 import { JobMarkBadges } from './JobMarkBadges'
 import {
@@ -42,6 +43,7 @@ import {
   JOB_MARKS,
   storeLabel,
   type AttentionItem,
+  type JobRegisterRow,
   type JobReport,
   type JobResponseTargets,
   type NamedJob,
@@ -62,8 +64,19 @@ const PERIODS: Array<{ value: Period; label: string }> = [
 /** Where a dashboard click goes. Each app turns it into its own route. */
 export type JobsDashboardTarget =
   | { kind: 'jobs'; filter?: 'urgent' | 'pending' | 'assigned' | 'active' | 'on_hold' | 'attention' | 'completed' }
-  | { kind: 'job'; runId: string }
+  | { kind: 'job'; runId: string; orgTenantId?: string }
   | { kind: 'report' }
+
+type JobsListFilter = NonNullable<Extract<JobsDashboardTarget, { kind: 'jobs' }>['filter']>
+
+/**
+ * The `status` value the Jobs list reads from its address, the same on both apps
+ * (`/finance/job-cards?status=` on the website, `/finance?tab=field&status=` on the phone).
+ */
+export function jobsListStatus(filter?: JobsListFilter): string | undefined {
+  if (!filter) return undefined
+  return filter === 'attention' ? 'failed' : filter
+}
 
 const STAGES: Array<{
   label: string
@@ -155,7 +168,7 @@ export function JobsDashboard({
 
   if (!api) return <Stack gap="sm">{fallback}{between}</Stack>
 
-  // Only managers can read the report; everyone else keeps the rest of the home page.
+  // Only managers can read the report; everyone else sees their own jobs.
   if (failed) return canManage ? (
     <Stack gap="sm">
       <Alert color="orange" title="Jobs overview unavailable">
@@ -167,7 +180,12 @@ export function JobsDashboard({
       </Alert>
       {between}
     </Stack>
-  ) : <Stack gap="sm">{fallback}{between}</Stack>
+  ) : (
+    <Stack gap="sm">
+      <MyJobs api={api} surface={surface} onOpen={onOpen} refreshKey={refreshKey} fallback={fallback} />
+      {between}
+    </Stack>
+  )
   if (!report) {
     return (
       <Stack gap="sm">
@@ -882,18 +900,306 @@ function shortDate(value?: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+const MY_JOBS_EMPTY = 'Nothing yet. Jobs assigned to you will show here.'
+
+type MyRecentWorkItem = Awaited<ReturnType<OperationsApi['myRecentWork']>>[number]
+
+const MY_OPEN: ReadonlySet<JobRegisterRow['category']> = new Set(['assigned', 'active', 'arrived', 'on_hold', 'failed'])
+
+/**
+ * A worker's own jobs on Home, counted by the same categories the Jobs list filters on.
+ * The server returns only the jobs this person is on, so every tile and row stays in their scope.
+ */
+function MyJobs({
+  api,
+  surface,
+  onOpen,
+  refreshKey,
+  fallback,
+  orgTenantId,
+}: {
+  api: OperationsApi
+  surface: 'portal' | 'phone'
+  onOpen: (target: JobsDashboardTarget) => void
+  refreshKey?: number
+  fallback: ReactNode
+  /**
+   * Read from the person's own account for this organisation. Workers never get the Jobs list,
+   * so a count filters the list here instead of opening it.
+   */
+  orgTenantId?: string
+}) {
+  const [rows, setRows] = useState<JobRegisterRow[] | null>(null)
+  const [stuckIds, setStuckIds] = useState<Set<string>>(new Set())
+  const [recent, setRecent] = useState<MyRecentWorkItem[]>([])
+  const [failed, setFailed] = useState(false)
+  const [picked, setPicked] = useState<JobsListFilter | null>(null)
+  const phone = surface === 'phone'
+  const filterHere = Boolean(orgTenantId)
+
+  useEffect(() => {
+    let cancelled = false
+    setFailed(false)
+    void Promise.allSettled([
+      api.jobs(orgTenantId ? { orgTenantId } : {}),
+      api.attention(orgTenantId),
+      api.myRecentWork(phone ? 5 : 8, orgTenantId),
+    ]).then(
+      ([jobsResult, attentionResult, recentResult]) => {
+      if (cancelled) return
+      if (jobsResult.status === 'fulfilled') setRows(jobsResult.value.items.filter((row) => row.kind === 'job'))
+      else setFailed(true)
+      setRecent(recentResult.status === 'fulfilled' ? recentResult.value : [])
+      setStuckIds(
+        new Set(
+          attentionResult.status === 'fulfilled'
+            ? attentionResult.value.map((item) => String(item.runId || '')).filter(Boolean)
+            : [],
+        ),
+      )
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, refreshKey, phone, orgTenantId])
+
+  if (failed) return <>{fallback}</>
+  if (!rows) {
+    return (
+      <SimpleGrid cols={phone ? 2 : { base: 2, sm: 3, lg: 5 }} spacing="sm">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} height={76} radius="md" />
+        ))}
+      </SimpleGrid>
+    )
+  }
+
+  const count = (...categories: Array<JobRegisterRow['category']>) =>
+    rows.filter((row) => categories.includes(row.category)).length
+  const attentionCount = new Set([
+    ...rows.filter((row) => stuckIds.has(row.id)).map((row) => row.id),
+    ...rows.filter((row) => row.category === 'failed').map((row) => row.id),
+  ]).size
+  const tiles: Array<{
+    label: string
+    value: number
+    color: string
+    icon: StatTileIcon
+    filter: JobsListFilter
+    alert?: boolean
+  }> = [
+    { label: 'Assigned', value: count('assigned'), color: 'indigo', icon: IconUserQuestion, filter: 'assigned' },
+    { label: 'In progress', value: count('active', 'arrived'), color: 'blue', icon: IconMapPin, filter: 'active' },
+    { label: 'On hold', value: count('on_hold'), color: 'orange', icon: IconCalendarEvent, filter: 'on_hold' },
+    {
+      label: 'Needs attention',
+      value: attentionCount,
+      color: attentionCount ? 'red' : 'gray',
+      icon: IconAlertTriangle,
+      filter: 'attention',
+      alert: attentionCount > 0,
+    },
+    { label: 'Done', value: count('completed'), color: 'teal', icon: IconCircleCheck, filter: 'completed' },
+  ]
+  // Booked day and time first, so today's work leads; a job with no booked day goes last.
+  const bookedKey = (row: JobRegisterRow) =>
+    row.scheduledDate ? `${row.scheduledDate.slice(0, 10)} ${row.scheduledTime || '99:99'}` : `9999 ${row.createdAt}`
+  const inPicked = (row: JobRegisterRow) => {
+    if (picked === 'attention') return row.category === 'failed' || stuckIds.has(row.id)
+    if (picked === 'active') return row.category === 'active' || row.category === 'arrived'
+    return row.category === picked
+  }
+  const pickedTile = picked ? tiles.find((tile) => tile.filter === picked) : undefined
+  const open = rows
+    .filter((row) => (picked ? inPicked(row) : MY_OPEN.has(row.category)))
+    .sort((a, b) => bookedKey(a).localeCompare(bookedKey(b)))
+    .slice(0, picked ? undefined : phone ? 5 : 8)
+  const openJob = (runId: string) => onOpen({ kind: 'job', runId, ...(orgTenantId ? { orgTenantId } : {}) })
+
+  return (
+    <Stack gap="sm">
+      <SimpleGrid cols={phone ? 2 : { base: 2, sm: 3, lg: 5 }} spacing="sm">
+        {tiles.map((tile) => (
+          <StatTile
+            key={tile.label}
+            label={tile.label}
+            value={tile.value}
+            icon={tile.icon}
+            color={tile.color}
+            alert={tile.alert}
+            compact={phone}
+            selected={filterHere && picked === tile.filter}
+            onClick={() =>
+              filterHere
+                ? setPicked((current) => (current === tile.filter ? null : tile.filter))
+                : onOpen({ kind: 'jobs', filter: tile.filter })
+            }
+          />
+        ))}
+      </SimpleGrid>
+      <Section
+        title={pickedTile ? `${pickedTile.label} (${open.length})` : 'My open jobs'}
+        action={
+          pickedTile ? (
+            <Anchor component="button" type="button" size="xs" mih={48} onClick={() => setPicked(null)}>
+              Show all
+            </Anchor>
+          ) : filterHere ? undefined : (
+            <Anchor component="button" type="button" size="xs" mih={48} onClick={() => onOpen({ kind: 'jobs' })}>
+              Jobs list
+            </Anchor>
+          )
+        }
+      >
+        {open.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            {MY_JOBS_EMPTY}
+          </Text>
+        ) : (
+          <Stack gap={6}>
+            {open.map((row) => (
+              <NamedJobRow
+                key={row.id}
+                phone={phone}
+                showWorker={false}
+                job={{
+                  id: row.id,
+                  kind: row.kind,
+                  reference: row.reference,
+                  storeNumber: row.storeNumber,
+                  poNumber: row.poNumber,
+                  location: row.location,
+                  description: row.description,
+                  category: row.category,
+                  step: row.step,
+                  scheduledDate: row.scheduledDate,
+                  receivedAt: row.createdAt,
+                  marks: [],
+                }}
+                onOpen={() => openJob(row.id)}
+              />
+            ))}
+          </Stack>
+        )}
+      </Section>
+      <Section title="Recent">
+        {recent.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            {MY_JOBS_EMPTY}
+          </Text>
+        ) : (
+          <Stack gap={6}>
+            {recent.map((item) => (
+              <UnstyledButton
+                key={item.id}
+                onClick={() => openJob(item.jobId)}
+                mih={56}
+                style={{ borderRadius: 12, padding: '8px 12px', border: '1px solid var(--mantine-color-default-border)' }}
+              >
+                <Group justify="space-between" wrap="nowrap" gap="xs" align="flex-start">
+                  <Box style={{ minWidth: 0, flex: 1 }}>
+                    <Text size="sm" fw={500} lineClamp={1}>
+                      {item.title}
+                    </Text>
+                    <Text size="xs" c="dimmed" lineClamp={phone ? 2 : 1}>
+                      {[item.job, item.kind === 'note' ? '' : item.detail].filter(Boolean).join(' · ') || 'Job'}
+                    </Text>
+                  </Box>
+                  <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
+                    {shortDate(item.at)}
+                  </Text>
+                </Group>
+              </UnstyledButton>
+            ))}
+          </Stack>
+        )}
+      </Section>
+    </Stack>
+  )
+}
+
+/**
+ * A field worker's Home in their own space: their jobs in each organisation they work in, read
+ * with their own account (they never open the organisation). Office roles see nothing here.
+ */
+export function MyJobsHome({
+  api,
+  surface,
+  onOpen,
+  refreshKey,
+}: {
+  api: OperationsApi | null
+  surface: 'portal' | 'phone'
+  onOpen: (target: JobsDashboardTarget) => void
+  refreshKey?: number
+}) {
+  const [orgs, setOrgs] = useState<Array<{ orgTenantId: string; orgName: string }>>([])
+  useEffect(() => {
+    if (!api) return
+    let cancelled = false
+    api
+      .memberOrgs()
+      .then((memberships) => {
+        if (cancelled) return
+        setOrgs(memberships.filter((membership) => FIELD_ROLES.has(String(membership.role || '').toLowerCase())))
+      })
+      .catch(() => !cancelled && setOrgs([]))
+    return () => {
+      cancelled = true
+    }
+  }, [api, refreshKey])
+
+  if (!api || orgs.length === 0) return null
+  return (
+    <Stack gap="lg">
+      {orgs.map((org) => (
+        <Box key={org.orgTenantId}>
+          <Text fw={500} size={surface === 'phone' ? 'sm' : 'md'} mb={8}>
+            My jobs · {org.orgName}
+          </Text>
+          <MyJobs
+            api={api}
+            surface={surface}
+            onOpen={onOpen}
+            refreshKey={refreshKey}
+            orgTenantId={org.orgTenantId}
+            fallback={
+              <Text size="sm" c="dimmed">
+                Your jobs could not be loaded right now. Try again in a moment.
+              </Text>
+            }
+          />
+        </Box>
+      ))}
+    </Stack>
+  )
+}
+
 /** One job as the office names it: store, order number, site, worker, status and its urgent marks. */
-function NamedJobRow({ job, phone, onOpen }: { job: NamedJob; phone: boolean; onOpen: () => void }) {
+function NamedJobRow({
+  job,
+  phone,
+  onOpen,
+  showWorker = true,
+}: {
+  job: NamedJob
+  phone: boolean
+  onOpen: () => void
+  showWorker?: boolean
+}) {
   const status = JOB_CATEGORY_WORDS[job.category]
+  // A job with no reference falls back to its record id on the server; never show that.
+  const reference = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(job.reference || '')) ? '' : job.reference
   const title = [
     job.storeNumber ? storeLabel(job.storeNumber, job.storeName) : job.storeName,
-    job.poNumber ? `PO ${job.poNumber}` : job.reference,
+    job.poNumber ? `PO ${job.poNumber}` : reference,
   ]
     .filter(Boolean)
     .join(' · ')
   const where = [
     job.location,
-    job.workerName ? `Worker: ${job.workerName}` : 'No worker yet',
+    !showWorker ? '' : job.workerName ? `Worker: ${job.workerName}` : 'No worker yet',
     job.scheduledDate ? `Booked ${shortDate(job.scheduledDate)}` : `Came in ${shortDate(job.receivedAt)}`,
   ]
     .filter(Boolean)

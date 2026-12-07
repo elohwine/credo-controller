@@ -110,6 +110,22 @@ describe('Job history', () => {
     expect(() => service.addNote(ORG, 'missing', 'A note', 'u-office')).toThrow(/not found/)
   })
 
+  it("lists only the signed-in person's own work, newest first, with the job it was on", () => {
+    db.prepare(
+      `INSERT INTO work_events (id, org_tenant_id, case_id, case_kind, activity, actor_id, at, source, outside_id, detail)
+       VALUES ('w-1', ?, 'run-1', 'confirm_arrival', 'step.finished', 'u-farai', '2026-12-02T08:00:00Z', 'credo', 'confirm_arrival', NULL),
+              ('w-2', ?, 'run-1', 'field_job', 'evidence.added', 'u-farai', '2026-12-02T09:00:00Z', 'credo', 'x:sha', 'capture_evidence'),
+              ('w-3', ?, 'run-1', 'field_job', 'job.edited', 'u-farai', '2026-12-02T10:00:00Z', 'credo', 'k', 'Store: a → b'),
+              ('w-4', ?, 'run-1', 'confirm_arrival', 'step.finished', 'u-office', '2026-12-02T11:00:00Z', 'credo', 'start_job', NULL),
+              ('w-5', 'org-other', 'run-1', 'confirm_arrival', 'step.finished', 'u-farai', '2026-12-02T12:00:00Z', 'credo', 'start_job', NULL)`,
+    ).run(ORG, ORG, ORG, ORG)
+
+    const { items } = service.recentForActor(ORG, 'u-farai', 5)
+    expect(items.map((item) => item.title)).toEqual(['Photo or file added', 'Arrived on site: done'])
+    expect(items[0]).toMatchObject({ jobId: 'run-1', job: 'Store 1246 · PO 624966102', detail: 'On Photos' })
+    expect(service.recentForActor(ORG, 'u-nobody').items).toEqual([])
+  })
+
   it('has no history for a job in another organisation', () => {
     expect(service.log('org-other', 'run-1')).toBeUndefined()
   })

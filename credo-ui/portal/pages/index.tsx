@@ -53,7 +53,8 @@ import { describeHolderActivity, type HolderActivityEntry } from '@/lib/holderAc
 import { jobHeading } from '@/components/finance/jobAuditTrail'
 import RequestSheet from '@/components/requests/RequestSheet'
 import RecordCheckPanel from '@/components/records/RecordCheckPanel'
-import JobsOverview from '@/components/home/JobsOverview'
+import JobsOverview, { portalJobsHref } from '@/components/home/JobsOverview'
+import { MyJobsHome } from '../../shared/operations/JobsDashboard'
 import { getPersonalWalletTenantId } from '@/utils/portalTenant'
 import { SecurityReminder, type SecurityStatus } from '../../shared/security/AccountSecurity'
 import { operationsApi } from '../../shared/operations/operationsApi'
@@ -391,7 +392,13 @@ export default function DashboardPage() {
               runRows.slice(0, 5).map((run: any) => {
                             const input = run.output?.workflowInput || run.input || {}
                             const at = run.updatedAt || run.updated_at || run.completedAt || run.createdAt || run.created_at
-                            return { id: String(run.id), title: jobHeading(input).title, at: at ? String(at) : '' }
+                            const field = /field|fept/i.test(String(run.workflowId || run.workflow_id || ''))
+                            return {
+                              id: String(run.id),
+                              title: jobHeading(input).title,
+                              at: at ? String(at) : '',
+                              href: field ? `/finance/job-cards?runId=${encodeURIComponent(String(run.id))}` : undefined,
+                            }
               }),
             )
                     } catch {
@@ -565,6 +572,15 @@ export default function DashboardPage() {
           )}
 
           <TimeClock api={personalApi} surface="portal" notify={notify} />
+
+          {!orgName && (
+            <MyJobsHome
+              key={contextVersion}
+              api={personalApi}
+              surface="portal"
+              onOpen={(target) => void router.push(portalJobsHref(target))}
+            />
+          )}
 
           {orgName && jobsToken && (
             <JobsOverview

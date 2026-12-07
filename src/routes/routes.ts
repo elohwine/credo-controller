@@ -6511,6 +6511,29 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MyRecentWorkItem": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "at": {"dataType":"string","required":true},
+            "kind": {"ref":"JobAuditKind","required":true},
+            "title": {"dataType":"string","required":true},
+            "detail": {"dataType":"string"},
+            "by": {"dataType":"string"},
+            "jobId": {"dataType":"string","required":true},
+            "job": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MyRecentWork": {
+        "dataType": "refObject",
+        "properties": {
+            "items": {"dataType":"array","array":{"dataType":"refObject","ref":"MyRecentWorkItem"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "BillSummary": {
         "dataType": "refObject",
         "properties": {
@@ -28971,6 +28994,44 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOperationsRegisterController_myRecentWork: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                limit: {"in":"query","name":"limit","dataType":"double"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/platform/operations/my-recent-work',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.myRecentWork)),
+
+            async function OperationsRegisterController_myRecentWork(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOperationsRegisterController_myRecentWork, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OperationsRegisterController>(OperationsRegisterController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'myRecentWork',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOperationsRegisterController_editJobStep: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 jobId: {"in":"path","name":"jobId","required":true,"dataType":"string"},
@@ -29492,9 +29553,10 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOperationsRegisterController_attention: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
         };
         app.get('/api/platform/operations/attention',
-            authenticateMiddleware([{"jwt":["tenant"]}]),
+            authenticateMiddleware([{"jwt":[]}]),
             ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
             ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.attention)),
 
@@ -29802,9 +29864,10 @@ export function RegisterRoutes(app: Router) {
                 dir: {"in":"query","name":"dir","dataType":"string"},
                 limit: {"in":"query","name":"limit","dataType":"double"},
                 offset: {"in":"query","name":"offset","dataType":"double"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
         };
         app.get('/api/platform/operations/jobs',
-            authenticateMiddleware([{"jwt":["tenant"]}]),
+            authenticateMiddleware([{"jwt":[]}]),
             ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
             ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.jobs)),
 

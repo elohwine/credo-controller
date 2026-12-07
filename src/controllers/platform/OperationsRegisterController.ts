@@ -6,13 +6,19 @@ import { seesJobOffice } from '../../config/stageAttachment'
 import { StatusException } from '../../errors'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
+import { memberTenant } from '../orgAccess'
 import { FIELD_IMPORT_KINDS, isFieldImportKind } from '../../config/fieldDataImport'
 import type { JobSheetItem } from '../../config/jobSheet'
 import { fieldDataImportService } from '../../services/FieldDataImportService'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
 import { jobAttentionService } from '../../services/JobAttentionService'
 import { jobDashboardSettingsService, type JobResponseTargets } from '../../services/JobDashboardSettingsService'
-import { jobAuditLogService, type JobAuditLog, type JobNoteInput } from '../../services/JobAuditLogService'
+import {
+  jobAuditLogService,
+  type JobAuditLog,
+  type JobNoteInput,
+  type MyRecentWork,
+} from '../../services/JobAuditLogService'
 import { jobHistoryPromotionService } from '../../services/JobHistoryPromotionService'
 import { jobIntakeOpeningService } from '../../services/JobIntakeOpeningService'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
@@ -40,6 +46,17 @@ function principalOf(request: ExRequest, managersOnly: boolean) {
     throw new StatusException('Only an owner, admin, dispatcher or manager can change this.', 403)
   }
   return { tenantId: String(user.tenantId), subjectId: String(user.id), role }
+}
+
+/**
+ * The same caller, signed in to the organisation or to their own account with `orgTenantId`
+ * naming an organisation they are an active member of. Field workers never open the
+ * organisation, so their Home reads their own jobs this way.
+ */
+function memberPrincipalOf(request: ExRequest, orgTenantId?: string) {
+  if (!orgTenantId) return principalOf(request, false)
+  const { tenantId, userId, role } = memberTenant(request, orgTenantId)
+  return { tenantId, subjectId: userId, role: role.toLowerCase() }
 }
 
 /** Service messages written for people become 400s; anything else stays a server error. */
@@ -152,6 +169,21 @@ export class OperationsRegisterController {
       log.entries = log.entries.filter((entry) => entry.kind !== 'email')
     }
     return log
+  }
+
+  /**
+   * What the signed-in person did on field jobs, newest first (steps finished, photos added, notes,
+   * failed visits). Only their own rows, in the words each job's history uses. `limit` is 1 to 20.
+   */
+  @Get('/my-recent-work')
+  @Security('jwt')
+  public myRecentWork(
+    @Request() request: ExRequest,
+    @Query() limit?: number,
+    @Query() orgTenantId?: string,
+  ): MyRecentWork {
+    const principal = memberPrincipalOf(request, orgTenantId)
+    return jobAuditLogService.recentForActor(principal.tenantId, principal.subjectId, limit)
   }
 
   /**
@@ -378,8 +410,9 @@ export class OperationsRegisterController {
    * The office sees them all; anyone else sees only the jobs they are on.
    */
   @Get('/attention')
-  public attention(@Request() request: ExRequest) {
-    const principal = principalOf(request, false)
+  @Security('jwt')
+  public attention(@Request() request: ExRequest, @Query() orgTenantId?: string) {
+    const principal = memberPrincipalOf(request, orgTenantId)
     const items = jobAttentionService.attention(principal.tenantId)
     return {
       items: MANAGERS.includes(principal.role)
@@ -487,6 +520,7 @@ export class OperationsRegisterController {
    * reference, store, client, status or amount, with `dir` asc or desc.
    */
   @Get('/jobs')
+  @Security('jwt')
   public jobs(
     @Request() request: ExRequest,
     @Query() source?: string,
@@ -501,8 +535,9 @@ export class OperationsRegisterController {
     @Query() dir?: string,
     @Query() limit?: number,
     @Query() offset?: number,
+    @Query() orgTenantId?: string,
   ) {
-    const principal = principalOf(request, false)
+    const principal = memberPrincipalOf(request, orgTenantId)
     const manager = MANAGERS.includes(principal.role)
     return asBadRequest(() =>
       jobRegisterService.page(

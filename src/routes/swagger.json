@@ -19359,6 +19359,60 @@
 				"type": "object",
 				"additionalProperties": false
 			},
+			"MyRecentWorkItem": {
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"at": {
+						"type": "string"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/JobAuditKind"
+					},
+					"title": {
+						"type": "string"
+					},
+					"detail": {
+						"type": "string"
+					},
+					"by": {
+						"type": "string"
+					},
+					"jobId": {
+						"type": "string",
+						"description": "The job's run id; opens the job."
+					},
+					"job": {
+						"type": "string",
+						"description": "Store and PO (or reference), when the job has them."
+					}
+				},
+				"required": [
+					"id",
+					"at",
+					"kind",
+					"title",
+					"jobId"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"MyRecentWork": {
+				"properties": {
+					"items": {
+						"items": {
+							"$ref": "#/components/schemas/MyRecentWorkItem"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"items"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"BillSummary": {
 				"properties": {
 					"id": {
@@ -50863,6 +50917,51 @@
 				]
 			}
 		},
+		"/api/platform/operations/my-recent-work": {
+			"get": {
+				"operationId": "MyRecentWork",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MyRecentWork"
+								}
+							}
+						}
+					}
+				},
+				"description": "What the signed-in person did on field jobs, newest first (steps finished, photos added, notes,\nfailed visits). Only their own rows, in the words each job's history uses. `limit` is 1 to 20.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": []
+					}
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schema": {
+							"format": "double",
+							"type": "number"
+						}
+					},
+					{
+						"in": "query",
+						"name": "orgTenantId",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
 		"/api/platform/operations/jobs/{jobId}/steps/{stage}/edit": {
 			"post": {
 				"operationId": "EditJobStep",
@@ -51680,12 +51779,19 @@
 				],
 				"security": [
 					{
-						"jwt": [
-							"tenant"
-						]
+						"jwt": []
 					}
 				],
-				"parameters": []
+				"parameters": [
+					{
+						"in": "query",
+						"name": "orgTenantId",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
 			}
 		},
 		"/api/platform/operations/response-targets": {
@@ -52079,9 +52185,7 @@
 				],
 				"security": [
 					{
-						"jwt": [
-							"tenant"
-						]
+						"jwt": []
 					}
 				],
 				"parameters": [
@@ -52181,6 +52285,14 @@
 						"schema": {
 							"format": "double",
 							"type": "number"
+						}
+					},
+					{
+						"in": "query",
+						"name": "orgTenantId",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				]

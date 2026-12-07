@@ -2794,10 +2794,13 @@ export default function FinancePage() {
   const [fieldTo, setFieldTo] = useState('')
   useEffect(() => {
     if (!router.isReady) return
-    if (router.query.attention === '1') setFieldAttentionOnly(true)
-    if (router.query.urgent === '1') setFieldUrgentOnly(true)
+    // Home links straight to a filtered list, the same `status` values as `/finance/job-cards?status=`.
+    const status = String(router.query.status || '').trim()
+    if (router.query.attention === '1' || status === 'failed') setFieldAttentionOnly(true)
+    if (router.query.urgent === '1' || status === 'urgent') setFieldUrgentOnly(true)
+    if (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed') setFieldStatus(status)
     if (router.query.report === '1') setFieldView('reports')
-  }, [router.isReady, router.query.attention, router.query.urgent, router.query.report])
+  }, [router.isReady, router.query.attention, router.query.urgent, router.query.status, router.query.report])
   useEffect(() => {
     if (!phoneOperations || !fieldRunsEnabled) return
     let cancelled = false
@@ -5596,6 +5599,7 @@ export default function FinancePage() {
 
   const fieldRunNeedsAttention = (run: any) =>
     fieldAttention.has(String(run?.id)) ||
+    fieldJobCategory(run) === 'failed' ||
     ['failed', 'disputed'].includes(String(run?.output?.workflowStage || run?.status || '').toLowerCase())
   const fieldRunIsUrgent = (run: any) => {
     if (['completed', 'reconciled', 'cancelled'].includes(String(run?.status || '').toLowerCase())) return false
@@ -5627,7 +5631,10 @@ export default function FinancePage() {
     .filter((run: any) => !fieldUrgentOnly || fieldRunIsUrgent(run))
     .filter((run: any) => {
       const input = run.output?.workflowInput || run.input || {}
-      if (fieldStatus && fieldStatus !== 'all' && fieldJobCategory(run) !== fieldStatus) return false
+      // In progress includes an arrived job, as on the website board and the Home count.
+      const category = fieldJobCategory(run)
+      const shownAs = fieldStatus === 'active' && category === 'arrived' ? 'active' : category
+      if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) return false
       if ((!fieldStatus || fieldStatus === 'all') && !fieldJobOnWorkingList(run)) return false
       if (fieldSource && fieldSource !== 'all' && fieldJobSourceOf(input) !== fieldSource) return false
       if (fieldStore && fieldStore !== 'all' && String(input.storeNumber || '') !== fieldStore) return false

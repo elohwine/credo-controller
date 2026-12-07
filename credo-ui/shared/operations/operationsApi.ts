@@ -922,6 +922,11 @@ export function operationsApi(backend: string, token: string | null | undefined)
     /** What happened to the job, newest first. A worker does not receive the email trail. */
     jobHistory: (jobId: string) =>
       call<{ entries: JobAuditEntry[] }>(`${base}/jobs/${encodeURIComponent(jobId)}/history`).then((data) => data.entries || []),
+    /** What the signed-in person did on field jobs, newest first, in the job history's words. */
+    myRecentWork: (limit = 8, orgTenantId?: string) =>
+      call<{ items: Array<JobAuditEntry & { jobId: string; job?: string }> }>(
+        `${base}/my-recent-work${query({ limit: String(limit), orgTenantId })}`,
+      ).then((data) => data.items || []),
     /** A note on the job. It comes back in the history, with who wrote it. */
     addJobNote: (jobId: string, text: string) =>
       call<{ saved: boolean }>(`${base}/jobs/${encodeURIComponent(jobId)}/notes`, { method: 'POST', body: { text } }),
@@ -1000,7 +1005,8 @@ export function operationsApi(backend: string, token: string | null | undefined)
       excludeRunId?: string
       excludeIntakeId?: string
     }) => call<ScheduleCheck>(`${base}/schedule-check${query(params)}`),
-    attention: () => call<{ items: AttentionItem[] }>(`${base}/attention`).then((data) => data.items),
+    attention: (orgTenantId?: string) =>
+      call<{ items: AttentionItem[] }>(`${base}/attention${query({ orgTenantId })}`).then((data) => data.items),
     responseTargets: () =>
       call<{ targets: JobResponseTargets }>(`${base}/response-targets`).then((data) => data.targets),
     saveResponseTargets: (targets: JobResponseTargets) =>
@@ -1129,7 +1135,7 @@ export function operationsApi(backend: string, token: string | null | undefined)
       }),
     /** Organisations the signed-in person works for, with what they may send each one. */
     memberOrgs: () =>
-      call<{ memberships?: Array<{ orgTenantId: string; orgName: string; kinds: string[] }> }>('/api/platform/requests/options').then(
+      call<{ memberships?: Array<{ orgTenantId: string; orgName: string; role?: string; kinds: string[] }> }>('/api/platform/requests/options').then(
         (data) => data.memberships || [],
       ),
     myClock: (orgTenantId?: string) => call<ClockStatus>(`/api/hr/time/me${query({ orgTenantId })}`),

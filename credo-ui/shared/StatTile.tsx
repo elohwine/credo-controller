@@ -18,6 +18,7 @@ export function StatTile({
   color = 'red',
   alert = false,
   compact = false,
+  selected = false,
   onClick,
 }: {
   label: string
@@ -28,6 +29,8 @@ export function StatTile({
   color?: string
   alert?: boolean
   compact?: boolean
+  /** The figure the list below is filtered on. */
+  selected?: boolean
   onClick?: () => void
 }) {
   const scheme = useComputedColorScheme('light')
@@ -40,7 +43,12 @@ export function StatTile({
       radius="md"
       p={compact ? 'sm' : 'md'}
       h="100%"
-      style={{ transition: 'border-color 120ms ease, box-shadow 120ms ease' }}
+      style={{
+        transition: 'border-color 120ms ease, box-shadow 120ms ease',
+        ...(selected
+          ? { borderColor: 'var(--mantine-color-credentis-filled)', background: 'var(--mantine-color-credentis-light)' }
+          : {}),
+      }}
       onMouseEnter={
         onClick
           ? (event) => {
@@ -52,7 +60,7 @@ export function StatTile({
       onMouseLeave={
         onClick
           ? (event) => {
-              event.currentTarget.style.borderColor = ''
+              event.currentTarget.style.borderColor = selected ? 'var(--mantine-color-credentis-filled)' : ''
               event.currentTarget.style.boxShadow = ''
             }
           : undefined
@@ -99,6 +107,7 @@ export function StatTile({
   return (
     <UnstyledButton
       onClick={onClick}
+      aria-pressed={selected || undefined}
       style={{ display: 'block', height: '100%', width: '100%', borderRadius: 'var(--mantine-radius-md)' }}
     >
       {body}

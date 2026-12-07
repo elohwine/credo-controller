@@ -46,12 +46,15 @@ import {
   getPersonalWalletTenantId,
   getPersonalWalletToken,
   isAuthenticated,
+  beginTaskContext,
 } from '@/lib/auth'
 import api, { API_BASE_URL } from '@/lib/api'
+import { feedback } from '@/lib/feedback'
+import { openOrganizationForTask } from '@/lib/orgTaskAccess'
 import { supportsDeviceLogin } from '@/lib/deviceTrust'
 import { SecurityReminder, type SecurityStatus, type SecurityStep } from '../../shared/security/AccountSecurity'
 import { operationsApi } from '../../shared/operations/operationsApi'
-import { JobsDashboard, type JobsDashboardTarget } from '../../shared/operations/JobsDashboard'
+import { JobsDashboard, MyJobsHome, jobsListStatus, type JobsDashboardTarget } from '../../shared/operations/JobsDashboard'
 import { friendlyRequestError } from '@/lib/requestError'
 import { getRunningActions, RunningAction } from '@/lib/runningActions'
 import { formatCredentialType } from '@/lib/format'
@@ -775,17 +778,33 @@ export default function HomePage() {
   const activeOrgId = isOrgContext ? getActiveOrgId() : null
   const orgToken = mounted && activeOrgId ? getOrgToken() : null
   const jobsApi = useMemo(() => (orgToken ? operationsApi(API_BASE_URL, orgToken) : null), [orgToken])
+  const personalToken = mounted && !isOrgContext ? getPersonalWalletToken() : null
+  const personalJobsApi = useMemo(
+    () => (personalToken ? operationsApi(API_BASE_URL, personalToken) : null),
+    [personalToken],
+  )
   const openJobs = useCallback(
     (target: JobsDashboardTarget) => {
-      if (target.kind === 'job') return void router.push(`/finance?tab=field&runId=${encodeURIComponent(target.runId)}`)
+      if (target.kind === 'job') {
+        const orgId = target.orgTenantId
+        const href = `/finance?tab=field&runId=${encodeURIComponent(target.runId)}${orgId ? `&orgTenantId=${encodeURIComponent(orgId)}` : ''}`
+        if (!orgId) return void router.push(href)
+        // From their own space a worker opens this one job only, as the inbox does.
+        void openOrganizationForTask({ orgId, purpose: 'job', refs: [target.runId] })
+          .then(() => {
+            beginTaskContext({ orgId })
+            return router.push(href)
+          })
+          .catch((error: any) =>
+            feedback.error(error?.response?.data?.message || error?.message || 'Please try again.', {
+              title: 'Could not open this job',
+            }),
+          )
+        return
+      }
       if (target.kind === 'report') return void router.push('/finance?tab=field&report=1')
-      void router.push(
-        target.kind === 'jobs' && target.filter === 'attention'
-          ? '/finance?tab=field&attention=1'
-          : target.kind === 'jobs' && target.filter === 'urgent'
-            ? '/finance?tab=field&urgent=1'
-            : '/finance?tab=field',
-      )
+      const status = jobsListStatus(target.filter)
+      void router.push(status ? `/finance?tab=field&status=${encodeURIComponent(status)}` : '/finance?tab=field')
     },
     [router],
   )
@@ -1152,6 +1171,9 @@ export default function HomePage() {
           }
         />
         {securityReminder}
+        {!isOrgContext && (
+          <MyJobsHome api={personalJobsApi} surface="phone" onOpen={openJobs} refreshKey={homeQuery.dataUpdatedAt} />
+        )}
         {jobsApi && (
           <Box>
             <Group justify="space-between" mb={8} align="center">

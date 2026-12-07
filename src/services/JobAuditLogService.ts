@@ -349,64 +349,8 @@ export class JobAuditLogService {
         detail?: string
       }>
       for (const event of events) {
-        const step = STEP_WORDS[String(event.outsideId || '').toLowerCase()]
-        const by = nameOf(event.actorId)
-        const action = event.activity.startsWith('job.') ? event.activity.slice(4) : ''
-        if (event.activity === 'job.step_edited') {
-          const label = STEP_EDIT_LABELS.find(
-            (step) => step.value === String(event.outsideId || '').split(':')[0].toUpperCase(),
-          )?.label
-          entries.push({
-            id: event.id,
-            at: iso(event.at),
-            kind: 'edit',
-            title: label ? `${label} changed` : 'Step changed',
-            detail: event.detail,
-            by,
-          })
-        } else if (event.activity === 'job.edited') {
-          entries.push({ id: event.id, at: iso(event.at), kind: 'edit', title: 'Details changed', detail: event.detail, by })
-        } else if (event.activity === 'job.note') {
-          entries.push({ id: event.id, at: iso(event.at), kind: 'note', title: 'Note', detail: event.detail, by })
-        } else if (action in ACTION_WORDS) {
-          entries.push({
-            id: event.id,
-            at: iso(event.at),
-            kind: 'edit',
-            title: ACTION_WORDS[action as keyof typeof ACTION_WORDS],
-            detail: event.detail || undefined,
-            by,
-          })
-        } else if (event.activity === 'step.waiting') {
-          entries.push({
-            id: event.id,
-            at: iso(event.at),
-            kind: 'step',
-            title: step ? `${step}: handed out` : 'Step handed out',
-            detail: by ? `To ${by}` : undefined,
-          })
-        } else if (event.activity === 'step.finished') {
-          entries.push({ id: event.id, at: iso(event.at), kind: 'step', title: step ? `${step}: done` : 'Step done', by })
-        } else if (event.activity === 'evidence.added') {
-          const where = STEP_WORDS[String(event.detail || '').toLowerCase()]
-          entries.push({
-            id: event.id,
-            at: iso(event.at),
-            kind: 'evidence',
-            title: 'Photo or file added',
-            detail: where ? `On ${where}` : undefined,
-            by,
-          })
-        } else if (event.activity === 'money.posted') {
-          entries.push({ id: event.id, at: iso(event.at), kind: 'money', title: 'Amount recorded in the books' })
-        } else if (event.activity.startsWith('books.')) {
-          entries.push({
-            id: event.id,
-            at: iso(event.at),
-            kind: 'books',
-            title: event.activity === 'books.sent' ? 'Sent to the books' : 'Updated from the books',
-          })
-        }
+        const entry = this.entryOf(event, nameOf)
+        if (entry) entries.push(entry)
       }
     } catch {
       // No event table yet on an older database.
@@ -434,6 +378,116 @@ export class JobAuditLogService {
     entries.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
     return { entries }
   }
+
+  /**
+   * What one person did on field jobs, newest first: steps finished, photos and files added, notes,
+   * failed visits and re-bookings. The same words as each job's history; only their own rows.
+   */
+  public recentForActor(orgTenantId: string, actorId: string, limit = 8): MyRecentWork {
+    const cap = Math.min(20, Math.max(1, Math.floor(Number(limit) || 8)))
+    const db = this.db()
+    let events: WorkEventRow[] = []
+    try {
+      events = db
+        .prepare(
+          `SELECT e.id, e.activity, e.actor_id AS actorId, e.at, e.source, e.outside_id AS outsideId, e.detail,
+                  e.case_id AS caseId, r.input AS input
+             FROM work_events e
+             JOIN workflow_runs r ON r.id = e.case_id AND r.tenant_id = e.org_tenant_id
+            WHERE e.org_tenant_id = ? AND e.actor_id = ? AND e.activity IN (${MY_WORK_ACTIVITIES.map(() => '?').join(',')})
+            ORDER BY e.at DESC
+            LIMIT ?`,
+        )
+        .all(orgTenantId, actorId, ...MY_WORK_ACTIVITIES, cap) as WorkEventRow[]
+    } catch {
+      return { items: [] }
+    }
+    const items: MyRecentWorkItem[] = []
+    for (const event of events) {
+      const entry = this.entryOf(event, () => undefined)
+      if (!entry) continue
+      const input = parse(event.input)
+      const job = [
+        input.storeNumber ? `Store ${input.storeNumber}` : '',
+        input.poNumber ? `PO ${input.poNumber}` : String(input.reference || ''),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      items.push({ ...entry, jobId: String(event.caseId), job: job || undefined })
+    }
+    return { items }
+  }
+
+  /** One `work_events` row in the words the job history uses, or nothing for rows it does not show. */
+  private entryOf(event: WorkEventRow, nameOf: (id?: string | null) => string | undefined): JobAuditEntry | undefined {
+    const step = STEP_WORDS[String(event.outsideId || '').toLowerCase()]
+    const by = nameOf(event.actorId)
+    const at = iso(event.at)
+    const action = event.activity.startsWith('job.') ? event.activity.slice(4) : ''
+    if (event.activity === 'job.step_edited') {
+      const label = STEP_EDIT_LABELS.find(
+        (item) => item.value === String(event.outsideId || '').split(':')[0].toUpperCase(),
+      )?.label
+      return { id: event.id, at, kind: 'edit', title: label ? `${label} changed` : 'Step changed', detail: event.detail, by }
+    }
+    if (event.activity === 'job.edited') return { id: event.id, at, kind: 'edit', title: 'Details changed', detail: event.detail, by }
+    if (event.activity === 'job.note') return { id: event.id, at, kind: 'note', title: 'Note', detail: event.detail, by }
+    if (action in ACTION_WORDS) {
+      return {
+        id: event.id,
+        at,
+        kind: 'edit',
+        title: ACTION_WORDS[action as keyof typeof ACTION_WORDS],
+        detail: event.detail || undefined,
+        by,
+      }
+    }
+    if (event.activity === 'step.waiting') {
+      return {
+        id: event.id,
+        at,
+        kind: 'step',
+        title: step ? `${step}: handed out` : 'Step handed out',
+        detail: by ? `To ${by}` : undefined,
+      }
+    }
+    if (event.activity === 'step.finished') return { id: event.id, at, kind: 'step', title: step ? `${step}: done` : 'Step done', by }
+    if (event.activity === 'evidence.added') {
+      const where = STEP_WORDS[String(event.detail || '').toLowerCase()]
+      return { id: event.id, at, kind: 'evidence', title: 'Photo or file added', detail: where ? `On ${where}` : undefined, by }
+    }
+    if (event.activity === 'money.posted') return { id: event.id, at, kind: 'money', title: 'Amount recorded in the books' }
+    if (event.activity.startsWith('books.')) {
+      return { id: event.id, at, kind: 'books', title: event.activity === 'books.sent' ? 'Sent to the books' : 'Updated from the books' }
+    }
+    return undefined
+  }
+}
+
+interface WorkEventRow {
+  id: string
+  activity: string
+  actorId?: string
+  at: string
+  source: string
+  outsideId?: string
+  detail?: string
+  caseId?: string
+  input?: string
+}
+
+/** The rows a worker's own Recent list shows. Office edits and books sends are not theirs. */
+const MY_WORK_ACTIVITIES = ['step.finished', 'evidence.added', 'job.note', 'job.failed_visit', 'job.rebooked', 'job.hold_resolved']
+
+export interface MyRecentWorkItem extends JobAuditEntry {
+  /** The job's run id; opens the job. */
+  jobId: string
+  /** Store and PO (or reference), when the job has them. */
+  job?: string
+}
+
+export interface MyRecentWork {
+  items: MyRecentWorkItem[]
 }
 
 export const jobAuditLogService = new JobAuditLogService()

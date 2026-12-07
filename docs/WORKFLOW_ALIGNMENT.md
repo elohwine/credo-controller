@@ -1,3 +1,15 @@
+## 2026-12-07 — Every job figure on Home opens the Jobs list already filtered; a worker's Home shows their own work
+
+Home on both apps (portal `/`, phone `/`), the shared `JobsDashboard`, the portal Jobs board and the phone Jobs list. Field jobs only; purchases, payables, collections, school fees and staff cards are unchanged.
+
+- One address on both apps: `status=<pending|assigned|active|on_hold|failed|completed|urgent>` (`/finance/job-cards?status=` on the website, `/finance?tab=field&status=` on the phone), from the shared `jobsListStatus`. The phone list now reads `status` (the old `attention=1` / `urgent=1` still work) and counts an arrived job under In progress, as the website board and the Home count do.
+- A job row on Home opens that job (`runId`). The website Home's Recent activity job rows now link to the job.
+- Someone in the organisation who is not owner, admin, dispatcher or manager gets "My jobs" on Home instead of a blank space: Assigned, In progress, On hold, Needs attention, Done (each opens the filtered list), "My open jobs" (booked day first; each opens the job) and "Recent" (about 5 on the phone, 8 on the website). Empty line: "Nothing yet. Jobs assigned to you will show here." Counts come from `GET /api/platform/operations/jobs`, which already returns only the caller's jobs.
+- A field worker (`field_worker`, `technician`, `driver`, `worker`) never opens the organisation, so their own-space Home shows "My jobs · <organisation>" for each organisation they work in (shared `MyJobsHome`, both apps), with the same counts, list, Recent and empty line. They are not allowed into the Jobs list, so a count filters the list on Home ("In progress (1)", "Show all"). A job opens the job on the phone (`/finance?tab=field&runId=…&orgTenantId=…`, the one-job pass) and opens Inbox on the website, which has no worker job page. No office overview and no Move job. `/jobs`, `/attention` and `/my-recent-work` accept `orgTenantId` from the person's own sign-in when they are an active member there (`memberTenant`), still limited to their own jobs; without it they behave as before.
+- A job row with no store, PO number or reference says "Job", never its record id.
+- Recent is the new read `GET /api/platform/operations/my-recent-work` (`JobAuditLogService.recentForActor`): the caller's own `work_events` rows (step finished, photo or file added, note, failed visit, re-booked, hold sorted), in the same words as the job history.
+- Known gap: the Unassigned and "Nobody on it" figures also count emailed jobs not yet booked; those sit in the jobs mailbox, not the Jobs list. "Done today / this week" open Completed without a date.
+
 ## 2026-12-07 — An invoice made in Xero lands on its job
 
 Field job client invoices, and the Xero import and read (file, Bring in from Xero, and the 15-minute read), on the website and the phone. Purchases, supplier bills, school fees, counter sales, collection plans and payroll are unchanged. Sending invoices from here to Xero is unchanged.
