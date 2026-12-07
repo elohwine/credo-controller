@@ -31,6 +31,8 @@ Verify the APK's version and signing certificate before sharing it.
 
 2026-12-06 — Phone screens 1.0.59 are published for Android 1.0.55 (56). They record the invoice made in the accounts software and name the step a job is on. Open with another app is in the phone project and needs the next native install; 1.0.55 does not include that chooser.
 
+2026-12-07 — Phone screens 1.0.61 are published for Android 1.0.55 (56). A field worker sees their own jobs on Home. Giving a job out or moving it says what happened, and the office sees who does it at the top of the job. The worker's step is Confirm arrival or Start the job.
+
 The 1.0.38 (39) Android release includes the shared sample-receipt/sharing onboarding
 guide and eight original 1080×1080, 60 fps vector animations. The same guide is included
 in the portal source; deploying Fly's `/app` does not publish the separate portal.
