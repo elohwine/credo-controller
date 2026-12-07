@@ -8,12 +8,14 @@ import {
   IconCards,
   IconHelpCircle,
   IconPlugConnected,
+  IconRefresh,
   IconShieldLock,
 } from '@tabler/icons-react'
 import AppShellMobile from '@/components/layout/AppShellMobile'
 import { editionHasPartnerSystems } from '../../../../src/config/productEdition'
 import { getActiveOrgId, getActiveOrgLabel, getUserRole } from '@/lib/auth'
 import { guideClient, useAppGuides } from '@/lib/guides'
+import { APP_UPDATE_EVENT, autoScreenUpdates } from '@/lib/appUpdate'
 import { SettingsList, useHolderSettings, type SettingsGroup } from '../../../shared/Guides'
 
 /** One place for every setting, grouped the way Android lays out app settings. */
@@ -32,6 +34,13 @@ export default function SettingsHome() {
 
   const go = (path: string) => () => void router.push(path)
   const cardSummary = settings?.autoSaveCards ? 'Saved automatically' : 'You accept each new card'
+  const [autoUpdates, setAutoUpdates] = React.useState(true)
+  React.useEffect(() => {
+    const read = () => setAutoUpdates(autoScreenUpdates())
+    read()
+    window.addEventListener(APP_UPDATE_EVENT, read)
+    return () => window.removeEventListener(APP_UPDATE_EVENT, read)
+  }, [])
 
   const groups: SettingsGroup[] = [
     {
@@ -43,6 +52,13 @@ export default function SettingsHome() {
       rows: [
         { key: 'security', icon: <IconShieldLock size={20} />, title: 'Sign-in and security', summary: 'Phone, email, PIN or password, and this phone', onSelect: go('/settings/security/') },
         { key: 'alerts', icon: <IconBell size={20} />, title: 'Notifications', summary: 'WhatsApp alerts', onSelect: go('/settings/alerts/') },
+        {
+          key: 'updates',
+          icon: <IconRefresh size={20} />,
+          title: 'Automatic updates',
+          summary: autoUpdates ? 'On. New screens install themselves' : 'Off. New screens wait until you open the app',
+          onSelect: go('/settings/updates/'),
+        },
       ],
     },
     {

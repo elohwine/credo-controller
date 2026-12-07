@@ -35,7 +35,7 @@ Verify the APK's version and signing certificate before sharing it.
 
 2026-12-07 — Android 1.0.56 (57) is published, signed with the same key. It is the install that can open a PDF in Word, Copilot, Drive, or another app. Opening a file stays inside the app; Open with another app is the button on that viewer and the fallback when the file cannot be shown. A phone still on 1.0.54 needs that file copied on once.
 
-2026-12-07 — Screen updates stay automatic on Android 1.0.55. Phone screens 1.0.63 are published for that install. The 1.0.56 install is not required for them, so the app does not ask to install it. The install sheet opens only when the published screens will not run on the phone. The download creates its folder first; without that, Android said the update file was missing.
+2026-12-07 — Screen updates stay automatic on Android 1.0.55. Phone screens 1.0.63 are published for that install. The 1.0.56 install is not required for them, so the app does not ask to install it. The install sheet opens only when the published screens will not run on the phone. The download creates its folder first; without that, Android said the update file was missing. Settings → Automatic updates is on by default and checks while the app is open. A finished update says Updated.
 
 The 1.0.38 (39) Android release includes the shared sample-receipt/sharing onboarding
 guide and eight original 1080×1080, 60 fps vector animations. The same guide is included

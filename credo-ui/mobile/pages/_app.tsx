@@ -10,7 +10,7 @@ import { registerNativeFileOpener } from '@/lib/openWith'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { AppUpdateSheet } from '@/components/AppUpdateSheet'
 import { registerAndroidPush } from '@/lib/androidPush'
-import { markAppReady } from '@/lib/appUpdate'
+import { markAppReady, watchScreenUpdates } from '@/lib/appUpdate'
 import {
   bindTaskPath,
   endTaskContext,
@@ -307,6 +307,13 @@ export default function App({ Component, pageProps, router }: AppProps) {
     void initializeOfflineStorage()
     // Tell the updater this copy started. A bundle that never says so is rolled back.
     void markAppReady().catch(() => undefined)
+    let stop = () => undefined
+    void watchScreenUpdates()
+      .then((unwatch) => {
+        stop = unwatch
+      })
+      .catch(() => undefined)
+    return () => stop()
   }, [])
 
   useEffect(() => {
