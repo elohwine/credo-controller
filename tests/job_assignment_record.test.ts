@@ -14,6 +14,7 @@ import { workflowRunRepository } from '../src/persistence/WorkflowRunRepository'
 import { FieldExecutionActions } from '../src/services/workflow/actions/FieldExecutionActions'
 import { jobAssignmentOfferTtlMs, workflowVcOfferDispatcher } from '../src/services/workflow/WorkflowVcOfferDispatcher'
 import { credentialIssuanceService, offerExpirationInSeconds } from '../src/services/CredentialIssuanceService'
+import { runActorIds } from '../src/services/RunAccessPolicy'
 import { fieldEvidenceResumePayload, assertFieldStepSucceeded } from '../credo-ui/shared/fieldEvidence'
 import { addMember, initTestDatabases, seedOrganization, type TestDatabases } from './utils/orgReadinessFixture'
 
@@ -125,6 +126,99 @@ describe('dedicated job assignment record replacement', () => {
       .prepare('SELECT last_error FROM wallet_pending_offers WHERE id = ?')
       .get(legacyId) as { last_error: string }
     expect(oldOffer.last_error).toMatch(/^withdrawn: replaced by JobAssignmentVC/)
+  })
+})
+
+describe('job assignment removal', () => {
+  test('unassigns the worker, removes their job access, and revokes their assignment record', async () => {
+    const org = seedOrganization()
+    const workerId = `worker-${org.orgTenantId}`
+    addMember({
+      orgTenantId: org.orgTenantId,
+      organizationId: org.organizationId,
+      userId: workerId,
+      role: 'field_worker',
+    })
+    const walletTenantId = (
+      DatabaseManager.getDatabase().prepare(`SELECT tenant_id AS id FROM ssi_users WHERE id = ?`).get(workerId) as {
+        id: string
+      }
+    ).id
+    const workflowId = `field-${org.orgTenantId}`
+    workflowRepository.save({
+      id: workflowId,
+      tenantId: org.orgTenantId,
+      name: 'Field',
+      category: 'field_execution_fept',
+      provider: 'test',
+      actions: [],
+    })
+    const offerId = `assignment-${org.orgTenantId}`
+    const run = workflowRunRepository.createRun({
+      workflowId,
+      tenantId: org.orgTenantId,
+      status: 'paused',
+      currentStep: 3,
+      input: { assigneeId: workerId, assigneeUserId: workerId, assigneeWalletTenantId: walletTenantId },
+      output: {
+        workflowStage: 'IN_PROGRESS',
+        pauseReason: 'await_worker_start',
+        assignment: { assigneeId: workerId, status: 'assigned' },
+        issuedCredentials: { JobAssignmentVC: { offerId, recipientUserId: workerId } },
+      },
+    })
+    new IssuedCredentialRepository().save({
+      id: offerId,
+      tenantId: org.orgTenantId,
+      credentialId: `urn:uuid:${offerId}`,
+      credentialDefinitionId: 'JobAssignmentVC',
+      credentialData: {},
+      format: 'jwt_vc_json',
+      revoked: false,
+    })
+    DatabaseManager.getDatabase()
+      .prepare(
+        `INSERT INTO wallet_pending_offers
+         (id, tenant_id, issuer_tenant_id, source_type, source_id, credential_type, offer_uri, metadata, workflow_run_id, accepted_at)
+         VALUES (?, ?, ?, 'workflow_vc_offer', ?, 'JobAssignmentVC', 'openid-credential-offer://assignment', ?, ?, ?)`,
+      )
+      .run(
+        `pending-${offerId}`,
+        walletTenantId,
+        org.orgTenantId,
+        run.id,
+        JSON.stringify({ offerId }),
+        run.id,
+        new Date().toISOString(),
+      )
+
+    const controller = new WorkflowController()
+    const result = await controller.reassignRun(
+      run.id,
+      { assigneeUserId: '' },
+      { user: { id: org.ownerUserId, tenantId: org.orgTenantId } } as any,
+    )
+    expect(controller.getStatus()).toBeUndefined()
+
+    expect(result).toMatchObject({
+      unassigned: true,
+      previousAssigneeId: workerId,
+      assignmentRecord: 'withdrawn',
+      pauseReason: 'await_worker_start',
+    })
+    const after = workflowRunRepository.findRunById(run.id)!
+    expect(after.status).toBe('paused')
+    expect(after.output.assignment).toMatchObject({ status: 'unassigned', unassignedBy: org.ownerUserId })
+    expect(after.output.assignment.assigneeId).toBeUndefined()
+    expect(after.input.assigneeId).toBeUndefined()
+    expect(after.input.assigneeUserId).toBeUndefined()
+    expect(runActorIds({ input: after.input, output: after.output })).not.toContain(workerId)
+    expect(new IssuedCredentialRepository().findById(offerId)?.revoked).toBe(true)
+    const pending = DatabaseManager.getDatabase()
+      .prepare(`SELECT resolved_at AS resolvedAt, last_error AS lastError FROM wallet_pending_offers WHERE id = ?`)
+      .get(`pending-${offerId}`) as { resolvedAt: string; lastError: string }
+    expect(pending.resolvedAt).toBeTruthy()
+    expect(pending.lastError).toMatch(/^withdrawn: the worker was removed from the job/)
   })
 })
 

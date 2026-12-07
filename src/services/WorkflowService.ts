@@ -303,28 +303,42 @@ export class WorkflowService {
 
   public async reassignRun(
     runId: string,
-    assigneeUserId: string,
+    assigneeUserId: string | undefined,
     actedByUserId?: string,
   ): Promise<{
-    assigneeId: string
+    assigneeId?: string
     workflowStage?: string
     pauseReason?: string
     assignmentRecord?: string
+    unassigned?: boolean
+    previousAssigneeId?: string
     /** True when the person already had the job: nothing moved. */
     unchanged?: boolean
   }> {
+    const selectedAssigneeId = String(assigneeUserId || '').trim()
+    if (!selectedAssigneeId) {
+      const removed = FieldExecutionActions.unassignRun(runId, actedByUserId)
+      if (removed.unchanged) return removed
+      const { workflowVcOfferDispatcher } = await import('./workflow/WorkflowVcOfferDispatcher')
+      const assignmentRecord = workflowVcOfferDispatcher.withdrawJobAssignmentRecord(
+        runId,
+        'the worker was removed from the job',
+      )
+      return { ...removed, assignmentRecord }
+    }
+
     const before = workflowRunRepository.findRunById(runId)
     const previousAssigneeId =
       String((before?.output as any)?.assignment?.assigneeId || (before?.input as any)?.assigneeId || '').trim() || undefined
     // A booked job has nobody on it yet: choosing the worker runs the normal assign step,
     // which sends their job card and assignment record, and the job carries on from there.
     if (FieldExecutionActions.isAwaitingAssignment(runId)) {
-      const assigned = await this.assignWaitingJob(runId, assigneeUserId, actedByUserId)
-      await this.vanFollowsWorker(runId, before?.tenantId, assigneeUserId, previousAssigneeId)
+      const assigned = await this.assignWaitingJob(runId, selectedAssigneeId, actedByUserId)
+      await this.vanFollowsWorker(runId, before?.tenantId, selectedAssigneeId, previousAssigneeId)
       return assigned
     }
-    const moved = FieldExecutionActions.reassignRun(runId, assigneeUserId, actedByUserId)
-    if (!moved.unchanged) await this.vanFollowsWorker(runId, before?.tenantId, assigneeUserId, previousAssigneeId)
+    const moved = FieldExecutionActions.reassignRun(runId, selectedAssigneeId, actedByUserId)
+    if (!moved.unchanged) await this.vanFollowsWorker(runId, before?.tenantId, selectedAssigneeId, previousAssigneeId)
     // Choosing the person who already has the job still retries their record, so a transfer that
     // failed last time is finished now. When that too has nothing to do, say nothing changed.
     const { workflowVcOfferDispatcher } = await import('./workflow/WorkflowVcOfferDispatcher')

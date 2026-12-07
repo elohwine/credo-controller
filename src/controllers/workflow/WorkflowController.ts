@@ -592,7 +592,14 @@ export class WorkflowController extends Controller {
     @Body() body: { assigneeUserId: string },
     @Request() request: ExRequest,
   ): Promise<
-    | { assigneeId: string; workflowStage?: string; pauseReason?: string; assignmentRecord?: string; unchanged?: boolean }
+    | {
+        assigneeId?: string
+        workflowStage?: string
+        pauseReason?: string
+        assignmentRecord?: string
+        unassigned?: boolean
+        unchanged?: boolean
+      }
     | { error: string }
   > {
     try {
@@ -617,8 +624,19 @@ export class WorkflowController extends Controller {
       }
       const moved = await workflowService.reassignRun(runId, body?.assigneeUserId, actedByUserId)
       if (!moved.unchanged) {
-        const to = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
-        jobAuditLogService.recordAction(run.tenantId, runId, 'reassigned', actedByUserId, to ? `To ${to}` : undefined)
+        if (moved.unassigned) {
+          const previous = jobAuditLogService.memberName(run.tenantId, moved.previousAssigneeId)
+          jobAuditLogService.recordAction(
+            run.tenantId,
+            runId,
+            'unassigned',
+            actedByUserId,
+            previous ? `Removed ${previous}` : undefined,
+          )
+        } else {
+          const to = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
+          jobAuditLogService.recordAction(run.tenantId, runId, 'reassigned', actedByUserId, to ? `To ${to}` : undefined)
+        }
       }
       return moved
     } catch (error: any) {

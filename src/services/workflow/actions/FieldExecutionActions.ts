@@ -2452,6 +2452,76 @@ export class FieldExecutionActions {
     return { assigneeId: member.userId, workflowStage: state.workflowStage, pauseReason: state.pauseReason }
   }
 
+  public static unassignRun(
+    runId: string,
+    actedByUserId?: string,
+  ): {
+    workflowStage?: string
+    pauseReason?: string
+    unassigned?: boolean
+    previousAssigneeId?: string
+    unchanged?: boolean
+  } {
+    const run = workflowRunRepository.findRunById(runId)
+    if (!run) throw new Error(`Run not found: ${runId}`)
+    if (run.status !== 'paused') {
+      throw new Error(`A job can be unassigned while it is waiting for its next step (status: ${run.status})`)
+    }
+
+    const state = (run.output && typeof run.output === 'object' ? { ...run.output } : {}) as Record<string, any>
+    const stage = String(state.workflowStage || '').toUpperCase()
+    if (['COMPLETED', 'CANCELLED', 'REVOKED'].includes(stage)) {
+      throw new Error(`A ${stage.toLowerCase()} job cannot be unassigned`)
+    }
+    const previousAssigneeId = explicitAssignee(
+      state.assignment?.assigneeId || state.jobActors?.assigneeId || run.input?.assigneeUserId || run.input?.assigneeId,
+    )
+    if (!previousAssigneeId) {
+      return { workflowStage: state.workflowStage, pauseReason: state.pauseReason, unchanged: true }
+    }
+
+    const now = new Date().toISOString()
+    state.assignment = {
+      ...(state.assignment || {}),
+      assigneeId: undefined,
+      status: 'unassigned',
+      unassignedAt: now,
+      unassignedBy: actedByUserId,
+      reassignedFrom: previousAssigneeId,
+    }
+    if (state.jobActors && typeof state.jobActors === 'object') {
+      const { assigneeId: _removed, ...jobActors } = state.jobActors
+      state.jobActors = jobActors
+    }
+    state.reassignments = [
+      ...(Array.isArray(state.reassignments) ? state.reassignments : []),
+      { from: previousAssigneeId, by: actedByUserId, at: now, stage, action: 'unassigned' },
+    ]
+
+    const input = { ...(run.input || {}) }
+    delete input.assigneeId
+    delete input.assigneeUserId
+    delete input.assigneeWalletTenantId
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE workflow_runs SET input = ?, output = ? WHERE id = ?`)
+      .run(JSON.stringify(input), JSON.stringify(state), runId)
+
+    DatabaseManager.getDatabase()
+      .prepare(
+        `UPDATE wallet_pending_offers SET resolved_at = COALESCE(resolved_at, ?)
+         WHERE source_type IN ('workflow_stage_action', 'workflow_assignment')
+           AND (source_id = ? OR workflow_run_id = ? OR source_id LIKE ?) AND resolved_at IS NULL`,
+      )
+      .run(now, runId, runId, `${runId}:safety-resume:%`)
+
+    return {
+      workflowStage: state.workflowStage,
+      pauseReason: state.pauseReason,
+      unassigned: true,
+      previousAssigneeId,
+    }
+  }
+
   public static async replaceLegacyAssignmentRecord(runId: string, _actedByUserId?: string) {
     const { workflowVcOfferDispatcher } = await import('../WorkflowVcOfferDispatcher')
     return workflowVcOfferDispatcher.replaceLegacyAssignmentRecord(runId)

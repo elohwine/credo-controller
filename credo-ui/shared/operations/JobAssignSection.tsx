@@ -1,6 +1,8 @@
 import { Alert, Button, Card, Select, Stack, Text } from '@mantine/core'
 import { IconAlertCircle, IconUsers } from '@tabler/icons-react'
 
+export const UNASSIGN_JOB_WORKER = '__unassign_job_worker__'
+
 /**
  * "Who does this job" at the top of a job, on the website and the phone. Only shown to people the
  * server lets choose or move the worker (owner and admin, `POST /workflows/runs/{runId}/reassign`);
@@ -38,6 +40,11 @@ export function JobAssignSection({
   phone?: boolean
 }) {
   const target = phone ? { minHeight: 48 } : undefined
+  const canUnassign = Boolean(currentName) && !firstAssignment
+  const choices = canUnassign
+    ? [...options, { value: UNASSIGN_JOB_WORKER, label: 'No worker — remove assignment' }]
+    : options
+  const removingAssignment = value === UNASSIGN_JOB_WORKER
   return (
     <Card withBorder radius="md" padding="md" data-testid="job-assign-section">
       <Stack gap="sm">
@@ -51,11 +58,13 @@ export function JobAssignSection({
           label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
           placeholder="Choose a team member"
           description={
-            firstAssignment
-              ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
-              : 'Only active members who completed their invitation are listed. The job card moves to them with the van they drive; the current step stays where it is.'
+            removingAssignment
+              ? 'The worker will lose access to this job. Any issued job assignment record will be revoked; the job stays at its current step.'
+              : firstAssignment
+                ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
+                : 'Only active members who completed their invitation are listed. The job card moves to them with the van they drive; the current step stays where it is.'
           }
-          data={options}
+          data={choices}
           value={value}
           onChange={onChange}
           searchable
@@ -90,7 +99,7 @@ export function JobAssignSection({
           onClick={onSubmit}
           style={target}
         >
-          {firstAssignment ? 'Give them the job' : 'Move job'}
+          {removingAssignment ? 'Remove assignment' : firstAssignment ? 'Give them the job' : 'Move job'}
         </Button>
       </Stack>
     </Card>

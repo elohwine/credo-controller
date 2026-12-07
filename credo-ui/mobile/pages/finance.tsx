@@ -248,7 +248,7 @@ import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/oper
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
 import { FIELD_BRANCH_OPTIONS, FIELD_PRIORITY_OPTIONS, FIELD_PROBLEM_TYPES } from '../../shared/operations/jobOptions'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
-import { JobAssignSection } from '../../shared/operations/JobAssignSection'
+import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
@@ -4949,10 +4949,14 @@ export default function FinancePage() {
 
   const handleReassignFieldTask = async (runId: string, assigneeId?: string | null) => {
     if (!runId) return
-    const resolved = resolveAssigneeSelection(assigneeId || fieldReassignAssigneeId, ownerUserId)
-    if (!resolved.assigneeUserId && !resolved.assigneeId) {
-      feedback.error('Choose an available member. The owner is not the default.', { title: 'Assignee Required' })
-      return
+    const selection = assigneeId || fieldReassignAssigneeId
+    const removingAssignment = selection === UNASSIGN_JOB_WORKER
+    if (!removingAssignment) {
+      const resolved = resolveAssigneeSelection(selection, ownerUserId)
+      if (!resolved.assigneeUserId && !resolved.assigneeId) {
+        feedback.error('Choose an available member. The owner is not the default.', { title: 'Assignee Required' })
+        return
+      }
     }
 
     const token = getPreferredToken()
@@ -4965,25 +4969,31 @@ export default function FinancePage() {
     setFieldReassignError(null)
     try {
       // The picker marks members with "member:"; selectedJobMember reads that and returns the bare id.
-      const nextUserId = selectedJobMember(assigneeId || fieldReassignAssigneeId || '', orgMembers)
-      if (!nextUserId) {
+      const nextUserId = removingAssignment ? undefined : selectedJobMember(selection, orgMembers)
+      if (!removingAssignment && !nextUserId) {
         throw new Error('Choose a team member or a saved contact with a phone number.')
       }
       const { data } = await api.post(
         `/workflows/runs/${encodeURIComponent(runId)}/reassign`,
-        { assigneeUserId: nextUserId },
+        { assigneeUserId: nextUserId || '' },
         { headers: { Authorization: `Bearer ${token}` } },
       )
       if (data?.error) throw new Error(String(data.error))
 
-      // Always say what happened: given out, moved, or already theirs. Silence looks like a failure.
-      const firstAssignment = String(selectedFieldRun?.output?.pauseReason || '') === 'await_assignment'
-      const line = jobGivenFeedback(
-        orgMembers.find((member) => member.userId === nextUserId),
-        data,
-        firstAssignment,
-      )
-      feedback[line.tone](line.message, { title: line.title })
+      if (removingAssignment) {
+        feedback.success('The worker no longer has this job. Any issued assignment record has been revoked.', {
+          title: 'Assignment removed',
+        })
+      } else {
+        // Always say what happened: given out, moved, or already theirs. Silence looks like a failure.
+        const firstAssignment = String(selectedFieldRun?.output?.pauseReason || '') === 'await_assignment'
+        const line = jobGivenFeedback(
+          orgMembers.find((member) => member.userId === nextUserId),
+          data,
+          firstAssignment,
+        )
+        feedback[line.tone](line.message, { title: line.title })
+      }
       setFieldReassignAssigneeId('')
       await fetchFieldRuns()
 
@@ -9064,7 +9074,7 @@ export default function FinancePage() {
                   canReassign ? (
                     <JobAssignSection
                       phone
-                      firstAssignment={pauseReason === 'await_assignment'}
+                      firstAssignment={pauseReason === 'await_assignment' || !assigneeId}
                       currentName={assigneeId ? assigneeLabel || 'Someone on the team' : undefined}
                       options={reassignOptions}
                       value={fieldReassignAssigneeId || null}

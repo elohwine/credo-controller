@@ -255,6 +255,16 @@ export class WorkflowVcOfferDispatcher {
     }
   }
 
+  public withdrawJobAssignmentRecord(runId: string, reason: string): 'withdrawn' | 'not_issued_yet' {
+    const run = workflowRunRepository.findRunById(runId)
+    if (!run) throw new StatusException('Job not found', 404)
+    const issued = Boolean(
+      run.output?.issuedCredentials?.JobAssignmentVC || run.output?.issuedCredentials?.RequisitionVC,
+    )
+    this.withdrawAssignmentOffers(runId, run.tenantId, reason)
+    return issued ? 'withdrawn' : 'not_issued_yet'
+  }
+
   public async issueJobAssignmentRecord(runId: string, state?: Record<string, any>): Promise<AssignmentRecord> {
     const holder = this.assignmentHolder(runId, state)
     const result = await this.issueToHolder({

@@ -87,7 +87,7 @@ import { JobOnSite } from '../../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../../shared/operations/JobEmails'
 import { jobPeopleOptions } from '../../../shared/jobPeople'
-import { JobAssignSection } from '../../../shared/operations/JobAssignSection'
+import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
 import { friendlyRequestError } from '../../../shared/requestError'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
@@ -523,6 +523,20 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       const credoBackend = backend
       const token = getOrgScopedToken() || getPreferredTenantToken()
       if (!token) throw new Error('Switch to the organization before reassigning this job')
+      if (nextAssignee === UNASSIGN_JOB_WORKER) {
+        const { data } = await axios.post(
+          `${credoBackend}/workflows/runs/${job.id}/reassign`,
+          { assigneeUserId: '' },
+          { headers: { Authorization: `Bearer ${token}` } },
+        )
+        if (data?.error) throw new Error(String(data.error))
+        feedback.success('The worker no longer has this job. Any issued assignment record has been revoked.', {
+          title: 'Assignment removed',
+        })
+        setNextAssignee(null)
+        onRefresh()
+        return
+      }
       const chosen = members.find((member) => member.userId === nextAssignee)
       if (!chosen) {
         throw new Error('Choose an active member who has completed their invitation.')
@@ -720,7 +734,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         {isPracticeJob(input) && <PracticeJobBanner />}
         {job?.status === 'paused' && canReassign && (
           <JobAssignSection
-            firstAssignment={pauseReason === 'await_assignment'}
+            firstAssignment={pauseReason === 'await_assignment' || !assigneeId}
             currentName={assigneeId ? assigneeName || 'Someone on the team' : undefined}
             options={jobPeopleOptions(members)}
             value={nextAssignee}

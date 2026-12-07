@@ -89,6 +89,7 @@ const NOTICE_WORDS: Record<string, string> = {
 
 const ACTION_WORDS = {
   reassigned: 'Moved to another worker',
+  unassigned: 'Worker removed from job',
   priced: 'Price set',
   failed_visit: 'Visit could not be finished',
   rebooked: 'Visit re-booked',

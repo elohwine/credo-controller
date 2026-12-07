@@ -19,6 +19,8 @@ export interface StageAttachment {
   purpose?: StageAttachmentPurpose
   /** The provider that made an `outside_invoice` (Xero, and any other later). */
   provider?: string
+  /** The QR code printed on a purchase order PDF, read once when it was added. */
+  qrText?: string
   addedBy: string
   addedAt: string
 }
