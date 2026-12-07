@@ -510,3 +510,5 @@ Still outside stage 1: filing VAT or payroll with HMRC, payslips calculated here
 - [FEPT_MOBILE_WORKER_WORKFLOW_TEMPLATE_SPEC.md](../FEPT_MOBILE_WORKER_WORKFLOW_TEMPLATE_SPEC.md)
 - [FEPT_WORKFLOW_ATOMICITY_AND_IDEMPOTENCY_SPEC.md](../FEPT_WORKFLOW_ATOMICITY_AND_IDEMPOTENCY_SPEC.md)
 - [FEPT_WORKER_STAGE_ACCESS_AND_DELEGATION.md](../FEPT_WORKER_STAGE_ACCESS_AND_DELEGATION.md)
+
+2026-12-07: **One "Job started", after the checks.** The "Work in progress" row was a second row for the same step and is gone. A new job lists Arrived on site, Site inspection, Safety check and Before photos, then Job started, on the server, the website and the phone. A job made before 2026-12-03 keeps its own step list. See `docs/WORKFLOW_ALIGNMENT.md`.

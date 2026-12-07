@@ -14,14 +14,16 @@ This document defines how FEPT job stages are performed by role, and how each as
 1. Client submits job request via Email or Purchase Order.
 2. System creates a Job Card.
 3. Job is assigned to a technician/team.
-4. Worker starts the job (`IN_PROGRESS`).
-5. Worker captures BEFORE evidence checkpoint (site state before work).
+4. Worker confirms arrival on site (location saved), records the site check and the safety check, and captures the BEFORE evidence checkpoint (site state before work). The job cannot be started until these are done.
+5. Worker starts the job (`IN_PROGRESS`). "Job started" is one step; there is no separate "Work in progress" row.
 6. Team performs maintenance work and collects material receipts.
 7. Worker captures AFTER evidence checkpoint (post-work proof + receipts).
-8. Receiver/supervisor acknowledges completion.
+8. Receiver/supervisor acknowledges completion (sign-off); a store order then waits for the contractor attendance report.
 9. Finance/admin triggers payment.
 10. Receipt is issued.
 11. Run is reconciled and closed.
+
+A job made before 2026-12-03 keeps the order it was made with (start, then arrival and the checks). Jobs made after use the order above; the first step of the run carries `checksBeforeStart`, which both apps read.
 
 Important: BEFORE and AFTER evidence are not treated as one immediate chained action. They are two separate checkpoints with execution time between them.
 
@@ -33,8 +35,8 @@ Important: BEFORE and AFTER evidence are not treated as one immediate chained ac
 | APPROVAL_PENDING | Admin / Owner | Delegated approver | Approval VP (`approvalPresentation` or `approvalSignature`) | Approve run |
 | APPROVED | Admin / Job assigner | Owner | Approval evidence retained | Assign worker |
 | ASSIGNED | Job assigner | Worker | Assignment record + assignment card | Worker sees assigned job in app |
-| IN_PROGRESS (`pauseReason=await_evidence_before`) | Worker | Job assigner | Assignment authorization | Start field work, then prepare BEFORE capture |
-| BEFORE_EVIDENCE_CAPTURED (`workflowStage` remains `IN_PROGRESS`) | Worker | Supervisor | Before evidence hash + image/GPS policy | Submit BEFORE evidence only |
+| ASSIGNED (`pauseReason=await_arrival`, `await_site_inspection`, `await_risk_assessment`, `await_evidence_before`) | Worker | Job assigner | Assignment authorization, location | Confirm arrival, site check, safety check, BEFORE evidence (`workflowStage` stays `ASSIGNED`) |
+| IN_PROGRESS (`pauseReason=await_worker_start`, then `await_evidence_receipt`) | Worker | Job assigner | Checks and BEFORE evidence already present | Start the job, then receipts |
 | IN_PROGRESS (`pauseReason=await_evidence_after`) | Worker | Job assigner | Before evidence already present | Continue/finish field work |
 | EVIDENCE_CAPTURED (set only after AFTER evidence) | Worker | Supervisor | After evidence hash + receipts/images policy | Submit AFTER evidence and finalize evidence phase |
 | ACKNOWLEDGED | Receiver / Supervisor | Worker | Acknowledgement VP | Confirm delivery/completion |

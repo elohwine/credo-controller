@@ -180,7 +180,7 @@ export const TOURS: TourDef[] = [
       {
         target: 'job-sheet',
         title: 'The steps on a job',
-        body: 'Start the job, say when you arrive, add photos and receipts, then mark it done. A practice job uses these same steps.',
+        body: 'Say when you arrive, do the site and safety checks, take the before photos, then start the job. Add receipts and after photos, then mark it done. A practice job uses these same steps.',
       },
     ],
   },

@@ -278,7 +278,6 @@ export const FEPT_STAGES: FinanceStageDef[] = [
     vcType: 'ReceiptVC',
     stageAction: 'capture_evidence',
   },
-  { key: 'WORK', label: 'Work in progress', proof: 'Record', vcType: 'WorkLog', stageAction: 'start_job' },
   {
     key: 'EVIDENCE_CAPTURED',
     label: 'After photos (work done)',
@@ -495,8 +494,6 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
     BEFORE_EVIDENCE: Boolean(output?.evidenceBefore?.evidenceHash) || afterDone,
     // Receipts for materials bought during the job (or "none bought") come before the work.
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
-    // The work happens between the BEFORE and AFTER checkpoints; it ends when AFTER evidence is captured.
-    WORK: afterDone,
     COMPLETION_REVIEW: checkpointDone(output, 'completion_review') || idx >= engineIndex('ACKNOWLEDGED'),
     ATTENDANCE_REPORT: Boolean(output?.attendanceReport?.receivedAt || output?.attendanceReport?.waived),
     EVIDENCE_CAPTURED: afterDone,
@@ -511,7 +508,7 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
   // Jobs already underway keep the order they started with: start, then arrival.
   const legacyOrder = [
     'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL', 'SITE_INSPECTION', 'RISK_ASSESSMENT',
-    'BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
+    'BEFORE_EVIDENCE', 'RECEIPTS', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
     'CLIENT_INVOICE', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED',
   ]
   const byKey = new Map(FEPT_STAGES.map((item) => [item.key, item]))
@@ -988,6 +985,11 @@ export function sharePurposeLine(input: {
   return [step, human, money].filter(Boolean).join(' · ')
 }
 
+/** A job made with the checks first starts with arriving on site; an older job starts with Start the job. */
+function firstWorkerStep(output: unknown): string {
+  return (output as { checksBeforeStart?: boolean } | undefined)?.checksBeforeStart ? 'Confirm arrival' : 'Start the job'
+}
+
 /**
  * "Your step: …" for an inbox card. Reads the stored step key first, then the kind of item.
  * Returns undefined when there is nothing for the person to do beyond opening it.
@@ -1004,10 +1006,10 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   if (key === 'assign_field_worker') {
     const pause = String(input.pauseReason || '').trim().toLowerCase()
     if (pause === 'await_assignment') return STEP_REQUIRED_BY_PAUSE[pause]
-    return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || 'Start the job'
+    return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || firstWorkerStep(input.output)
   }
   // A job already given to a worker is waiting for them to begin, not for someone to pick a worker.
-  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return 'Start the job'
+  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return firstWorkerStep(input.output)
   // A purchase shares the sign-off step key with a job; for a purchase it means the goods arrived.
   if (key === 'acknowledge_execution' && String(input.module || '').toLowerCase() === 'requisitions') return 'Confirm delivery'
   if (key) {

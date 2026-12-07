@@ -1,3 +1,14 @@
+## 2026-12-07 — Field jobs: one "Job started" step, after the checks, on the server, the website and the phone
+
+Field jobs only (`field_execution_fept`). Purchases, school fees, counter sales, collection plans and payroll do not use this list and are unchanged.
+
+- The order a new job follows (made since 2026-12-03): Job created, Assigned, Arrived on site, Site inspection, Safety check, Before photos, Job started, Receipts, After photos, Work review, Sign-off, Contractor attendance report, Client invoice, Worker payout, Payout receipt, Job closed. The first step of the run carries `checksBeforeStart`; both apps read it.
+- "Work in progress" was a second row for the same step as "Job started". It is gone from the website list, the phone list and the file picker (`STAGE_FILE_STEPS`, now in the same order as the timeline, with the attendance report after sign-off). Files saved against the old `WORK` key stay on the job.
+- A saved organisation template is upgraded to the current steps unless its first step carries `checksBeforeStart`, so a template saved between the two changes cannot keep starting jobs in the old order.
+- The step an inbox card asks for when the pause is not known is Confirm arrival on a new job and Start the job on an older one (`firstWorkerStep`, both copies).
+- A job made before 2026-12-03 keeps the step list it was made with (start, then arrival and the checks): its steps are fixed when it is created. Nothing in the database was changed.
+- Tests: `tests/job_stage_order.test.ts`, plus the chain tests (school fee, FEPT, request family, business transaction, workflow capabilities).
+
 ## 2026-12-07 — A job stays usable while its tabs change, and an opened file is either shown or explained
 
 Field jobs on both apps, and every file opened from them. Purchases, school fees, counter sales, collection plans and payroll are unchanged.

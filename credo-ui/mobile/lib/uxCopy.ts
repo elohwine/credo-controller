@@ -663,6 +663,11 @@ export interface StepRequiredInput {
   output?: unknown
 }
 
+/** A job made with the checks first starts with arriving on site; an older job starts with Start the job. */
+function firstWorkerStep(output: unknown): string {
+  return (output as { checksBeforeStart?: boolean } | undefined)?.checksBeforeStart ? 'Confirm arrival' : 'Start the job'
+}
+
 /**
  * "Your step: …" for an inbox card. Reads the stored step key first, then the kind of item.
  * Returns undefined when there is nothing for the person to do beyond opening it.
@@ -679,10 +684,10 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   if (key === 'assign_field_worker') {
     const pause = String(input.pauseReason || '').trim().toLowerCase()
     if (pause === 'await_assignment') return STEP_REQUIRED_BY_PAUSE[pause]
-    return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || 'Start the job'
+    return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || firstWorkerStep(input.output)
   }
   // A job already given to a worker is waiting for them to begin, not for someone to pick a worker.
-  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return 'Start the job'
+  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return firstWorkerStep(input.output)
   // A purchase shares the sign-off step key with a job; for a purchase it means the goods arrived.
   if (key === 'acknowledge_execution' && String(input.module || '').toLowerCase() === 'requisitions') return 'Confirm delivery'
   if (key) {
@@ -964,7 +969,6 @@ const JOB_PROGRESS_STAGES: Array<Omit<JobStageView, 'status'>> = [
   { key: 'BEFORE_EVIDENCE', label: 'Before photos', proof: 'SSI', stageAction: 'capture_evidence' },
   { key: 'IN_PROGRESS', label: 'Job started', proof: 'SSI', stageAction: 'start_job' },
   { key: 'RECEIPTS', label: 'Receipts for materials (or none)', proof: 'OID4VCI', stageAction: 'capture_evidence' },
-  { key: 'WORK', label: 'Work in progress', proof: 'Record', stageAction: 'start_job' },
   { key: 'EVIDENCE_CAPTURED', label: 'After photos (work done)', proof: 'SSI', stageAction: 'capture_evidence' },
   { key: 'COMPLETION_REVIEW', label: 'Work review', proof: 'Record', stageAction: 'review_completion' },
   { key: 'ACKNOWLEDGED', label: 'Sign-off', proof: 'OIDC4VP', stageAction: 'acknowledge_execution' },
@@ -1017,7 +1021,6 @@ export function feptStages(stage?: string, output?: any, input?: any): JobStageV
     RISK_ASSESSMENT: jobCheckpointDone(output, 'risk_assessment') || beforeDone,
     BEFORE_EVIDENCE: beforeDone,
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
-    WORK: afterDone,
     EVIDENCE_CAPTURED: afterDone,
     COMPLETION_REVIEW: jobCheckpointDone(output, 'completion_review') || idx >= jobEngineIndex('ACKNOWLEDGED'),
     ATTENDANCE_REPORT: Boolean(output?.attendanceReport?.receivedAt || output?.attendanceReport?.waived),
@@ -1031,7 +1034,7 @@ export function feptStages(stage?: string, output?: any, input?: any): JobStageV
   let activeAssigned = false
   const legacyOrder = [
     'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL', 'SITE_INSPECTION', 'RISK_ASSESSMENT',
-    'BEFORE_EVIDENCE', 'RECEIPTS', 'WORK', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
+    'BEFORE_EVIDENCE', 'RECEIPTS', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
     'CLIENT_INVOICE', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED',
   ]
   const byKey = new Map(JOB_PROGRESS_STAGES.map((item) => [item.key, item]))
