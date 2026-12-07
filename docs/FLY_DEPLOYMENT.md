@@ -37,6 +37,8 @@ Verify the APK's version and signing certificate before sharing it.
 
 2026-12-07 — Screen updates stay automatic on Android 1.0.55. Phone screens 1.0.64 are published for that install (1.0.63 before it). The 1.0.56 install is not required for them, so the app does not ask to install it. The install sheet opens only when the published screens will not run on the phone. The download creates its folder first; without that, Android said the update file was missing. Settings → Automatic updates is on by default and checks while the app is open. A finished update says Updated.
 
+2026-12-07 — Phone screens 1.0.66 are published for Android 1.0.55 (56). An incomplete PDF says it is not a complete PDF, a locked one says it is locked with a password, and any other file that cannot be drawn says it could not be shown here. A purchase order whose code was already read shows that code as the QR image. The 1.0.56 install stays optional.
+
 The 1.0.38 (39) Android release includes the shared sample-receipt/sharing onboarding
 guide and eight original 1080×1080, 60 fps vector animations. The same guide is included
 in the portal source; deploying Fly's `/app` does not publish the separate portal.
