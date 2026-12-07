@@ -33,7 +33,9 @@ Verify the APK's version and signing certificate before sharing it.
 
 2026-12-07 — Phone screens 1.0.61 are published for Android 1.0.55 (56). A field worker sees their own jobs on Home. Giving a job out or moving it says what happened, and the office sees who does it at the top of the job. The worker's step is Confirm arrival or Start the job.
 
-2026-12-07 — Android 1.0.56 (57) is published, signed with the same key. It is the install that can open a PDF in Word, Copilot, Drive, or another app. Opening a file stays inside the app; Open with another app is the button on that viewer and the fallback when the file cannot be shown. Phone screens 1.0.62 are published for that install. Phones already on 1.0.55 see Update the app. A phone still on 1.0.54 still needs the file copied on once.
+2026-12-07 — Android 1.0.56 (57) is published, signed with the same key. It is the install that can open a PDF in Word, Copilot, Drive, or another app. Opening a file stays inside the app; Open with another app is the button on that viewer and the fallback when the file cannot be shown. A phone still on 1.0.54 needs that file copied on once.
+
+2026-12-07 — Screen updates stay automatic on Android 1.0.55. The 1.0.56 install is not required for them, so the app does not ask to install it. The install sheet opens only when the published screens will not run on the phone. The download creates its folder first; without that, Android said the update file was missing.
 
 The 1.0.38 (39) Android release includes the shared sample-receipt/sharing onboarding
 guide and eight original 1080×1080, 60 fps vector animations. The same guide is included

@@ -2,7 +2,8 @@
 
 Field jobs, on the phone. The website, purchases, school fees, counter sales, collection plans and payroll are unchanged.
 
-- Android 1.0.56 (57) is published, signed with the same key. Opening a PDF or picture stays inside the app. On that viewer the phone offers Open with another app (Word, Copilot, Drive, or another). A file the app cannot show is handed to that chooser instead of a new tab. The website keeps the pages and Save a copy. Phone screens 1.0.62 are published for that install. A phone on 1.0.55 sees Update the app. A phone still on 1.0.54 needs the file copied on once.
+- Android 1.0.56 (57) is published, signed with the same key. Opening a PDF or picture stays inside the app. On that viewer the phone offers Open with another app (Word, Copilot, Drive, or another). A file the app cannot show is handed to that chooser instead of a new tab. The website keeps the pages and Save a copy. A phone still on 1.0.54 needs that file copied on once.
+- Screen updates on a phone that already has 1.0.55 apply by themselves. The install sheet opens only when the published screens will not run on that phone. The 1.0.56 install is not required for the screens, so that sheet stays closed.
 
 ## 2026-12-07 — Every job figure on Home opens the Jobs list already filtered; a worker's Home shows their own work
 

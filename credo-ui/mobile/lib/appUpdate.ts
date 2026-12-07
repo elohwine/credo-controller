@@ -45,7 +45,9 @@ export async function newerInstall(): Promise<MobileNativeRelease | null> {
   if (!response.ok) return null
   const release = (await response.json()) as MobileRelease
   const native = release?.native
-  if (!native || !(native.versionCode > build) || !native.url || !native.sha256) return null
+  // A newer install file is offered only when the screens will not run on this phone.
+  // Screen updates still apply by themselves and do not open this sheet.
+  if (!native?.required || !(native.versionCode > build) || !native.url || !native.sha256) return null
   return native
 }
 
@@ -60,11 +62,12 @@ export async function allowInstalls(): Promise<void> {
 
 export async function downloadAndInstall(release: MobileNativeRelease): Promise<void> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem')
+  // The download does not create the folder. Without it Android reports the file is missing.
+  await Filesystem.mkdir({ path: 'releases', directory: Directory.Cache, recursive: true }).catch(() => undefined)
   const saved = await Filesystem.downloadFile({
     url: release.url,
     path: 'releases/credentis-update.apk',
     directory: Directory.Cache,
-    recursive: true,
   })
   const path = saved.path
   if (!path) throw new Error('The update did not download')
