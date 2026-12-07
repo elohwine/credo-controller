@@ -1079,7 +1079,7 @@ export default function WalletPage() {
                                             ? 'This checks that you are the person chosen to release the worker payout for this job.'
                                             : proofStage && proofStage !== 'acknowledgement'
                                                 ? `This checks that you are the person chosen to ${proofStage.replace(/_/g, ' ')}.`
-                                                : 'This checks that you are the person chosen to sign off this job.')
+                                                : 'This checks that you are the worker on this job, to close it.')
                                         : platformRequestId && requestToStatus === 'completed'
                                             ? 'This checks that you are the person chosen to finish this purchase or payment.'
                                         : requisitionAction === 'release'

@@ -77,39 +77,114 @@ export const STAGE_FILE_STEPS: Array<{ value: string; label: string }> = [
   { value: 'REQUEST_CREATED', label: 'Job created' },
   { value: 'ASSIGNED', label: 'Assigned' },
   { value: 'ARRIVAL', label: 'Arrived on site' },
-  { value: 'SITE_INSPECTION', label: 'Site inspection' },
-  { value: 'RISK_ASSESSMENT', label: 'Safety check' },
-  { value: 'BEFORE_EVIDENCE', label: 'Before photos' },
+  // One on-site check: the site check, the safety check and the before photos. Files saved on
+  // the old SITE_INSPECTION and RISK_ASSESSMENT steps show on it (see `onSiteCheckStage`).
+  { value: 'BEFORE_EVIDENCE', label: 'On-site check' },
   // One "Job started" step. It used to be two rows (Job started, Work in progress); the old WORK key still reads.
   { value: 'IN_PROGRESS', label: 'Job started' },
   { value: 'RECEIPTS', label: 'Receipts' },
   { value: 'EVIDENCE_CAPTURED', label: 'After photos' },
-  { value: 'COMPLETION_REVIEW', label: 'Work review' },
-  { value: 'ACKNOWLEDGED', label: 'Signed off' },
-  { value: 'ATTENDANCE_REPORT', label: 'Contractor attendance report' },
+  { value: 'COMPLETION_REVIEW', label: 'Work review (older jobs)' },
+  { value: 'ACKNOWLEDGED', label: 'Closed by the worker' },
+  { value: 'ATTENDANCE_REPORT', label: 'Completion email (attendance report)' },
   { value: 'CLIENT_INVOICE', label: 'Client invoice' },
   { value: 'PAYMENT_TRIGGERED', label: 'Payment' },
   { value: 'RECEIPT_ISSUED', label: 'Receipt issued' },
   { value: 'RECONCILED', label: 'Reconciled' },
 ]
 
+/** Said on the close step when the purchase order carries no attendance code. No tick is needed then. */
+export const ATTENDANCE_NO_CODE_LINE =
+  'The purchase order has no attendance code, so there is no attendance report to complete.'
+
+/** The tick the worker sets themselves before they close the job. */
+export const ATTENDANCE_TICK_LABEL = 'I have completed the contractor attendance report.'
+
+/** Why the close is refused until the worker has ticked. */
+export const ATTENDANCE_CLOSE_BLOCK =
+  'Complete the contractor attendance report and tick that you have done it before you close the job.'
+
+/** Set by the worker on the job (`output.attendanceReportTick`). Not the store's emailed report. */
+export interface AttendanceReportDone {
+  done: true
+  by: string
+  at: string
+}
+
+export interface AttendanceReportView {
+  /** The job has a purchase order PDF. Without one the close step says nothing about attendance. */
+  hasOrder: boolean
+  /** The code saved from the purchase order PDF (what the QR image shows). */
+  code?: string
+  /** The code is a web address the form can be opened from inside the app. */
+  isWebAddress: boolean
+  /** The worker must tick before the close. True only when a code is saved. */
+  tickRequired: boolean
+  done?: AttendanceReportDone
+}
+
+export function isWebAddress(text: string): boolean {
+  return /^https?:\/\/\S+$/i.test(String(text || '').trim())
+}
+
+function isPdfFile(mime: unknown, name: unknown): boolean {
+  return /pdf/i.test(String(mime || '')) || /\.pdf$/i.test(String(name || ''))
+}
+
+/**
+ * What the close step shows and asks for about the contractor attendance report. The code is the
+ * first one saved from a purchase order PDF: a file the office added as the order, then the PDFs
+ * that came with the email (`input.sourceAttachments`). `output` is the run state, `input` its input.
+ */
+export function attendanceReportOf(output: unknown, input: unknown): AttendanceReportView {
+  const state = (output && typeof output === 'object' ? output : {}) as Record<string, any>
+  const added = stageAttachmentsOf(state).filter((file) => file.purpose === 'po' && isPdfFile(file.mimeType, file.fileName))
+  const source = (input as { sourceAttachments?: unknown } | null | undefined)?.sourceAttachments
+  const emailed = (Array.isArray(source) ? source : []).filter(
+    (file: any) => file && isPdfFile(file.mediaType || file.mimeType, file.filename || file.fileName),
+  ) as Array<{ qrText?: string }>
+  const files: Array<{ qrText?: string }> = [...added, ...emailed]
+  const code = files.map((file) => String(file.qrText || '').trim()).find(Boolean)
+  const tick = state.attendanceReportTick
+  const done =
+    tick && tick.done === true ? ({ done: true, by: String(tick.by || ''), at: String(tick.at || '') } as AttendanceReportDone) : undefined
+  return {
+    hasOrder: files.length > 0,
+    ...(code ? { code } : {}),
+    isWebAddress: code ? isWebAddress(code) : false,
+    tickRequired: Boolean(code),
+    ...(done ? { done } : {}),
+  }
+}
+
+/** The progress step of the on-site check. Jobs keep their photos and files on this key. */
+export const ON_SITE_CHECK_STAGE = 'BEFORE_EVIDENCE'
+
+/** The site check and the safety check were their own steps; they are part of the on-site check now. */
+const MERGED_INTO_ON_SITE_CHECK = new Set(['SITE_INSPECTION', 'RISK_ASSESSMENT'])
+
+/** The progress step a saved stage key shows on: the old site and safety checks land on the on-site check. */
+export function onSiteCheckStage(stageKey: string): string {
+  return MERGED_INTO_ON_SITE_CHECK.has(String(stageKey || '').toUpperCase()) ? ON_SITE_CHECK_STAGE : stageKey
+}
+
 /** Owners, admins, supervisors and the people who book jobs. The server checks this again. */
 export function canAddFilesForOthers(role: unknown): boolean {
   return ['owner', 'admin', 'supervisor', 'dispatcher', 'manager'].includes(String(role || '').toLowerCase())
 }
 
-/** Before photos and after photos. The only steps that take another photo. */
+/** The on-site check (before photos) and after photos. The only steps that take another photo. */
 export const PHOTO_FILE_STEPS = STAGE_FILE_STEPS.filter((step) =>
   ['BEFORE_EVIDENCE', 'EVIDENCE_CAPTURED'].includes(step.value),
 )
 
-/** The steps the worker on a job can add photos to, before the job is signed off. */
+/** The steps the worker on a job can add photos to, before they close the job. */
 export const WORKER_FILE_STEPS = PHOTO_FILE_STEPS
 
 const SIGNED_OFF_STAGES = ['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED', 'COMPLETED']
 
 /**
- * The worker on a job can add more photos and receipts to its steps until it is signed off.
+ * The worker on a job can add more photos and receipts to its steps until they close it.
  * `output` is the run's state; `status` is the run status. The server checks this again.
  */
 export function workerMayAddFiles(output: unknown, status: unknown): boolean {

@@ -64,7 +64,12 @@ describe('OrgWorkflowActorService — fallback policy', () => {
     expect(policy.useBuiltInRoleFallbacks).toBe(true)
     expect(policy.defaultChain).toEqual([])
 
-    const actor = resolve(org.orgTenantId, 'review_completion')
+    // The close of a field job is the worker's: no owner fallback. An office step keeps it.
+    const close = resolve(org.orgTenantId, 'review_completion')
+    expect(close.mode).toBe('unassigned')
+    expect(close.userId).toBeUndefined()
+    expect(resolve(org.orgTenantId, 'acknowledge_execution').mode).toBe('unassigned')
+    const actor = resolve(org.orgTenantId, 'trigger_payout')
     expect(actor.mode).toBe('owner_fallback')
     expect(actor.userId).toBe(org.ownerUserId)
     // Who goes out is chosen on the job. The owner is not filled in, and setup is not blocked.
@@ -140,13 +145,15 @@ describe('OrgWorkflowActorService — fallback policy', () => {
     configureFeptTemplate(strict.orgTenantId)
     addMember({ orgTenantId: strict.orgTenantId, organizationId: strict.organizationId, role: 'field_worker' })
     addMember({ orgTenantId: strict.orgTenantId, organizationId: strict.organizationId, role: 'supervisor' })
+    addMember({ orgTenantId: strict.orgTenantId, organizationId: strict.organizationId, role: 'finance_manager' })
 
     // Who goes out is chosen on the job. A field worker on the team is not a default.
     const worker = resolve(strict.orgTenantId, 'assign_field_worker')
     expect(worker.mode).toBe('unassigned')
     expect(worker.userId).toBeUndefined()
 
-    const review = () => resolve(strict.orgTenantId, 'review_completion')
+    // The payout release is an office step and keeps the fallbacks; the close never has them.
+    const review = () => resolve(strict.orgTenantId, 'trigger_payout')
     expect(review().mode).toBe('role_fallback')
 
     orgWorkflowActorService.savePolicy(strict.orgTenantId, { useBuiltInRoleFallbacks: false })
@@ -154,7 +161,7 @@ describe('OrgWorkflowActorService — fallback policy', () => {
     expect(resolve(strict.orgTenantId).mode).toBe('unassigned')
 
     orgWorkflowActorService.savePolicy(strict.orgTenantId, { ownerFallbackEnabled: false })
-    const actor = resolve(strict.orgTenantId, 'review_completion')
+    const actor = resolve(strict.orgTenantId, 'trigger_payout')
     expect(actor.mode).toBe('unassigned')
     expect(actor.userId).toBeUndefined()
 

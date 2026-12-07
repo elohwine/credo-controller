@@ -102,6 +102,7 @@ import { FIELD_JOB_CATEGORY_LABELS, fieldJobAssigneeId, fieldJobCategory, fieldJ
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
+import { ON_SITE_CHECK_PAUSES, onSiteCheckPayload } from '../../../src/services/workflow/actions/fieldCheckpoints'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
 import JobAuditTrailPanel, { auditCsvFor, jobPackFiles } from '@/components/shared/JobAuditTrailPanel'
 import { invoiceEmailFiles } from '@/lib/evidencePack'
@@ -282,6 +283,7 @@ import {
 import { JobBillingSection } from '../../shared/operations/JobBillingSection'
 import { StageEditSheet } from '../../shared/operations/StageEditSheet'
 import {
+  attendanceReportOf,
   canAddFilesForOthers,
   hasOmittedStageFiles,
   keepLoadedStageFiles,
@@ -291,7 +293,7 @@ import {
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
-import { PdfThumb, PoQrCode } from '../../shared/FileViewer'
+import { AttendanceReportStep, PdfThumb, PoQrCode } from '../../shared/FileViewer'
 import { openDataUrlFile } from '../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
@@ -1597,16 +1599,24 @@ function ContactSelectField({
 function fieldPauseLine(pauseReason: string, who: string): string | undefined {
   const name = who.trim() || 'The person assigned'
   const lines: Record<string, string> = {
-    await_site_inspection: name === 'You' ? 'A site check now you are there' : `A site check from ${name}`,
+    await_site_inspection:
+      name === 'You'
+        ? 'Your on-site check (site, safety, before photos)'
+        : `${name} to do the on-site check (site, safety, before photos)`,
     await_risk_assessment:
-      name === 'You' ? 'Your safety check on site, before any work' : `A safety check from ${name}, before any work`,
+      name === 'You'
+        ? 'Your on-site check (site, safety, before photos)'
+        : `${name} to do the on-site check (site, safety, before photos)`,
     await_assignment: 'An owner or admin to choose who does the job',
     await_worker_start: `${name} to start the job`,
     await_arrival:
       name === 'You'
         ? 'You to confirm arrival (location or site code)'
         : `${name} to confirm arrival (location or site code)`,
-    await_evidence_before: name === 'You' ? 'Before photos (take them before any work)' : `Before photos from ${name}`,
+    await_evidence_before:
+      name === 'You'
+        ? 'Finish your on-site check (before photos)'
+        : `${name} to finish the on-site check (before photos)`,
     await_evidence_concealed:
       name === 'You'
         ? 'Photo the in-progress work before it is covered'
@@ -1617,9 +1627,11 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
       name === 'You'
         ? 'Receipts for materials bought for this job, or none bought'
         : `Receipts for materials from ${name} (or none bought)`,
-    await_completion_review: 'A review of the finished work',
-    await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
-    await_attendance_report: 'The store attendance report, then the job closes',
+    await_completion_review:
+      name === 'You' ? 'Close the job with your staff card' : `${name} to close the job with their staff card`,
+    await_acknowledgement:
+      name === 'You' ? 'Close the job with your staff card' : `${name} to close the job with their staff card`,
+    await_attendance_report: "The store's completion email (the attendance report). It marks the job done.",
     await_payout_release: 'Worker payout release by the money person',
     await_job_price:
       outsideInvoiceWaitFor('await_job_price') || 'An owner or admin to set the price and how the client pays',
@@ -1627,14 +1639,14 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
   return lines[pauseReason]
 }
 
-/** Steps that are not the worker's: the chosen person confirms them from their wallet. */
+/** Staff-card steps: the worker closes the job; the money person releases the payout. */
 type FieldProofStage = 'acknowledgement' | 'payout'
 const FIELD_PROOF_COPY: Record<FieldProofStage, { title: string; description: string; done: string }> = {
   acknowledgement: {
-    title: 'Sign off this job',
+    title: 'Close this job',
     description:
-      'Review what your wallet will share, then confirm you are the person chosen to sign off the finished work.',
-    done: 'Job signed off.',
+      'Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.',
+    done: 'Job closed. It now waits for the completion email.',
   },
   payout: {
     title: 'Release worker payout',
@@ -1656,12 +1668,8 @@ function currentUserId(): string {
   return ''
 }
 
-const FIELD_CHECKPOINT_PAUSES = new Set([
-  'await_site_inspection',
-  'await_risk_assessment',
-  'await_arrival',
-  'await_completion_review',
-])
+// Arrival, then one on-site check (the site, the safety check and the before photos), in one sheet each.
+const FIELD_CHECKPOINT_PAUSES = new Set(['await_arrival', ...ON_SITE_CHECK_PAUSES])
 
 function getFieldPauseReason(run: any): string {
   if (String(run?.status || '').toLowerCase() !== 'paused') return ''
@@ -2190,7 +2198,6 @@ export default function FinancePage() {
   const markRunHeld = useCallback((runId: string, held: boolean) => {
     setHeldRuns((current) => (Boolean(current[runId]) === held ? current : { ...current, [runId]: held }))
   }, [])
-  const [cpOutcome, setCpOutcome] = useState<string>('passed')
   const [cpFindings, setCpFindings] = useState('')
   const [cpHazards, setCpHazards] = useState('')
   const [cpControls, setCpControls] = useState('')
@@ -2200,6 +2207,9 @@ export default function FinancePage() {
   const [cpHoldReason, setCpHoldReason] = useState('')
   const [cpHoldPhoto, setCpHoldPhoto] = useState<{ photoUri: string; evidenceHash: string } | null>(null)
   const [cpPhotoBusy, setCpPhotoBusy] = useState(false)
+  const [cpBeforePhotos, setCpBeforePhotos] = useState<
+    Array<{ photoUri: string; evidenceHash: string; capturedAt: string; gps: { lat: number; lng: number } }>
+  >([])
   const [cpWhatChanged, setCpWhatChanged] = useState('')
   // Who fixes the problem when the job is put on hold. The organisation by default.
   const [cpFixBy, setCpFixBy] = useState<SafetyHoldFixBy>('organisation')
@@ -2223,6 +2233,7 @@ export default function FinancePage() {
   } | null>(null)
   const [fieldProofCreating, setFieldProofCreating] = useState(false)
   const [feptActionLoading, setFeptActionLoading] = useState(false)
+  const [attendanceBusy, setAttendanceBusy] = useState(false)
   const [fieldStepSavedRunId, setFieldStepSavedRunId] = useState<string | null>(null)
   const [fieldStepRefreshing, setFieldStepRefreshing] = useState(false)
   const [fieldStepRefreshError, setFieldStepRefreshError] = useState<string | null>(null)
@@ -4641,9 +4652,46 @@ export default function FinancePage() {
     }
   }
 
-  const handleCloseFieldRun = async (runId: string) => {
+  // The worker ticks that they completed the contractor attendance report before they close the job.
+  const handleAttendanceTick = async (runId: string, done: boolean) => {
+    const normalizedRunId = normalizeRunId(runId)
+    const token = getPreferredToken()
+    if (!normalizedRunId || !token) return
+    setAttendanceBusy(true)
+    try {
+      const res = await api.post(
+        `/workflows/runs/${encodeURIComponent(normalizedRunId)}/attendance-report`,
+        { done },
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      if (res.data?.error) throw new Error(String(res.data.error))
+      await fetchFieldRuns()
+      try {
+        const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        setSelectedFieldRun(refreshed.data)
+      } catch {
+        // Keep the open job if the refresh fails.
+      }
+    } catch (err: any) {
+      feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
+        title: 'Could not save the tick',
+      })
+    } finally {
+      setAttendanceBusy(false)
+    }
+  }
+
+  // Only the worker on the job closes it, with their staff card. A job still at the old work
+  // review moves on to the close first; the staff card share then finishes it.
+  const handleCloseFieldRun = async (runId: string, pauseReason?: string) => {
     const normalizedRunId = normalizeRunId(runId)
     if (!normalizedRunId) return
+    if (pauseReason === 'await_acknowledgement') {
+      void openFieldProof(normalizedRunId, 'acknowledgement')
+      return
+    }
     const token = getPreferredToken()
     if (!token) {
       feedback.error('Switch to your organization profile first.', { title: 'Organization profile needed' })
@@ -4657,13 +4705,6 @@ export default function FinancePage() {
         { headers: { Authorization: `Bearer ${token}` } },
       )
       if (res.data?.error) throw new Error(String(res.data.error))
-      const waiting = res.data?.pauseReason === 'await_attendance_report'
-      feedback.success(
-        waiting
-          ? 'Closed. This store order now waits for the contractor attendance report.'
-          : 'The job is closed.',
-        { title: 'Job closed' },
-      )
       await fetchFieldRuns()
       try {
         const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
@@ -4673,6 +4714,7 @@ export default function FinancePage() {
       } catch {
         // Keep the open job if the refresh fails.
       }
+      if (res.data?.needsStaffCard) void openFieldProof(normalizedRunId, 'acknowledgement')
     } catch (err: any) {
       feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
         title: 'Could not close this job',
@@ -4681,6 +4723,7 @@ export default function FinancePage() {
       setFeptActionLoading(false)
     }
   }
+
 
   const handleStartFieldRun = async (runId: string) => {
     const normalizedRunId = normalizeRunId(runId)
@@ -4832,7 +4875,6 @@ export default function FinancePage() {
   }
 
   const openFieldCheckpoint = (run: any) => {
-    setCpOutcome(getFieldPauseReason(run) === 'await_completion_review' ? 'approved' : 'passed')
     setCpFindings('')
     setCpHazards('')
     setCpControls('')
@@ -4840,6 +4882,7 @@ export default function FinancePage() {
     setCpDecision('')
     setCpHoldReason('')
     setCpHoldPhoto(null)
+    setCpBeforePhotos([])
     setCpWhatChanged('')
     setCpFixBy('organisation')
     setCpSiteCode('')
@@ -4909,6 +4952,26 @@ export default function FinancePage() {
       feedback.warn(friendlyRequestError(err), { title: 'Could not check the site' })
     } finally {
       setCpSiteBusy(false)
+    }
+  }
+
+  /** A before photo for the on-site check, sealed with this phone's location. */
+  const handleTakeBeforePhoto = async () => {
+    setCpPhotoBusy(true)
+    try {
+      const gps = await readPhoneLocation()
+      if (!gps) {
+        feedback.warn("This photo needs this device's location. Allow location and take it again.", {
+          title: 'Location needed',
+        })
+        return
+      }
+      const shot = await captureHashedPhoto()
+      setCpBeforePhotos((current) => [...current, { ...shot, gps: { lat: gps.lat, lng: gps.lng } }])
+    } catch (err: any) {
+      feedback.warn(err?.message || 'The camera did not return a photo.', { title: 'No photo taken' })
+    } finally {
+      setCpPhotoBusy(false)
     }
   }
 
@@ -4984,40 +5047,56 @@ export default function FinancePage() {
     setFeptActionLoading(true)
     try {
       let payload: Record<string, unknown> = {}
-      if (reason === 'await_site_inspection') {
-        payload = {
-          siteInspection: { outcome: cpOutcome, accessConfirmed: cpOutcome !== 'failed', findings: cpFindings.trim() },
-        }
-      } else if (reason === 'await_risk_assessment') {
-        const hazards = cpHazards
-          .split(/[\n,]/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-        if (!cpDecision) {
+      if (ON_SITE_CHECK_PAUSES.has(reason)) {
+        // One on-site check: the answers feed the site check and the safety check, then the before photos.
+        const answersDone = reason === 'await_evidence_before'
+        if (!answersDone && !cpDecision) {
           feedback.warn('Say whether it is safe to start or not safe (hold the job).', { title: 'Choose one' })
           return
         }
-        if (cpDecision === 'not_safe' && (!cpHoldReason.trim() || !cpHoldPhoto)) {
+        if (!answersDone && cpDecision === 'not_safe' && (!cpHoldReason.trim() || !cpHoldPhoto)) {
           feedback.warn('Say why it is not safe and take a photo of it before you put the job on hold.', {
             title: 'Reason and photo needed',
           })
           return
         }
-        payload = {
-          riskAssessment: {
-            decision: cpDecision,
-            hazards,
-            controls: cpControls.trim(),
-            ppeConfirmed: cpPpe,
-            safeToProceed: cpDecision === 'safe',
-            holdReason: cpDecision === 'not_safe' ? cpHoldReason.trim() : undefined,
-            holdPhoto: cpDecision === 'not_safe' ? cpHoldPhoto : undefined,
-            fixBy: cpDecision === 'not_safe' ? cpFixBy : undefined,
-            whatChanged: cpDecision === 'safe' && cpWhatChanged.trim() ? cpWhatChanged.trim() : undefined,
-          },
+        const holding = !answersDone && cpDecision === 'not_safe'
+        const [first, ...more] = cpBeforePhotos
+        if (!holding && !first) {
+          feedback.warn('Take at least one before photo, before any work.', { title: 'Before photos needed' })
+          return
         }
-      } else if (reason === 'await_completion_review') {
-        payload = { completionReview: { outcome: cpOutcome, notes: cpFindings.trim() } }
+        payload = {
+          ...(answersDone
+            ? {}
+            : onSiteCheckPayload({
+                found: cpHazards,
+                decision: cpDecision,
+                controls: cpControls,
+                ppeConfirmed: cpPpe,
+                whatChanged: cpWhatChanged,
+                holdReason: cpHoldReason,
+                holdPhoto: cpHoldPhoto || undefined,
+                fixBy: cpFixBy,
+              })),
+          ...(!holding && first
+            ? {
+                phase: 'before',
+                evidenceHash: first.evidenceHash,
+                photoUri: first.photoUri,
+                gps: first.gps,
+                deviceCapturedAt: first.capturedAt,
+                notes: cpFindings.trim() || undefined,
+                attachments: more.map((photo) => ({
+                  photoUri: photo.photoUri,
+                  evidenceHash: photo.evidenceHash,
+                  gps: photo.gps,
+                  deviceCapturedAt: photo.capturedAt,
+                  kind: 'photo',
+                })),
+              }
+            : {}),
+        }
       } else {
         const siteCode = cpSiteCode.trim()
         let gps: { lat: number; lng: number; accuracy?: number } | undefined
@@ -5044,7 +5123,7 @@ export default function FinancePage() {
     } catch (err: any) {
       const message = String(err.response?.data?.error || err.response?.data?.message || err.message || '')
       // A stop-work call is saved as a hold, so the server answers with the hold message. Not an error.
-      const heldOnPurpose = reason === 'await_risk_assessment' && cpDecision === 'not_safe' && /on hold/i.test(message)
+      const heldOnPurpose = ON_SITE_CHECK_PAUSES.has(reason) && cpDecision === 'not_safe' && /on hold/i.test(message)
       if (heldOnPurpose) {
         feedback.warn(cpFixBy === 'worker' ? SAFETY_HOLD_COPY.savedMessageWorker : SAFETY_HOLD_COPY.savedMessage, {
           title: SAFETY_HOLD_COPY.savedTitle,
@@ -8682,13 +8761,7 @@ export default function FinancePage() {
         withCloseButton={!feptActionLoading && !fieldStepSavedRunId}
         title={(() => {
           const reason = getFieldPauseReason(checkpointRun)
-          return reason === 'await_site_inspection'
-            ? 'Site Inspection'
-            : reason === 'await_risk_assessment'
-              ? 'Risk Assessment'
-              : reason === 'await_arrival'
-                ? 'Confirm Arrival'
-                : 'Review Finished Work'
+          return reason === 'await_arrival' ? 'Confirm arrival' : 'On-site check'
         })()}
         centered
       >
@@ -8697,37 +8770,15 @@ export default function FinancePage() {
             const reason = getFieldPauseReason(checkpointRun)
             return (
               <Stack gap="sm">
-                {reason === 'await_site_inspection' && (
-                  <>
-                    <Text size="sm" c="dimmed">
-                      Check the site now you are there. A failed check keeps the job on hold.
-                    </Text>
-                    <Select
-                      label="Outcome"
-                      value={cpOutcome}
-                      onChange={(v) => setCpOutcome(v || 'passed')}
-                      data={[
-                        { value: 'passed', label: 'Passed' },
-                        { value: 'passed_with_notes', label: 'Passed with notes' },
-                        { value: 'failed', label: 'Failed - hold the job' },
-                      ]}
-                    />
-                    <Textarea
-                      label="Findings"
-                      value={cpFindings}
-                      onChange={(e) => setCpFindings(e.currentTarget.value)}
-                    />
-                  </>
-                )}
-                {reason === 'await_risk_assessment' &&
+                {(reason === 'await_site_inspection' || reason === 'await_risk_assessment') &&
                   (() => {
                     const priorHold = liveHoldOf(checkpointRun, 'risk_assessment', orgMembers)
                     const waitingForOrg = holdWaitsForOrganisation(priorHold)
                     return (
                       <>
                         <Text size="sm" c="dimmed">
-                          Check the hazards before any work. Choose on purpose: if it is not safe, the job goes on hold
-                          and your organisation is told.
+                          One check before any work: what you found on site, whether it is safe to start, and the before
+                          photos. If it is not safe, the job goes on hold and your organisation is told.
                         </Text>
                         {priorHold && (
                           <Alert
@@ -8854,6 +8905,49 @@ export default function FinancePage() {
                       </>
                     )
                   })()}
+                {ON_SITE_CHECK_PAUSES.has(reason) && (reason === 'await_evidence_before' || cpDecision === 'safe') && (
+                  <>
+                    <Text size="sm" fw={500}>
+                      Before photos
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {reason === 'await_evidence_before'
+                        ? 'Your answers are saved. Take the before photos, before any work.'
+                        : 'Take them before any work. Each photo keeps this phone\'s location.'}
+                    </Text>
+                    {cpBeforePhotos.length > 0 && (
+                      <Group gap="sm">
+                        {cpBeforePhotos.map((photo, index) => (
+                          <Stack key={photo.evidenceHash} gap={4} align="center">
+                            <Image src={photo.photoUri} alt={`Before photo ${index + 1}`} w={64} h={64} radius="sm" fit="cover" />
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              onClick={() => setCpBeforePhotos((current) => current.filter((_, i) => i !== index))}
+                            >
+                              Remove
+                            </Button>
+                          </Stack>
+                        ))}
+                      </Group>
+                    )}
+                    <Button
+                      variant="light"
+                      radius="xl"
+                      mih={48}
+                      leftSection={<IconCamera size={24} />}
+                      loading={cpPhotoBusy}
+                      onClick={() => void handleTakeBeforePhoto()}
+                    >
+                      {cpBeforePhotos.length > 0 ? 'Take another before photo' : 'Take a before photo'}
+                    </Button>
+                    <Textarea
+                      label="Notes (optional)"
+                      value={cpFindings}
+                      onChange={(e) => setCpFindings(e.currentTarget.value)}
+                    />
+                  </>
+                )}
                 {reason === 'await_arrival' && (
                   <>
                     <Text size="sm" c="dimmed">
@@ -8942,34 +9036,19 @@ export default function FinancePage() {
                     )}
                   </>
                 )}
-                {reason === 'await_completion_review' && (
-                  <>
-                    <Text size="sm" c="dimmed">
-                      Check the AFTER photos and receipts. Approve to release customer sign-off.
-                    </Text>
-                    <Select
-                      label="Outcome"
-                      value={cpOutcome}
-                      onChange={(v) => setCpOutcome(v || 'approved')}
-                      data={[
-                        { value: 'approved', label: 'Approved' },
-                        { value: 'approved_with_notes', label: 'Approved with notes' },
-                        { value: 'rework_required', label: 'Rework required - hold the job' },
-                      ]}
-                    />
-                    <Textarea label="Notes" value={cpFindings} onChange={(e) => setCpFindings(e.currentTarget.value)} />
-                  </>
-                )}
                 {(() => {
-                  const isSafety = reason === 'await_risk_assessment'
+                  const answersDone = reason === 'await_evidence_before'
+                  const isSafety = ON_SITE_CHECK_PAUSES.has(reason) && !answersDone
                   const priorHold = isSafety ? liveHoldOf(checkpointRun, 'risk_assessment', orgMembers) : undefined
-                  const safetyReady =
-                    !isSafety ||
-                    (cpDecision === 'safe' &&
-                      cpPpe &&
-                      !holdWaitsForOrganisation(priorHold) &&
-                      (!priorHold || Boolean(cpWhatChanged.trim()))) ||
-                    (cpDecision === 'not_safe' && Boolean(cpHoldReason.trim()) && Boolean(cpHoldPhoto))
+                  const safetyReady = answersDone
+                    ? cpBeforePhotos.length > 0
+                    : !isSafety ||
+                      (cpDecision === 'safe' &&
+                        cpPpe &&
+                        cpBeforePhotos.length > 0 &&
+                        !holdWaitsForOrganisation(priorHold) &&
+                        (!priorHold || Boolean(cpWhatChanged.trim()))) ||
+                      (cpDecision === 'not_safe' && Boolean(cpHoldReason.trim()) && Boolean(cpHoldPhoto))
                   return (
                     <Button
                       fullWidth
@@ -8980,11 +9059,9 @@ export default function FinancePage() {
                     >
                       {reason === 'await_arrival'
                         ? 'Share location & confirm'
-                        : isSafety
-                          ? cpDecision === 'not_safe'
-                            ? SAFETY_HOLD_COPY.submitHold
-                            : SAFETY_HOLD_COPY.submitSafe
-                          : 'Submit'}
+                        : isSafety && cpDecision === 'not_safe'
+                          ? SAFETY_HOLD_COPY.submitHold
+                          : 'Save the on-site check'}
                     </Button>
                   )
                 })()}
@@ -9139,10 +9216,10 @@ export default function FinancePage() {
             const isOrgAdmin = ['owner', 'admin'].includes(myRole)
             const myUserId = currentUserId()
             const assigneeId = String(run.output?.assignment?.assigneeId || input.assigneeId || '')
-            // The worker does the field steps; a different person signs off and releases payment.
+            // The worker on the job does its steps and closes it with their staff card. Nobody stands in.
             const isWorker = Boolean(myUserId) && assigneeId === myUserId
-            const canDoFieldSteps = isWorker || (!assigneeId && isOrgAdmin)
-            const namedSignOff = isOrgAdmin || (Boolean(myUserId) && String(input.receiverId || '') === myUserId)
+            const canDoFieldSteps = isWorker
+            const attendance = attendanceReportOf(run.output, input)
             const canReleasePayout = isOrgAdmin || ['finance_manager', 'accountant', 'approver'].includes(myRole)
             // The people chosen under "Who does what" may do their own step from their phone.
             const isChosenFor = (stageAction: string) => {
@@ -9151,16 +9228,6 @@ export default function FinancePage() {
               if (actor.userId) return actor.userId === myUserId
               return Boolean(actor.role) && String(actor.role).toLowerCase() === myRole
             }
-            // Nobody named for sign-off and none set under "Who does what": the assigned worker signs off.
-            const signOffNamed = !['', 'owner', 'unassigned', 'stage-actor'].includes(String(input.receiverId || '').trim())
-            const signOffActor = fieldStageActors.find((item) => item.stageAction === 'acknowledge_execution')?.actor
-            const signOffConfigured = Boolean(
-              signOffActor && signOffActor.mode && !['owner_fallback', 'unassigned'].includes(signOffActor.mode),
-            )
-            const canSignOff =
-              namedSignOff || (isWorker && !signOffNamed && !signOffConfigured) || isChosenFor('acknowledge_execution')
-            const canReview = isOrgAdmin || namedSignOff || isChosenFor('review_completion')
-            const canInspect = canDoFieldSteps || isOrgAdmin || isChosenFor('inspect_site')
             const canReassign = !isTerminal && String(run.status || '').toLowerCase() === 'paused' && isOrgAdmin
             const priceState = jobPriceState({ ...run, input })
             const canSetPrice = isOrgAdmin && priceState.canSet
@@ -9414,15 +9481,11 @@ export default function FinancePage() {
                                 </Button>
                               )}
                             {/* The safety check is the worker's own call on site; the office resolves holds but never passes the check. */}
-                            {FIELD_CHECKPOINT_PAUSES.has(pauseReason) &&
-                              (pauseReason === 'await_completion_review'
-                                ? canReview
-                                : pauseReason === 'await_site_inspection'
-                                  ? canInspect
-                                  : pauseReason === 'await_risk_assessment'
-                                    ? canDoFieldSteps
-                                    : canDoFieldSteps || isOrgAdmin) &&
-                              (pauseReason === 'await_risk_assessment' && holdWaitsForOrganisation(activeHold) ? (
+                            {/* One on-site check: the site, the safety check and the before photos. */}
+                            {(ON_SITE_CHECK_PAUSES.has(pauseReason) ||
+                              (FIELD_CHECKPOINT_PAUSES.has(pauseReason) && pauseReason !== 'await_completion_review')) &&
+                              canDoFieldSteps &&
+                              (activeHold?.checkpoint === 'risk_assessment' && holdWaitsForOrganisation(activeHold) ? (
                                 <Stack gap={4}>
                                   <Button
                                     color="gray"
@@ -9444,21 +9507,16 @@ export default function FinancePage() {
                                   disabled={stepsHeld}
                                   onClick={() => openFieldCheckpoint(run)}
                                 >
-                                  {pauseReason === 'await_site_inspection'
-                                    ? 'Record site inspection'
-                                    : pauseReason === 'await_risk_assessment'
-                                      ? activeHold?.checkpoint === 'risk_assessment'
-                                        ? SAFETY_HOLD_COPY.redoButton
-                                        : 'Do the safety check'
-                                      : pauseReason === 'await_arrival'
-                                        ? 'Confirm arrival'
-                                        : 'Review the finished work'}
+                                  {pauseReason === 'await_arrival'
+                                    ? 'Confirm arrival'
+                                    : activeHold?.checkpoint === 'risk_assessment'
+                                      ? SAFETY_HOLD_COPY.redoButton
+                                      : 'Do the on-site check'}
                                 </Button>
                               ))}
                             {canDoFieldSteps &&
                               (stage === 'IN_PROGRESS' || stage === 'EVIDENCE_CAPTURED') &&
                               ([
-                                'await_evidence_before',
                                 'await_evidence_concealed',
                                 'await_evidence_after',
                                 'await_evidence_receipt',
@@ -9477,9 +9535,7 @@ export default function FinancePage() {
                                       ? 'Photo work before it is covered'
                                     : pauseReason === 'await_evidence_after'
                                       ? 'Work done – take after photos'
-                                      : pauseReason === 'await_evidence_before'
-                                        ? 'Take before photos'
-                                        : inferNextEvidencePhase(run) === 'before'
+                                      : inferNextEvidencePhase(run) === 'before'
                                           ? 'Take before photos'
                                           : inferNextEvidencePhase(run) === 'concealed'
                                             ? 'Photo work before it is covered'
@@ -9513,33 +9569,38 @@ export default function FinancePage() {
                                 No materials bought – carry on
                               </Button>
                             )}
-                            {pauseReason === 'await_acknowledgement' && canSignOff && !isWorker && !isOrgAdmin && (
-                              <Button
-                                color="teal"
-                                leftSection={<IconWallet size={16} />}
-                                loading={fieldProofCreating && fieldProofStage === 'acknowledgement'}
-                                disabled={stepsHeld}
-                                onClick={() => openFieldProof(run.id, 'acknowledgement')}
-                              >
-                                Sign off job
-                              </Button>
+                            {(pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
+                              <AttendanceReportStep
+                                report={attendance}
+                                surface="phone"
+                                canTick={isWorker}
+                                busy={attendanceBusy}
+                                doneByName={namedPeople.find((person) => person.userId === assigneeId)?.displayName}
+                                onTick={(done) => void handleAttendanceTick(String(run.id), done)}
+                              />
                             )}
-                            {(isWorker || isOrgAdmin) &&
-                              !['completed', 'cancelled', 'failed'].includes(String(run.status || '').toLowerCase()) &&
-                              pauseReason !== 'await_attendance_report' &&
-                              (Boolean(run.output?.evidenceAfter?.evidenceHash || run.output?.evidence?.after?.evidenceHash) ||
-                                pauseReason === 'await_completion_review' ||
-                                pauseReason === 'await_acknowledgement') && (
-                                <Button
-                                  color="teal"
-                                  radius="xl"
-                                  mih={48}
-                                  loading={feptActionLoading}
-                                  disabled={stepsHeld}
-                                  onClick={() => void handleCloseFieldRun(String(run.id))}
-                                >
-                                  Close job
-                                </Button>
+                            {isWorker &&
+                              (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
+                                <>
+                                  <Button
+                                    color="teal"
+                                    radius="xl"
+                                    mih={48}
+                                    leftSection={<IconWallet size={24} />}
+                                    loading={
+                                      feptActionLoading || (fieldProofCreating && fieldProofStage === 'acknowledgement')
+                                    }
+                                    disabled={stepsHeld || (attendance.tickRequired && !attendance.done)}
+                                    onClick={() => void handleCloseFieldRun(String(run.id), pauseReason)}
+                                  >
+                                    Close job with your staff card
+                                  </Button>
+                                  {attendance.tickRequired && !attendance.done && (
+                                    <Text size="xs" c="dimmed">
+                                      Tick that you have completed the contractor attendance report to close the job.
+                                    </Text>
+                                  )}
+                                </>
                               )}
                             {priceState.waiting && canSetPrice && (
                               <Button
@@ -9571,6 +9632,7 @@ export default function FinancePage() {
                               [
                                 'await_worker_start',
                                 'await_arrival',
+                                'await_site_inspection',
                                 'await_risk_assessment',
                                 'await_evidence_before',
                                 'await_evidence_concealed',
@@ -9581,11 +9643,14 @@ export default function FinancePage() {
                                   The assigned worker does this step from their phone.
                                 </Text>
                               )}
-                            {pauseReason === 'await_acknowledgement' && !canSignOff && (
-                              <Text size="xs" c="dimmed">
-                                The sign-off person confirms this step from their wallet.
-                              </Text>
-                            )}
+                            {!isWorker &&
+                              (pauseReason === 'await_acknowledgement' || pauseReason === 'await_completion_review') && (
+                                <Text size="xs" c="dimmed">
+                                  {assigneeId
+                                    ? 'The worker on this job closes it with their staff card.'
+                                    : 'Not assigned. Choose a worker; they close the job with their staff card.'}
+                                </Text>
+                              )}
                             {pauseReason === 'await_payout_release' && !canReleasePayout && (
                               <Text size="xs" c="dimmed">
                                 The money person releases the worker payout from their wallet.

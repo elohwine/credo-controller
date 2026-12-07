@@ -241,31 +241,21 @@ export function requisitionNextStep(status: unknown, signMode?: 'one' | 'both'):
 }
 
 /**
- * FEPT timeline. A new job arrives, checks the site, does the safety check and takes the before
- * photos, and only then is the job started. The job is signed off first; a store order then waits for its attendance report before the bill and close.
+ * FEPT timeline. A new job arrives, then the worker does one on-site check (the site, the safety
+ * check and the before photos), and only then is the job started. After the after photos the worker closes the job with their
+ * staff card; a store order then waits for its completion email (the attendance report) before the bill and close.
+ * The old work review is part of that close: it shows only on a job where someone really reviewed the work.
  * A job already underway keeps the older order (start, then arrival).
  */
 export const FEPT_STAGES: FinanceStageDef[] = [
   { key: 'REQUEST_CREATED', label: 'Job created', proof: 'Record', vcType: 'RequisitionVC' },
   { key: 'ASSIGNED', label: 'Assigned', proof: 'SSI', vcType: 'AssignmentVC', stageAction: 'assign_field_worker' },
   { key: 'ARRIVAL', label: 'Arrived on site', proof: 'Record', vcType: 'ArrivalProof', stageAction: 'confirm_arrival' },
-  {
-    key: 'SITE_INSPECTION',
-    label: 'Site inspection',
-    proof: 'Record',
-    vcType: 'InspectionRecord',
-    stageAction: 'inspect_site',
-  },
-  {
-    key: 'RISK_ASSESSMENT',
-    label: 'Safety check (field worker)',
-    proof: 'Record',
-    vcType: 'RiskAssessmentRecord',
-    stageAction: 'assess_risk',
-  },
+  // One on-site check: the site check, the safety check and the before photos. Jobs saved with
+  // the old SITE_INSPECTION and RISK_ASSESSMENT steps show them here.
   {
     key: 'BEFORE_EVIDENCE',
-    label: 'Before photos',
+    label: 'On-site check (site, safety, before photos)',
     proof: 'SSI',
     vcType: 'EvidenceBundleVC',
     stageAction: 'capture_evidence',
@@ -294,14 +284,14 @@ export const FEPT_STAGES: FinanceStageDef[] = [
   },
   {
     key: 'ACKNOWLEDGED',
-    label: 'Sign-off',
+    label: 'Closed by the worker (staff card)',
     proof: 'OIDC4VP',
     vcType: 'ExecutionAckVC',
     stageAction: 'acknowledge_execution',
   },
   {
     key: 'ATTENDANCE_REPORT',
-    label: 'Contractor attendance report',
+    label: 'Completion email (attendance report)',
     proof: 'Record',
     vcType: 'AttendanceReport',
   },
@@ -468,6 +458,11 @@ function checkpointDone(output: any, name: string): boolean {
   return status === 'completed' || status === 'waived'
 }
 
+/** The work review is part of the worker's close; it is a step of its own only where someone really reviewed the work. */
+function showsStage(key: string, output?: any): boolean {
+  return key !== 'COMPLETION_REVIEW' || output?.checkpoints?.completion_review?.status === 'completed'
+}
+
 /**
  * Timeline for a field run. Pass the run output so checkpoints inside a stage (inspection,
  * risk assessment, arrival, before evidence) are shown as their own steps.
@@ -476,8 +471,9 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
   const idx = engineIndex(stage)
   if (!output) {
     const key = String(stage || '').toUpperCase()
-    const position = FEPT_STAGES.findIndex((item) => item.key === key)
-    return markStages(FEPT_STAGES, position < 0 ? 0 : position)
+    const shown = FEPT_STAGES.filter((item) => showsStage(item.key))
+    const position = shown.findIndex((item) => item.key === key)
+    return markStages(shown, position < 0 ? 0 : position)
   }
 
   const started = idx >= engineIndex('IN_PROGRESS')
@@ -489,8 +485,6 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
     IN_PROGRESS: started,
     ARRIVAL: checkpointDone(output, 'arrival') || beforeDone,
     // Photos already taken means the on-site checks happened. Heading out does not.
-    SITE_INSPECTION: checkpointDone(output, 'site_inspection') || beforeDone,
-    RISK_ASSESSMENT: checkpointDone(output, 'risk_assessment') || beforeDone,
     BEFORE_EVIDENCE: Boolean(output?.evidenceBefore?.evidenceHash) || afterDone,
     // Receipts for materials bought during the job (or "none bought") come before the work.
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
@@ -507,12 +501,13 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
   let activeAssigned = false
   // Jobs already underway keep the order they started with: start, then arrival.
   const legacyOrder = [
-    'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL', 'SITE_INSPECTION', 'RISK_ASSESSMENT',
+    'REQUEST_CREATED', 'ASSIGNED', 'IN_PROGRESS', 'ARRIVAL',
     'BEFORE_EVIDENCE', 'RECEIPTS', 'EVIDENCE_CAPTURED', 'COMPLETION_REVIEW', 'ACKNOWLEDGED',
     'CLIENT_INVOICE', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED',
   ]
   const byKey = new Map(FEPT_STAGES.map((item) => [item.key, item]))
   const stages = (output?.checksBeforeStart ? FEPT_STAGES.map((item) => item.key) : legacyOrder)
+    .filter((key) => showsStage(key, output))
     .map((key) => byKey.get(key))
     .filter((item): item is FinanceStageDef => Boolean(item))
   return stages.map((item) => {
@@ -536,8 +531,8 @@ export const JOB_STAGE_LABEL: Record<string, string> = {
   REQUEST_CREATED: 'New',
   ASSIGNED: 'Assigned',
   IN_PROGRESS: 'In progress',
-  EVIDENCE_CAPTURED: 'Waiting for sign-off',
-  ACKNOWLEDGED: 'Signed off',
+  EVIDENCE_CAPTURED: 'Waiting for the worker to close it',
+  ACKNOWLEDGED: 'Closed by the worker',
   PAYMENT_TRIGGERED: 'Worker paid',
   RECEIPT_ISSUED: 'Payout receipt issued',
   RECONCILED: 'Closed',
@@ -607,15 +602,15 @@ const STAGE_ACTOR_ALIASES: Record<string, string[]> = {
 const PLAIN_STEP: Record<string, string> = {
   assign_field_worker: 'Who does the job',
   set_job_price: 'Price for the client',
-  inspect_site: 'Site check',
-  assess_risk: 'Safety check',
+  inspect_site: 'On-site check',
+  assess_risk: 'On-site check',
   start_job: 'Job started',
   confirm_arrival: 'Arrived on site',
   capture_evidence: 'Photos',
-  review_completion: 'Work review',
+  review_completion: 'Close the job',
   resolve_safety_hold: 'Safety hold',
   dispatch_job: 'Booking',
-  acknowledge_execution: 'Sign-off',
+  acknowledge_execution: 'Close the job',
   trigger_payout: 'Worker payout',
   release_funds: 'Payment release',
   issue_receipt_vc: 'Receipt',
@@ -730,30 +725,33 @@ export function stagePersonName(userId: string | undefined, people?: StagePerson
  * Plain-language "who does this step" line. Falls back to the assigned field worker for
  * worker steps, then to the role, and only says "nobody chosen yet" when the step truly has no one.
  */
+/** A field job's close (the old work review and the sign-off). Purchases share the key and keep their own person. */
+const FIELD_JOB_CLOSE_ACTIONS = ['review_completion', 'acknowledge_execution']
+
+/** True for a field job's progress list, so its close is shown as the worker's step. */
+export function isFieldJobTimeline(stages: Array<{ key: string }>): boolean {
+  return stages.some((stage) => stage.key === 'EVIDENCE_CAPTURED')
+}
+
 export function actorDisplay(
   actor?: ResolvedStageActor,
-  options: { people?: StagePerson[]; stageAction?: string; assigneeName?: string } = {},
+  options: { people?: StagePerson[]; stageAction?: string; assigneeName?: string; hasAssignee?: boolean; fieldJob?: boolean } = {},
 ): string {
-  if (
-    (options.stageAction === 'inspect_site' || options.stageAction === 'assign_field_worker') &&
-    options.assigneeName
-  ) {
-    return `${options.assigneeName} (assigned field worker)`
+  const stageAction = String(options.stageAction || '')
+  // A field job's worker steps, closing it included, are the worker's on that job: never an owner,
+  // an admin or the organisation's default person. Nobody on the job reads "Not assigned".
+  const workerStep =
+    FIELD_WORKER_STAGE_ACTIONS.includes(stageAction) ||
+    stageAction === 'assign_field_worker' ||
+    (options.fieldJob === true && FIELD_JOB_CLOSE_ACTIONS.includes(stageAction))
+  if (workerStep) {
+    if (options.assigneeName) return `${options.assigneeName} (assigned field worker)`
+    if (options.hasAssignee) return 'The assigned field worker'
+    return 'Not assigned'
   }
-  const isWorkerStep = options.stageAction ? FIELD_WORKER_STAGE_ACTIONS.includes(options.stageAction) : false
-  const chosenOnTheJob = isWorkerStep || options.stageAction === 'assign_field_worker'
-  const guessedWorker =
-    actor?.mode === 'role_fallback' &&
-    ['field_worker', 'technician', 'driver', 'inspector'].includes(String(actor.role || ''))
-  if (!actor || actor.mode === 'unassigned' || (chosenOnTheJob && (actorNeedsAssignment(actor) || guessedWorker))) {
-    if (chosenOnTheJob && options.assigneeName) return `${options.assigneeName} (assigned field worker)`
-    if (chosenOnTheJob) return 'Nobody chosen yet'
-    if (!actor || actor.mode === 'unassigned') return 'Nobody chosen yet — set under Who does what'
-  }
-  if (!actor) return 'Nobody chosen yet'
+  if (!actor || actor.mode === 'unassigned') return 'Nobody chosen yet — set under Who does what'
   const name = stagePersonName(actor.userId, options.people)
   if (name) return name === roleWords(actor.role) ? name : `${name} · ${roleWords(actor.role)}`
-  if (actor.userId || actor.walletTenantId) return `${roleWords(actor.role)} · ${actorModeLabel(actor.mode)}`
   return `${roleWords(actor.role)} · ${actorModeLabel(actor.mode)}`
 }
 
@@ -787,15 +785,15 @@ export function proofWords(proof?: string): string | undefined {
 const STEP_REQUIRED_LABEL: Record<string, string> = {
   assign_field_worker: 'Choose who does the job',
   set_job_price: 'Set the price',
-  inspect_site: 'Site check',
-  assess_risk: 'Safety check',
+  inspect_site: 'Do the on-site check',
+  assess_risk: 'Do the on-site check',
   start_job: 'Start the job',
   confirm_arrival: 'Confirm arrival',
   capture_evidence: 'Add photos',
-  review_completion: 'Review work',
+  review_completion: 'Close the job',
   resolve_safety_hold: 'Sort out the safety hold',
   dispatch_job: 'Re-book the job',
-  acknowledge_execution: 'Sign off job',
+  acknowledge_execution: 'Close the job',
   trigger_payout: 'Release worker payout',
   release_funds: 'Release payment',
   approve_payment: 'Approve payment',
@@ -815,8 +813,8 @@ const STEP_REQUIRED_BY_STAGE: Record<string, string> = {
   REQUEST_CREATED: 'Start the job',
   ASSIGNED: 'Start the job',
   IN_PROGRESS: 'Add photos',
-  EVIDENCE_CAPTURED: 'Sign off job',
-  COMPLETION_REVIEW: 'Review work',
+  EVIDENCE_CAPTURED: 'Close the job',
+  COMPLETION_REVIEW: 'Close the job',
   ACKNOWLEDGED: 'Release payment',
 }
 
@@ -825,15 +823,15 @@ const STEP_REQUIRED_BY_PAUSE: Record<string, string> = {
   await_assignment: 'Choose who does the job',
   await_worker_start: 'Start the job',
   await_arrival: 'Confirm arrival',
-  await_site_inspection: 'Site check',
-  await_risk_assessment: 'Safety check',
-  await_evidence_before: 'Add photos',
+  await_site_inspection: 'Do the on-site check',
+  await_risk_assessment: 'Do the on-site check',
+  await_evidence_before: 'Do the on-site check',
   await_evidence_concealed: 'Add in-progress photo',
   await_evidence_after: 'Add photos',
   await_evidence_receipt: 'Add receipts',
-  await_completion_review: 'Review work',
-  await_acknowledgement: 'Sign off job',
-  await_attendance_report: 'Add the attendance report',
+  await_completion_review: 'Close the job',
+  await_acknowledgement: 'Close the job',
+  await_attendance_report: 'Add the completion email (attendance report)',
   await_job_price: 'Set the price',
   await_payout_release: 'Release worker payout',
 }
@@ -848,6 +846,8 @@ const WORKER_PAUSES = new Set([
   'await_evidence_concealed',
   'await_evidence_after',
   'await_evidence_receipt',
+  'await_completion_review',
+  'await_acknowledgement',
 ])
 
 // ── A field job's price (booked jobs arrive without one) ───────────────────────────────────
@@ -968,7 +968,7 @@ export function sharePurposeLine(input: {
     mode === 'field-payout' || mode === 'payout'
       ? 'Release worker payout'
       : mode === 'field-signoff' || mode === 'acknowledgement'
-        ? 'Sign off this job'
+        ? 'Close this job with your staff card'
         : mode === 'requisition-approve' || mode === 'approve-requisition'
           ? 'Approve this request'
           : mode === 'requisition-release'
@@ -1010,8 +1010,13 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   }
   // A job already given to a worker is waiting for them to begin, not for someone to pick a worker.
   if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return firstWorkerStep(input.output)
-  // A purchase shares the sign-off step key with a job; for a purchase it means the goods arrived.
+  // A purchase shares the close step key with a job; for a purchase it means the goods arrived.
   if (key === 'acknowledge_execution' && String(input.module || '').toLowerCase() === 'requisitions') return 'Confirm delivery'
+  // The site check, the safety check and the before photos are one on-site check.
+  const waitingAt = String(input.pauseReason || '').trim().toLowerCase()
+  if (['await_site_inspection', 'await_risk_assessment', 'await_evidence_before'].includes(waitingAt)) {
+    return STEP_REQUIRED_BY_PAUSE[waitingAt]
+  }
   if (key) {
     if (STEP_REQUIRED_LABEL[key]) return STEP_REQUIRED_LABEL[key]
     const words = key.replace(/[_-]+/g, ' ').trim()

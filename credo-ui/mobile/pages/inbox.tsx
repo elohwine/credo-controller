@@ -302,7 +302,7 @@ function getFieldRunActionLabel(stage: string): string {
   const labels: Record<string, string> = {
     ASSIGNED: 'Start job',
     IN_PROGRESS: 'Add photos',
-    EVIDENCE_CAPTURED: 'Waiting for sign-off',
+    EVIDENCE_CAPTURED: 'Waiting for the worker to close it',
     ACKNOWLEDGED: 'Waiting for payment',
     PAYMENT_TRIGGERED: 'Worker paid',
     RECEIPT_ISSUED: 'Closing',

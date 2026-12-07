@@ -166,7 +166,7 @@ function consentLabelForMode(mode?: string, stage?: string): string {
     }
 
     if (mode === 'field-signoff') {
-        return 'I agree to share the selected details to sign off this job'
+        return 'I agree to share my staff card to close this job'
     }
 
     if (normalizedMode === 'requisition-release') {
@@ -1045,7 +1045,7 @@ export default function PresentPage() {
             console.error(err);
             const rawMessage = err.response?.data?.message ?? err.message ?? 'Failed to share proof.';
             const message = /invalid session/i.test(String(rawMessage))
-                ? 'This sign-off was already used. Close this screen and open the step again.'
+                ? 'This request was already used. Close this screen and open the step again.'
                 : String(rawMessage);
             setErrorText(message);
             setSubmitStage('error');
@@ -1179,8 +1179,8 @@ export default function PresentPage() {
                             if (mode === 'field-signoff') {
                                 return (
                                     <>
-                                        <Title order={3}>Sign off this job</Title>
-                                        <Text c="dimmed" size="sm">Review the details below, then share them to confirm you are the person chosen to sign off.</Text>
+                                        <Title order={3}>Close this job</Title>
+                                        <Text c="dimmed" size="sm">Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.</Text>
                                     </>
                                 );
                             }

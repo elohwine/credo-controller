@@ -23,7 +23,7 @@ const STAFF_CARD_CLAIM_PATHS: Record<string, string> = {
 /** Plain title for the step a share is about. */
 const SHARE_STEP_TITLES: Record<string, string> = {
   trigger_payout: 'Release worker payout',
-  acknowledge_execution: 'Sign off this job',
+  acknowledge_execution: 'Close this job',
   approve_requisition: 'Approve this request',
   finance_approve_requisition: 'Approve this request',
   approve_request: 'Approve this request',
@@ -317,7 +317,7 @@ function readableWords(value: string): string {
     .replace(/^./, (char) => char.toUpperCase())
 }
 
-/** A step key as words: "acknowledge_execution" → "Sign off this job". */
+/** A step key as words: "acknowledge_execution" → "Close this job". */
 export function shareStepLabel(step: string): string {
   const key = String(step || '')
     .trim()

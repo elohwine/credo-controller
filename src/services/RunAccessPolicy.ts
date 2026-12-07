@@ -151,6 +151,8 @@ export function canAccessRun(
 const WORKER_STAGES: Record<string, string> = {
   await_worker_start: 'start_job',
   await_arrival: 'confirm_arrival',
+  // The site check, the safety check and the before photos are one on-site check, done by the worker.
+  await_site_inspection: 'inspect_site',
   await_risk_assessment: 'assess_risk',
   await_evidence_before: 'capture_evidence',
   await_evidence_concealed: 'capture_evidence',
@@ -217,9 +219,15 @@ export function assertRunResume(user: { id?: string; tenantId?: string } | undef
       return
     throw new StatusException('You are not assigned to complete this step.', 403)
   }
+  // The worker on the job does its steps; nobody stands in for them, an owner or admin included.
   if (WORKER_STAGES[reason]) {
-    if (userId === worker || admin) return
-    throw new StatusException('Only the assigned worker or an organisation admin can complete this step.', 403)
+    if (userId && userId === worker) return
+    throw new StatusException('Only the worker on this job can do this step.', 403)
+  }
+  // The work review is part of the worker's close now. A job still waiting there is the worker's.
+  if (reason === 'await_completion_review') {
+    if (userId && userId === worker) return
+    throw new StatusException('Only the worker on this job closes it, with their staff card.', 403)
   }
   const checkpoint = FEPT_CHECKPOINT_BY_PAUSE_REASON[reason]
   if (checkpoint) {
@@ -228,11 +236,7 @@ export function assertRunResume(user: { id?: string; tenantId?: string } | undef
       workflowType: 'field_execution_fept',
       stageAction: checkpoint.stageAction,
     })
-    // Only site inspection uses the implicit worker; work review follows the organisation's actor.
-    const namedUserId =
-      checkpoint.stageAction === 'inspect_site' && (actor.mode === 'owner_fallback' || actor.mode === 'unassigned')
-        ? worker
-        : undefined
+    const namedUserId = actor.mode === 'owner_fallback' || actor.mode === 'unassigned' ? worker : undefined
     if (
       orgWorkflowActorService.mayAct({
         orgTenantId: run.tenantId,

@@ -512,3 +512,5 @@ Still outside stage 1: filing VAT or payroll with HMRC, payslips calculated here
 - [FEPT_WORKER_STAGE_ACCESS_AND_DELEGATION.md](../FEPT_WORKER_STAGE_ACCESS_AND_DELEGATION.md)
 
 2026-12-07: **One "Job started", after the checks.** The "Work in progress" row was a second row for the same step and is gone. A new job lists Arrived on site, Site inspection, Safety check and Before photos, then Job started, on the server, the website and the phone. A job made before 2026-12-03 keeps its own step list. See `docs/WORKFLOW_ALIGNMENT.md`.
+
+2026-12-07: **The worker closes the job; one on-site check.** The assigned worker closes the job with their staff card; no owner, admin or sign-off person stands in, and the sign-off row names the worker or says "Not assigned". The site check, the safety check and the before photos are one "On-site check". The close step carries the attendance report: the purchase order's QR image, "Open the form here" and the worker's own tick before the close. Earlier lines in this file about a named sign-off person or an owner/admin stand-in describe the older behaviour. See `docs/WORKFLOW_ALIGNMENT.md`.

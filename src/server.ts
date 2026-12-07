@@ -254,6 +254,20 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     .then((read) => agent?.config?.logger?.info?.(`Purchase order codes read: ${JSON.stringify(read)}`))
     .catch((e) => agent?.config?.logger?.warn?.(`Purchase order codes failed: ${e instanceof Error ? e.message : String(e)}`))
 
+  // Field jobs waiting on someone else's review or sign-off become their worker's close step.
+  void (async () => {
+    try {
+      const { FieldExecutionActions } = await import('./services/workflow/actions/FieldExecutionActions')
+      const result = await FieldExecutionActions.moveCloseStepsToWorker()
+      if (result.moved || result.rerouted) {
+        agent?.config?.logger?.info?.(`Field job close steps given to their workers: ${JSON.stringify(result)}`)
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      agent?.config?.logger?.warn?.(`Moving field job close steps to workers failed: ${msg}`)
+    }
+  })()
+
   // Initialize shortlink service for verification QRs
   try {
     ShortlinkService.initialize()

@@ -18,7 +18,12 @@ import { workEventService } from './WorkEventService'
 
 const logger = rootLogger.child({ module: 'JobAuditLogService' })
 
-const STEP_EDIT_LABELS = [...STAGE_FILE_STEPS, { value: 'ATTENDANCE_REPORT', label: 'Contractor attendance report' }]
+const STEP_EDIT_LABELS = [
+  ...STAGE_FILE_STEPS,
+  // Edits saved when the site and safety checks were steps of their own.
+  { value: 'SITE_INSPECTION', label: 'On-site check' },
+  { value: 'RISK_ASSESSMENT', label: 'On-site check' },
+]
 
 export type JobAuditKind = 'email' | 'created' | 'edit' | 'note' | 'step' | 'evidence' | 'money' | 'books' | 'notice'
 
@@ -59,15 +64,15 @@ const EDITABLE: Record<string, string> = {
 const STEP_WORDS: Record<string, string> = {
   assign_field_worker: 'Who does the job',
   set_job_price: 'Price for the client',
-  inspect_site: 'Site check',
-  assess_risk: 'Safety check',
+  inspect_site: 'On-site check',
+  assess_risk: 'On-site check',
   start_job: 'Job started',
   confirm_arrival: 'Arrived on site',
   capture_evidence: 'Photos',
-  review_completion: 'Work review',
+  review_completion: 'Close the job',
   resolve_safety_hold: 'Safety hold',
   dispatch_job: 'Booking',
-  acknowledge_execution: 'Sign-off',
+  acknowledge_execution: 'Close the job',
   trigger_payout: 'Worker payout',
   release_funds: 'Payment release',
   issue_receipt_vc: 'Receipt',

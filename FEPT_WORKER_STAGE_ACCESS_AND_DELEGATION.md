@@ -172,3 +172,5 @@ This project should evolve from internal JWT transport to standards-based OID4VC
 - Assignment cards (`workflow_assignment`) are used as worker access grants.
 - DelegationVC verification supports workflow-level scoping via `limits.allowedWorkflows`.
 - Evidence upload remains FEPT-specific and does not use requisition endpoints.
+
+2026-12-07 — Update: the assigned worker closes the job with their staff card (step 8 above is the worker, not a receiver or supervisor), after ticking that the contractor attendance report is complete. Site inspection, safety check and before photos are one on-site check done by the worker. No owner or admin stands in on these steps.

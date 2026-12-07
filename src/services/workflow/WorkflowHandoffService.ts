@@ -199,16 +199,16 @@ interface ParentSnapshot {
 const FIELD_JOB_STAGES: HandoffStageOption[] = [
   { id: 'await_worker_start', label: 'Worker started' },
   { id: 'await_arrival', label: 'Worker arrived' },
-  { id: 'await_site_inspection', label: 'Site inspection done' },
-  { id: 'await_risk_assessment', label: 'Risk check done' },
-  { id: 'await_evidence_before', label: 'Before photos taken' },
+  { id: 'await_evidence_before', label: 'On-site check done (site, safety, before photos)' },
   { id: 'await_evidence_concealed', label: 'Concealed-work photo taken' },
   { id: 'await_evidence_after', label: 'After photos taken' },
   { id: 'await_evidence_receipt', label: 'Receipts captured' },
-  { id: 'await_completion_review', label: 'Work reviewed' },
-  { id: 'await_acknowledgement', label: 'Signed off' },
+  { id: 'await_acknowledgement', label: 'Closed by the worker' },
   { id: 'await_payout_release', label: 'Payment released' },
 ]
+
+// Older links may still wait on these; they are now part of the on-site check and the worker's close.
+const MERGED_FIELD_JOB_STAGES = ['await_site_inspection', 'await_risk_assessment', 'await_completion_review']
 
 const PURCHASE_CONTINUE_OPTIONS: HandoffStageOption[] = [
   { id: 'completed', label: 'When it is bought and the receipt is in' },
@@ -628,7 +628,10 @@ export class WorkflowHandoffService {
   public completedStages(run: WorkflowRun): string[] {
     const state = (run.output && typeof run.output === 'object' ? run.output : {}) as Record<string, any>
     const done = new Set<string>(Array.isArray(state.completedStages) ? state.completedStages.map(String) : [])
-    if (run.status === 'completed') for (const option of FIELD_JOB_STAGES) done.add(option.id)
+    if (run.status === 'completed') {
+      for (const option of FIELD_JOB_STAGES) done.add(option.id)
+      for (const id of MERGED_FIELD_JOB_STAGES) done.add(id)
+    }
     return [...done]
   }
 

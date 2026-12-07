@@ -264,36 +264,18 @@ describe('run endpoint access before read, replay or mutation', () => {
     expect(resume).toHaveBeenCalledTimes(1)
   })
 
-  test('work review uses the owner stand-in rather than implicitly authorising the worker', async () => {
+  test('the work review is the worker close: the owner is refused and the worker passes', async () => {
     const { app, run, org, worker } = fixture('await_completion_review')
     const resume = jest.spyOn(workflowService, 'resumeWorkflow').mockResolvedValue({ runId: run.id, status: 'paused' })
     await request(app)
       .post(`/runs/${run.id}/resume`)
-      .set('x-test-user', worker)
+      .set('x-test-user', org.ownerUserId)
       .set('x-test-tenant', org.orgTenantId)
       .send({ completionReview: { outcome: 'approved' } })
       .expect(403)
     expect(resume).not.toHaveBeenCalled()
     await request(app)
       .post(`/runs/${run.id}/resume`)
-      .set('x-test-user', org.ownerUserId)
-      .set('x-test-tenant', org.orgTenantId)
-      .send({ completionReview: { outcome: 'approved' } })
-      .expect(200)
-    expect(resume).toHaveBeenCalledTimes(1)
-  })
-
-  test('an explicitly named worker may still review their job', async () => {
-    const { app, run, org, worker } = fixture('await_completion_review')
-    orgWorkflowActorService.upsertDefault({
-      orgTenantId: org.orgTenantId,
-      workflowType: 'field_execution_fept',
-      stageAction: 'review_completion',
-      defaultUserId: worker,
-    })
-    const resume = jest.spyOn(workflowService, 'resumeWorkflow').mockResolvedValue({ runId: run.id, status: 'paused' })
-    await request(app)
-      .post(`/runs/${run.id}/resume`)
       .set('x-test-user', worker)
       .set('x-test-tenant', org.orgTenantId)
       .send({ completionReview: { outcome: 'approved' } })
@@ -301,24 +283,25 @@ describe('run endpoint access before read, replay or mutation', () => {
     expect(resume).toHaveBeenCalledTimes(1)
   })
 
-  test('a reviewer chosen by wallet can complete exactly the task routed to that wallet', async () => {
+  test('a reviewer configured for the work review is ignored: only the worker on the job passes', async () => {
     const { app, run, org, worker, former: reviewer } = fixture('await_completion_review')
     orgWorkflowActorService.upsertDefault({
       orgTenantId: org.orgTenantId,
       workflowType: 'field_execution_fept',
       stageAction: 'review_completion',
-      defaultWalletTenantId: `wallet-${reviewer}`,
+      defaultUserId: reviewer,
     })
     const resume = jest.spyOn(workflowService, 'resumeWorkflow').mockResolvedValue({ runId: run.id, status: 'paused' })
+    const refused = await request(app)
+      .post(`/runs/${run.id}/resume`)
+      .set('x-test-user', org.ownerUserId)
+      .set('x-test-tenant', org.orgTenantId)
+      .send({ completionReview: { outcome: 'approved' } })
+    expect(refused.status).toBe(403)
+    expect(resume).not.toHaveBeenCalled()
     await request(app)
       .post(`/runs/${run.id}/resume`)
       .set('x-test-user', worker)
-      .set('x-test-tenant', org.orgTenantId)
-      .send({ completionReview: { outcome: 'approved' } })
-      .expect(403)
-    await request(app)
-      .post(`/runs/${run.id}/resume`)
-      .set('x-test-user', reviewer)
       .set('x-test-tenant', org.orgTenantId)
       .send({ completionReview: { outcome: 'approved' } })
       .expect(200)
@@ -366,7 +349,7 @@ describe('run endpoint access before read, replay or mutation', () => {
     expect(resume).not.toHaveBeenCalled()
   })
 
-  test('an explicitly configured inspector, rather than the worker, handles inspection', async () => {
+  test('the on-site check is the worker only: a configured inspector and the owner are refused', async () => {
     const { app, run, org, worker, former: inspector } = fixture('await_site_inspection')
     orgWorkflowActorService.upsertDefault({
       orgTenantId: org.orgTenantId,
@@ -375,15 +358,16 @@ describe('run endpoint access before read, replay or mutation', () => {
       defaultUserId: inspector,
     })
     const resume = jest.spyOn(workflowService, 'resumeWorkflow').mockResolvedValue({ runId: run.id, status: 'paused' })
+    const refused = await request(app)
+      .post(`/runs/${run.id}/resume`)
+      .set('x-test-user', org.ownerUserId)
+      .set('x-test-tenant', org.orgTenantId)
+      .send({ siteInspection: { outcome: 'passed' } })
+    expect(refused.status).toBe(403)
+    expect(resume).not.toHaveBeenCalled()
     await request(app)
       .post(`/runs/${run.id}/resume`)
       .set('x-test-user', worker)
-      .set('x-test-tenant', org.orgTenantId)
-      .send({ siteInspection: { outcome: 'passed' } })
-      .expect(403)
-    await request(app)
-      .post(`/runs/${run.id}/resume`)
-      .set('x-test-user', inspector)
       .set('x-test-tenant', org.orgTenantId)
       .send({ siteInspection: { outcome: 'passed' } })
       .expect(200)

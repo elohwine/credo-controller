@@ -25,6 +25,7 @@ import { practiceVisibleTo } from '../../services/practiceRun'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { orgWorkflowActorService } from '../../services/OrgWorkflowActorService'
+import { orgWorkflowActorCredentialService } from '../../services/OrgWorkflowActorCredentialService'
 import { proofActionForStage, type ProofVcActionKey } from '../../services/ProofVcPolicyService'
 import {
   addsFilesForOthers,
@@ -137,8 +138,8 @@ const STAGE_PROOF_CONFIG: Record<'acknowledgement' | 'payout', StageProofConfig>
     workflowType: 'field_execution_fept',
     presentationField: 'acknowledgementPresentation',
     idPrefix: 'job-signoff',
-    descriptorName: 'Your role credential',
-    purpose: 'Confirm you are the person this organization chose to sign off finished work.',
+    descriptorName: 'Your staff card',
+    purpose: 'Confirm you are the worker on this job, to close it.',
     notesField: 'ackNotes',
   },
   payout: {
@@ -414,7 +415,7 @@ export class WorkflowController extends Controller {
     if (String(state.pauseReason || '').toLowerCase() !== config.pauseReason) {
       throw new StatusException(
         stage === 'acknowledgement'
-          ? 'The job is not ready for sign-off yet.'
+          ? 'The job is not ready to close yet. Take the after photos first.'
           : stage === 'payout'
             ? 'The job is not ready for payout yet. It must be signed off first.'
             : `This is not the step the work is waiting for right now.`,
@@ -434,13 +435,15 @@ export class WorkflowController extends Controller {
     if (!verdict.allowed) {
       throw new StatusException(
         stage === 'acknowledgement'
-          ? 'Only the person chosen to sign off this job (or an organization admin) can do this.'
+          ? 'Only the worker on this job closes it, with their staff card. An owner or admin cannot close it for them.'
           : stage === 'payout'
             ? 'Only the person chosen to release payment (or an organization admin) can do this.'
             : 'Only the person this organization chose for this step (or an organization admin) can do this.',
         403,
       )
     }
+    // The staff-card close waits for the worker's tick that the contractor attendance report is done.
+    if (stage === 'acknowledgement') FieldExecutionActions.assertAttendanceReportDone(run)
     return { run, config, orgTenantId: run.tenantId, callerUserId }
   }
 
@@ -459,7 +462,15 @@ export class WorkflowController extends Controller {
     @Request() request: ExRequest,
   ): Promise<StageProofRequestResponse | { error: string }> {
     try {
-      const { config, orgTenantId } = this.assertStageActor(request, runId, body?.stage)
+      const { config, orgTenantId, callerUserId } = this.assertStageActor(request, runId, body?.stage)
+      // Closing a job needs the worker's staff card. A worker who never got one is sent it now,
+      // so the share screen can tell them to accept it in Inbox instead of handing the job on.
+      if (body?.stage === 'acknowledgement') {
+        orgWorkflowActorCredentialService.ensureForOrganizationInBackground(orgTenantId, {
+          userId: callerUserId,
+          reason: 'staff_card_step',
+        })
+      }
       const verifierAgent = (request as any).agent as Agent<RestMultiTenantAgentModules>
       const proofRequest = await stageProofService.createStageProofRequest({
         verifierAgent,
@@ -567,14 +578,33 @@ export class WorkflowController extends Controller {
         throw new StatusException('requestId, presentationRequestUrl and walletId are required', 400)
       }
       // Check the step and the actor before touching the wallet.
-      const { config } = this.assertStageActor(request, runId, body.stage)
-      const submitted = await stageProofService.presentFromEmbeddedWallet({
-        request,
-        walletId: body.walletId,
-        presentationRequestUrl: body.presentationRequestUrl,
-        stageAction: config.stageAction,
-        workflowRunId: runId,
-      })
+      const { config, orgTenantId, callerUserId } = this.assertStageActor(request, runId, body.stage)
+      const submitted = await stageProofService
+        .presentFromEmbeddedWallet({
+          request,
+          walletId: body.walletId,
+          presentationRequestUrl: body.presentationRequestUrl,
+          stageAction: config.stageAction,
+          workflowRunId: runId,
+        })
+        .catch(async (error: any) => {
+          if (!/does not hold a credential/.test(String(error?.message))) throw error
+          // No staff card that fits: send it, and say what to do. The step stays with this person.
+          const sent = await orgWorkflowActorCredentialService.ensureForOrganization(orgTenantId, {
+            userId: callerUserId,
+            reason: 'staff_card_step',
+          })
+          const inInbox =
+            sent.offered.length > 0 || sent.alreadyCovered.some((item) => item.outcome === 'already_offered')
+          throw new StatusException(
+            inInbox
+              ? body.stage === 'acknowledgement'
+                ? 'Your staff card is in your Inbox. Accept it, then close the job with it.'
+                : 'Your staff card is in your Inbox. Accept it, then share it here to finish this step.'
+              : 'Your staff card cannot be used: it may have been withdrawn or have run out. Ask the office to send it again from People, then accept it in your Inbox.',
+            409,
+          )
+        })
       return await this.completeStageWithProof(request, runId, body, submitted)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
@@ -899,16 +929,17 @@ export class WorkflowController extends Controller {
   }
 
   /**
-   * The worker on the job, or an owner or admin, closes it after the after photos.
-   * A review does not hold it. A store order then waits for the attendance report email.
-   * Jobs already running take the same close.
+   * Only the worker on the job closes it, after the after photos, with their staff card. This
+   * moves a job still at the old work review on to that close; `needsStaffCard` says the staff
+   * card share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin is refused.
+   * A store order then waits for the completion email (the attendance report), which marks it done.
    */
   @Post('runs/{runId}/close')
   @Security('jwt', ['tenant'])
   public async closeJob(
     @Path() runId: string,
     @Request() request: ExRequest,
-  ): Promise<{ status: string; pauseReason?: string } | { error: string }> {
+  ): Promise<{ status: string; pauseReason?: string; needsStaffCard: boolean } | { error: string }> {
     try {
       const user = (request as any).user || {}
       const run = workflowRunRepository.findRunById(runId)
@@ -916,6 +947,32 @@ export class WorkflowController extends Controller {
         throw new StatusException('Run not found', 404)
       }
       return await FieldExecutionActions.closeByWorker(runId, String(user.id || ''))
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
+   * The worker on the job ticks (or unticks) "I have completed the contractor attendance report."
+   * It is kept on the job with who and when, so the office can see it. Closing the job with the
+   * staff card is refused until it is ticked, when the purchase order carries an attendance code.
+   * Only the worker on the job; an owner or admin is refused.
+   */
+  @Post('runs/{runId}/attendance-report')
+  @Security('jwt', ['tenant'])
+  public async setAttendanceReport(
+    @Path() runId: string,
+    @Body() body: { done: boolean },
+    @Request() request: ExRequest,
+  ): Promise<{ tickRequired: boolean; done?: { done: true; by: string; at: string } } | { error: string }> {
+    try {
+      const user = (request as any).user || {}
+      const run = workflowRunRepository.findRunById(runId)
+      if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+        throw new StatusException('Run not found', 404)
+      }
+      return FieldExecutionActions.tickAttendanceReport(runId, String(user.id || ''), body?.done === true)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }
@@ -959,10 +1016,14 @@ export class WorkflowController extends Controller {
       if (ownJob && !WORKER_FILE_STEPS.some((step) => step.value === String(body?.stage || '').toUpperCase())) {
         throw new StatusException('Add photos to the before photos or after photos step.', 403)
       }
-      // The worker adds to the step as evidence only; finishing a step and the client's purchase order stay with the office.
+      // The worker adds to the step as evidence only; the client's purchase order stays with the office.
+      // Files from the office never finish the worker's step for them: the worker is there.
       const input = ownJob
         ? { ...(body || ({} as StageAttachmentInput)), finishStep: false, purpose: undefined }
-        : body || ({} as StageAttachmentInput)
+        : {
+            ...(body || ({} as StageAttachmentInput)),
+            finishStep: Boolean(body?.finishStep) && assignedWorker(run) === callerUserId,
+          }
       return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, input, callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))

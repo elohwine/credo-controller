@@ -22,8 +22,10 @@ import {
   rebookDateError,
   type FailedVisit,
 } from '../../../config/failedVisit'
-import { seesJobOffice } from '../../../config/stageAttachment'
+import { ATTENDANCE_CLOSE_BLOCK, attendanceReportOf, seesJobOffice } from '../../../config/stageAttachment'
+import { StatusException } from '../../../errors'
 import { DatabaseManager } from '../../../persistence/DatabaseManager'
+import { workflowRepository } from '../../../persistence/WorkflowRepository'
 import { workflowRunRepository } from '../../../persistence/WorkflowRunRepository'
 import { rootLogger } from '../../../utils/pinoLogger'
 import { businessTransactionService } from '../../BusinessTransactionService'
@@ -43,6 +45,8 @@ import {
   isHoldLive,
   safetyHoldFixBy,
   validateCheckpointPayload,
+  ON_SITE_CHECK_PAUSES,
+  type FeptCheckpointDef,
   type FeptCheckpointName,
   type SafetyHold,
 } from './fieldCheckpoints'
@@ -75,6 +79,22 @@ function extraEvidenceAttachments(raw: unknown): Array<Record<string, unknown>> 
 
 /** A booked job waiting for an owner or admin to choose who does it. */
 export const AWAIT_ASSIGNMENT = 'await_assignment'
+
+/** Before photos in one answer: the phase, the sealed photo and the device location. */
+function beforePhotosIn(data: Record<string, any>): boolean {
+  if (String(data.phase || '').toLowerCase() !== 'before') return false
+  if (!(data.evidenceHash || data.performanceVc?.id)) return false
+  if (typeof data.gps === 'string') return data.gps.trim().length > 0
+  const lat = Number(data.gps?.lat)
+  const lng = Number(data.gps?.lng)
+  return Number.isFinite(lat) && Number.isFinite(lng)
+}
+
+function isFieldJobRun(run: { workflowId?: string }): boolean {
+  const workflowId = String(run.workflowId || '')
+  if (/fept|field[-_]execution/i.test(workflowId)) return true
+  return workflowRepository.findById(workflowId)?.category === 'field_execution_fept'
+}
 
 /**
  * Steps the person on the job does. A job whose worker is removed while it waits at one of these goes
@@ -273,36 +293,6 @@ async function applyJobPhoneActors(context: WorkflowActionContext): Promise<void
   if (clientPhone && !named.some((item) => item.phone.replace(/\D/g, '') === clientPhone.replace(/\D/g, ''))) {
     await usePhone(clientPhone)
   }
-}
-
-/** Person configured for a stage, ignoring the owner fallback. */
-function configuredStagePerson(orgTenantId: string, stageAction: string): string | undefined {
-  const configured = orgWorkflowActorService.resolveActor({
-    orgTenantId,
-    workflowType: 'field_execution_fept',
-    stageAction,
-  })
-  if (configured.mode === 'owner_fallback' || configured.mode === 'unassigned') return undefined
-  return explicitAssignee(configured.userId || configured.walletTenantId)
-}
-
-/**
- * Who signs the job off. An explicit receiver wins. Otherwise the customer sign-off
- * person from Workflow Actors. The field worker is not used as that person.
- */
-function resolveReceiverId(context: WorkflowActionContext): string | undefined {
-  return explicitAssignee(context.input?.receiverId) || configuredStagePerson(context.tenantId, 'acknowledge_execution')
-}
-
-/**
- * Who signs the job off when the job names nobody and Workflow Actors has no sign-off person:
- * the worker it was assigned to. A named sign-off person still signs.
- */
-function signoffPersonOf(context: WorkflowActionContext): string | undefined {
-  return (
-    resolveReceiverId(context) ||
-    explicitAssignee(context.state?.assignment?.assigneeId || context.input?.assigneeUserId || context.input?.assigneeId)
-  )
 }
 
 function hasReachedForwardStage(current: unknown, target: string): boolean {
@@ -549,18 +539,6 @@ export class FieldExecutionActions {
       status: 'assigned',
     }
 
-    // Sign-off is a different person from the worker. Use the one named on the job,
-    // or the customer sign-off actor configured before the run.
-    const receiverId = resolveReceiverId(context)
-    if (receiverId && context.input?.receiverId !== receiverId) {
-      context.input = { ...(context.input || {}), receiverId }
-    } else if (!receiverId) {
-      logger.warn(
-        { runId: context.runId },
-        'field.assign: no sign-off person. Set one on the job or in Workflow Actors before customer sign-off.',
-      )
-    }
-
     await FieldExecutionActions.transition(context, { to: 'ASSIGNED' })
 
     // Durable record of the assignment. The worker's inbox card is routed just below;
@@ -618,11 +596,17 @@ export class FieldExecutionActions {
       if (!isCheckpointRequired(context.input, def)) return
       if (context.state.checkpoints?.[checkpointName]?.status === 'completed') return
     }
-    // The worker closes their own job. A review holds the job only when this job turned it on.
-    // Runs already saved keep the old pause config, so the default here is off.
-    if (config?.reason === 'await_completion_review' && !flagEnabled(context.input, 'requireCompletionReview', false)) {
+    // The site check, the safety check and the before photos are one on-site check. One answer
+    // carries all three, so the parts it already holds do not stop the job again.
+    if (FieldExecutionActions.onSiteCheckCarries(context, String(config?.reason || ''))) {
+      const done = new Set<string>(Array.isArray(context.state.completedStages) ? context.state.completedStages : [])
+      done.add(String(config.reason))
+      context.state.completedStages = [...done]
       return
     }
+    // The work review and the sign-off are one step: the worker closes the job. Runs already saved
+    // keep this pause in their step list, so it is passed over here rather than removed.
+    if (config?.reason === 'await_completion_review') return
     // A pause behind a flag is skipped when the flag is off. `requireAmount` names an input
     // (for example payoutAmount) that turns the step on by itself when it is above zero.
     if (config?.requireFlag) {
@@ -663,61 +647,163 @@ export class FieldExecutionActions {
   }
 
   /**
-   * The worker on the job, or an owner or admin, closes it after the after photos.
-   * A job already waiting for a review or a sign-off is closed the same way.
-   * A store order then stays paused for the attendance report email, which finishes the close.
+   * Only the worker on the job closes it, after the after photos, with their staff card. This gets
+   * the job to that step: a job still waiting at the old work review is moved on to it. The close
+   * itself is the staff-card share (`POST /workflows/runs/{runId}/proof/request` with
+   * `stage: acknowledgement`, then `proof/complete`). A store order then waits for the
+   * completion email (the contractor attendance report), and that email closes it.
    */
-  public static async closeByWorker(runId: string, userId: string): Promise<{ status: string; pauseReason?: string }> {
+  public static async closeByWorker(
+    runId: string,
+    userId: string,
+  ): Promise<{ status: string; pauseReason?: string; needsStaffCard: boolean }> {
     const load = () => workflowRunRepository.findRunById(runId)
     const run = load()
-    if (!run) throw new Error('Job not found')
-    const role = (
-      DatabaseManager.getDatabase()
-        .prepare(`SELECT role FROM org_memberships WHERE org_tenant_id = ? AND user_id = ? AND status = 'active'`)
-        .get(run.tenantId, userId) as { role?: string } | undefined
-    )?.role
+    if (!run) throw new StatusException('Job not found', 404)
     const output = (run.output || {}) as Record<string, any>
     const input = (run.input || {}) as Record<string, any>
-    const assignee = String(output.assignment?.assigneeId || input.assigneeId || '')
-    if (userId !== assignee && !['owner', 'admin'].includes(String(role || '').toLowerCase())) {
-      throw new Error('Only the worker on this job, or an owner or admin, can close it.')
+    const assignee = String(
+      output.assignment?.assigneeId || output.jobActors?.assigneeId || input.assigneeUserId || input.assigneeId || '',
+    )
+    if (!userId || userId !== assignee) {
+      throw new StatusException(
+        'Only the worker on this job closes it, with their staff card. An owner or admin cannot close it for them.',
+        403,
+      )
     }
     const stage = String(output.workflowStage || output.stage || '').toUpperCase()
     if (
       ['COMPLETED', 'CANCELLED', 'REVOKED', 'FAILED'].includes(stage) ||
       ['completed', 'cancelled', 'failed'].includes(String(run.status || '').toLowerCase())
     ) {
-      throw new Error('This job is already closed.')
+      throw new StatusException('This job is already closed.', 409)
     }
     if (!(output.evidenceAfter?.evidenceHash || output.evidence?.after?.evidenceHash)) {
-      throw new Error('Take the after photos before closing the job.')
+      throw new StatusException('Take the after photos before closing the job.', 409)
     }
-    const { workflowService } = await import('../../WorkflowService')
-    for (let step = 0; step < 4; step += 1) {
-      const current = load()
-      if (!current || current.status !== 'paused') break
-      const reason = String(current.output?.pauseReason || '')
-      // The worker's close is done. A store order waits for the report. A price or a payout is the office.
-      if (reason === 'await_attendance_report' || reason === 'await_job_price' || reason === 'await_payout_release') break
-      if (reason === 'await_completion_review') {
-        await workflowService.resumeWorkflow(
-          runId,
-          { completionReview: { outcome: 'approved', notes: 'Closed by the worker on the job.' }, workerClose: true },
-          userId,
-        )
-        continue
-      }
-      if (reason === 'await_acknowledgement') {
-        await workflowService.resumeWorkflow(runId, { workerClose: true, ackNotes: 'Closed by the worker on the job.' }, userId)
-        continue
-      }
-      throw new Error('This job is still on an earlier step. Finish that step, then close it.')
+    if (run.status === 'paused' && String(output.pauseReason || '') === 'await_completion_review') {
+      const { workflowService } = await import('../../WorkflowService')
+      FieldExecutionActions.closeStageCards(runId, `${runId}:review`)
+      await workflowService.resumeWorkflow(runId, {}, userId)
     }
     const done = load()
+    const pauseReason = done?.output?.pauseReason ? String(done.output.pauseReason) : undefined
+    if (done?.status === 'paused' && pauseReason && pauseReason !== 'await_acknowledgement' && !done.output?.ack) {
+      throw new StatusException('This job is still on an earlier step. Finish that step, then close it.', 409)
+    }
     return {
       status: String(done?.status || ''),
-      pauseReason: done?.output?.pauseReason ? String(done.output.pauseReason) : undefined,
+      pauseReason,
+      needsStaffCard: done?.status === 'paused' && pauseReason === 'await_acknowledgement',
     }
+  }
+
+  /** The attendance view of a run: the saved code from the purchase order and the worker's tick. */
+  private static attendanceOf(run: { input?: any; output?: any }) {
+    const output = (run.output || {}) as Record<string, any>
+    return attendanceReportOf(output, { ...(run.input || {}), ...(output.workflowInput || {}) })
+  }
+
+  /**
+   * The worker on the job ticks that they have completed the contractor attendance report, or
+   * takes the tick back. Kept on the job with who and when. A purchase order with no saved code
+   * needs no tick. An owner or admin cannot tick for the worker.
+   */
+  public static tickAttendanceReport(
+    runId: string,
+    userId: string,
+    done: boolean,
+  ): { tickRequired: boolean; done?: { done: true; by: string; at: string } } {
+    const run = workflowRunRepository.findRunById(runId)
+    if (!run) throw new StatusException('Job not found', 404)
+    const output = (run.output || {}) as Record<string, any>
+    const input = (run.input || {}) as Record<string, any>
+    const assignee = String(
+      output.assignment?.assigneeId || output.jobActors?.assigneeId || input.assigneeUserId || input.assigneeId || '',
+    )
+    if (!userId || userId !== assignee) {
+      throw new StatusException(
+        'Only the worker on this job ticks the contractor attendance report. An owner or admin cannot tick it for them.',
+        403,
+      )
+    }
+    if (output.ack?.status === 'acknowledged' || ['completed', 'cancelled', 'failed'].includes(String(run.status || ''))) {
+      throw new StatusException('This job is already closed.', 409)
+    }
+    const view = FieldExecutionActions.attendanceOf(run)
+    if (!view.tickRequired) return { tickRequired: false }
+    const next = { ...output }
+    if (done) next.attendanceReportTick = { done: true, by: userId, at: new Date().toISOString() }
+    else delete next.attendanceReportTick
+    workflowRunRepository.updateRun(run.id, { output: next })
+    return {
+      tickRequired: true,
+      ...(done ? { done: next.attendanceReportTick as { done: true; by: string; at: string } } : {}),
+    }
+  }
+
+  /** Refuses the staff-card close until the worker has ticked the attendance report, when one is needed. */
+  public static assertAttendanceReportDone(run: { input?: any; output?: any }): void {
+    const view = FieldExecutionActions.attendanceOf(run)
+    if (view.tickRequired && !view.done) throw new StatusException(ATTENDANCE_CLOSE_BLOCK, 409)
+  }
+
+  /**
+   * Jobs that were waiting on someone else's review or sign-off become the worker's close step:
+   * a job at the old work review moves on to the close, and the close card goes to the worker on
+   * the job instead of an owner, an admin or a sign-off person. A site check card sent to someone
+   * other than the worker goes back to the worker as the on-site check. Safe to run on every start.
+   */
+  public static async moveCloseStepsToWorker(): Promise<{ moved: number; rerouted: number }> {
+    const db = DatabaseManager.getDatabase()
+    const rows = db
+      .prepare(
+        `SELECT id FROM workflow_runs
+          WHERE status = 'paused'
+            AND json_extract(output, '$.pauseReason') IN ('await_completion_review', 'await_acknowledgement', 'await_site_inspection')`,
+      )
+      .all() as Array<{ id: string }>
+    let moved = 0
+    let rerouted = 0
+    const { workflowService } = await import('../../WorkflowService')
+    for (const row of rows) {
+      try {
+        const run = workflowRunRepository.findRunById(row.id)
+        if (!run || !isFieldJobRun(run)) continue
+        const state = (run.output || {}) as Record<string, any>
+        const input = (run.input || {}) as Record<string, any>
+        const worker = explicitAssignee(state.assignment?.assigneeId || input.assigneeUserId || input.assigneeId)
+        if (!worker) continue
+        if (state.pauseReason === 'await_completion_review') {
+          FieldExecutionActions.closeStageCards(run.id, `${run.id}:review`)
+          await workflowService.resumeWorkflow(run.id, {})
+          moved += 1
+          continue
+        }
+        const reason = String(state.pauseReason)
+        const openCard = (sourceId: string) =>
+          db
+            .prepare(
+              `SELECT 1 FROM wallet_pending_offers
+                WHERE source_type = 'workflow_stage_action' AND source_id = ? AND resolved_at IS NULL LIMIT 1`,
+            )
+            .get(sourceId)
+        if (openCard(`${run.id}:stage:${reason}`)) continue
+        if (reason === 'await_site_inspection' && !openCard(`${run.id}:inspection`)) continue
+        FieldExecutionActions.closeStageCards(
+          run.id,
+          reason === 'await_site_inspection' ? `${run.id}:inspection` : `${run.id}:signoff`,
+        )
+        FieldExecutionActions.notifyStagePerson(
+          { runId: run.id, tenantId: run.tenantId, input, state } as WorkflowActionContext,
+          reason,
+        )
+        rerouted += 1
+      } catch (error: any) {
+        logger.warn({ runId: row.id, error: error?.message }, 'A job waiting on a sign-off was not moved to its worker')
+      }
+    }
+    return { moved, rerouted }
   }
 
   /**
@@ -781,20 +867,17 @@ export class FieldExecutionActions {
       const workerStages: Record<string, { action: string; label: string }> = {
         await_worker_start: { action: 'start_job', label: 'Start the job' },
         await_arrival: { action: 'confirm_arrival', label: 'Confirm arrival' },
-        await_risk_assessment: { action: 'assess_risk', label: 'Complete the safety check' },
-        await_evidence_before: { action: 'capture_evidence', label: 'Add before photos' },
+        // One on-site check: the site, the safety check and the before photos.
+        await_site_inspection: { action: 'inspect_site', label: 'Do the on-site check' },
+        await_risk_assessment: { action: 'assess_risk', label: 'Do the on-site check' },
+        await_evidence_before: { action: 'capture_evidence', label: 'Do the on-site check' },
         await_evidence_concealed: { action: 'capture_evidence', label: 'Photo work before it is covered' },
         await_evidence_receipt: { action: 'capture_evidence', label: 'Record materials or skip' },
         await_evidence_after: { action: 'capture_evidence', label: 'Finish work and add after photos' },
+        // The worker closes the job with their staff card; the completion email then marks it done.
+        await_acknowledgement: { action: 'acknowledge_execution', label: 'Close the job' },
       }
-      const workerStage =
-        workerStages[reason] ||
-        (reason === 'await_site_inspection' && FieldExecutionActions.stageActorIsWorker(context, 'inspect_site')
-          ? { action: 'inspect_site', label: 'Complete the site check' }
-          : undefined) ||
-        (reason === 'await_completion_review' && FieldExecutionActions.stageActorIsWorker(context, 'review_completion')
-          ? { action: 'review_completion', label: 'Review the finished work' }
-          : undefined)
+      const workerStage = workerStages[reason]
       const sourceId = `${context.runId}:stage:${reason}`
       DatabaseManager.getDatabase()
         .prepare(
@@ -813,17 +896,27 @@ export class FieldExecutionActions {
         )
         .run(new Date().toISOString(), context.tenantId, context.runId, reason, workerStage ? 1 : 0)
       if (workerStage) {
+        const worker = String(context.state.assignment?.assigneeId || context.input?.assigneeId || '')
+        // Nobody stands in for the worker: without one the card is not written rather than sent to an owner.
+        if (reason === 'await_acknowledgement') {
+          FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:signoff`)
+          if (!worker) return
+        }
         routeWorkflowStageInbox({
           orgTenantId: context.tenantId,
           requestType: 'field.site_access',
           workflowType: 'field_execution_fept',
           stageAction: workerStage.action,
           sourceId,
-          assigneeUserId: String(context.state.assignment?.assigneeId || context.input?.assigneeId || ''),
+          assigneeUserId: worker,
           title: `${context.input?.practice ? 'Practice · ' : ''}Continue job ${jobRef}: ${workerStage.label}`,
           body: context.input?.practice
             ? 'This is a practice job. Nothing is billed or paid. Open it and do this step.'
-            : 'This is the next step of your current job, not a new request. Open it to continue.',
+            : reason === 'await_acknowledgement'
+              ? /^\d{6,}$/.test(String(context.input?.poNumber || context.input?.reference || '').trim())
+                ? 'Your after photos are in. Close the job with your staff card. The store then emails the completion report, and that marks the job done.'
+                : 'Your after photos are in. Close the job with your staff card.'
+              : 'This is the next step of your current job, not a new request. Open it to continue.',
           extraMetadata: { workflowRunId: context.runId, pauseReason: reason, continuation: true },
         })
         return
@@ -835,50 +928,9 @@ export class FieldExecutionActions {
           workflowType: 'field_execution_fept',
           sourceId: `${context.runId}:attendance-report`,
           title: `Attendance report for job ${jobRef}`,
-          body: 'The job is signed off. The store sends the contractor attendance report by email. It is filed on the job, then the client is billed and the job closes.',
+          body: 'The worker closed the job. The store emails the contractor attendance report (the completion report). It is filed on the job, and that marks the job done: the client is billed and the job closes.',
           extraMetadata: { workflowRunId: context.runId, pauseReason: reason },
         })
-      } else if (reason === 'await_acknowledgement') {
-        const receiverId = signoffPersonOf(context)
-        routeWorkflowStageInbox({
-          orgTenantId: context.tenantId,
-          requestType: 'field.signoff',
-          workflowType: 'field_execution_fept',
-          sourceId: `${context.runId}:signoff`,
-          assigneeUserId: receiverId,
-          title: `Sign off job ${jobRef}`,
-          body: 'The work is finished and reviewed. Check it and sign off from your wallet.',
-          amount: typeof context.input?.amount === 'number' ? context.input.amount : undefined,
-          extraMetadata: { workflowRunId: context.runId, workflowStage: 'EVIDENCE_CAPTURED', pauseReason: reason },
-        })
-      } else if (reason === 'await_completion_review') {
-        // The reviewer is usually not the worker; tell them the finished work is waiting.
-        if (!FieldExecutionActions.stageActorIsWorker(context, 'review_completion')) {
-          routeWorkflowStageInbox({
-            orgTenantId: context.tenantId,
-            requestType: 'field.review',
-            workflowType: 'field_execution_fept',
-            sourceId: `${context.runId}:review`,
-            title: `Review job ${jobRef}`,
-            body: 'The worker finished and added photos. Check the finished work before sign-off.',
-            amount: typeof context.input?.amount === 'number' ? context.input.amount : undefined,
-            extraMetadata: { workflowRunId: context.runId, workflowStage: 'EVIDENCE_CAPTURED', pauseReason: reason },
-          })
-        }
-      } else if (reason === 'await_site_inspection') {
-        // Only when someone other than the worker checks the site; the worker already has the job card.
-        if (!FieldExecutionActions.stageActorIsWorker(context, 'inspect_site')) {
-          routeWorkflowStageInbox({
-            orgTenantId: context.tenantId,
-            requestType: 'field.inspection',
-            workflowType: 'field_execution_fept',
-            sourceId: `${context.runId}:inspection`,
-            title: `Site check for job ${jobRef}`,
-            body: 'Check the site before the worker starts the job.',
-            amount: typeof context.input?.amount === 'number' ? context.input.amount : undefined,
-            extraMetadata: { workflowRunId: context.runId, workflowStage: 'ASSIGNED', pauseReason: reason },
-          })
-        }
       } else if (reason === 'await_payout_release') {
         FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:signoff`)
         routeWorkflowStageInbox({
@@ -896,26 +948,6 @@ export class FieldExecutionActions {
     } catch (error: any) {
       logger.warn({ error: error?.message, runId: context.runId, reason }, 'Stage person inbox card was not written')
     }
-  }
-
-  /** An unconfigured site inspection stays with the worker; review follows the resolved reviewer. */
-  private static stageActorIsWorker(context: WorkflowActionContext, stageAction: string): boolean {
-    const assigneeId = String(context.state.assignment?.assigneeId || context.input?.assigneeId || '')
-    const actor = orgWorkflowActorService.resolveActor({
-      orgTenantId: context.tenantId,
-      workflowType: 'field_execution_fept',
-      stageAction,
-    })
-    if (stageAction === 'inspect_site' && (actor.mode === 'owner_fallback' || actor.mode === 'unassigned')) {
-      return true
-    }
-    if (!assigneeId) return false
-    if (actor.userId) return actor.userId === assigneeId
-    if (!actor.walletTenantId) return false
-    const worker = DatabaseManager.getDatabase()
-      .prepare('SELECT tenant_id FROM ssi_users WHERE id = ?')
-      .get(assigneeId) as { tenant_id: string } | undefined
-    return worker?.tenant_id === actor.walletTenantId
   }
 
   /** Close open stage cards for a run (optionally one specific card source). */
@@ -1547,6 +1579,23 @@ export class FieldExecutionActions {
     }
   }
 
+  /**
+   * True when this resume already carries the part of the on-site check this pause waits for:
+   * the site check, a passing safety check, or the before photos with their location.
+   */
+  private static onSiteCheckCarries(context: WorkflowActionContext, reason: string): boolean {
+    if (!ON_SITE_CHECK_PAUSES.has(reason)) return false
+    const fresh = context.input?._resumeData
+    if (!fresh || typeof fresh !== 'object') return false
+    if (reason === 'await_site_inspection') return validateCheckpointPayload('site_inspection', fresh.siteInspection).ok
+    if (reason === 'await_risk_assessment') {
+      return validateCheckpointPayload('risk_assessment', fresh.riskAssessment, {
+        riskAssessment: FieldExecutionActions.riskAssessmentOptions(context.state),
+      }).ok
+    }
+    return beforePhotosIn(fresh)
+  }
+
   public static async prepareResume(runId: string, resumeData: any, actedByUserId?: string): Promise<void> {
     const run = workflowRunRepository.findRunById(runId)
     if (!run || run.status !== 'paused') return
@@ -1558,9 +1607,15 @@ export class FieldExecutionActions {
       if (String(report?.filename || '').trim() || String(report?.attachmentId || '').trim()) return
       throw new Error('The contractor attendance report is not on the job yet.')
     }
-    const def = FEPT_CHECKPOINT_BY_PAUSE_REASON[String(state.pauseReason || '').toLowerCase()]
+    const pause = String(state.pauseReason || '').toLowerCase()
+    if (ON_SITE_CHECK_PAUSES.has(pause)) {
+      await FieldExecutionActions.prepareOnSiteCheck(run, state, pause, resumeData, actedByUserId)
+      return
+    }
+    const def = FEPT_CHECKPOINT_BY_PAUSE_REASON[pause]
     if (!def) return
     if (state.checkpoints?.[def.name]?.status === 'completed') return
+    if (!isCheckpointRequired(run.input as Record<string, any>, def)) return
 
     const check = validateCheckpointPayload(def.name, resumeData?.[def.inputKey], {
       riskAssessment: FieldExecutionActions.riskAssessmentOptions(state),
@@ -1583,6 +1638,55 @@ export class FieldExecutionActions {
       })
     }
     throw new Error(check.error)
+  }
+
+  /**
+   * The on-site check: the site check, the safety check and the before photos, in one answer.
+   * Every part it carries is checked before the job moves, so a bad part never fails the run
+   * halfway. "Not safe" holds the job whatever else came with it. A part left out (an older
+   * phone sends one part at a time) is asked for when the job reaches it.
+   */
+  private static async prepareOnSiteCheck(
+    run: { id: string; tenantId: string; input?: Record<string, any> | null },
+    state: Record<string, any>,
+    pause: string,
+    resumeData: any,
+    actedByUserId?: string,
+  ): Promise<void> {
+    const input = (run.input || {}) as Record<string, any>
+    const data = resumeData && typeof resumeData === 'object' ? resumeData : {}
+    const parts: Array<{ def: FeptCheckpointDef; current: boolean }> = [
+      { def: FEPT_CHECKPOINTS.risk_assessment, current: pause === 'await_risk_assessment' },
+      { def: FEPT_CHECKPOINTS.site_inspection, current: pause === 'await_site_inspection' },
+    ]
+    for (const { def, current } of parts) {
+      if (state.checkpoints?.[def.name]?.status === 'completed') continue
+      if (!isCheckpointRequired(input, def)) continue
+      const raw = data[def.inputKey]
+      if (raw === undefined && !current) continue
+      const check = validateCheckpointPayload(def.name, raw, {
+        riskAssessment: FieldExecutionActions.riskAssessmentOptions(state),
+      })
+      if (check.ok) continue
+      if (check.blocked) {
+        FieldExecutionActions.raiseHold({
+          runId: run.id,
+          run,
+          state,
+          checkpoint: def.name,
+          reason: check.error,
+          attempt: check.attempt,
+          by: actedByUserId,
+        })
+      }
+      throw new Error(check.error)
+    }
+    // At the before-photo pause the evidence step checks the photos itself (and its order).
+    if (pause === 'await_evidence_before') return
+    const sentPhotos = String(data.phase || '').toLowerCase() === 'before'
+    if (sentPhotos && !beforePhotosIn(data)) {
+      throw new Error("Take the before photos with this device's location on, then save the on-site check.")
+    }
   }
 
   public static async captureEvidence(context: WorkflowActionContext, config: any = {}) {
@@ -1858,43 +1962,23 @@ export class FieldExecutionActions {
 
   public static async acknowledge(context: WorkflowActionContext, config: any = {}) {
     await applyJobPhoneActors(context)
-    // Sign-off is proven from the sign-off person's wallet (server-verified). Only when the
-    // dispatcher turned customer sign-off off for this job may the step pass without it.
+    // The worker on the job closes it, proven with their staff card (server-verified). The work
+    // review and the sign-off are this one step; nobody stands in for the worker. Only a job that
+    // turned `requireCustomerSignoff` off passes without the share, still recorded as the worker's.
     const signoffRequired = flagEnabled(context.input, 'requireCustomerSignoff', true)
-    let receiverId = signoffPersonOf(context) || explicitAssignee(resolveValue(context, config.receiverId))
-    if (!receiverId && !signoffRequired) {
-      // Sign-off waived and nobody chosen for it: the owner stands in so the record names a person.
-      const owner = orgWorkflowActorService.resolveActor({
-        orgTenantId: context.tenantId,
-        workflowType: 'field_execution_fept',
-        stageAction: 'acknowledge_execution',
-      })
-      receiverId = explicitAssignee(owner.userId)
-    }
-
+    const receiverId = explicitAssignee(
+      context.state.assignment?.assigneeId || context.input?.assigneeUserId || context.input?.assigneeId,
+    )
     const actedBy = typeof context.input?.actedByUserId === 'string' ? context.input.actedByUserId : ''
-    const assignee = String(context.state.assignment?.assigneeId || context.input?.assigneeId || '')
-    const closeRole = actedBy
-      ? (
-          DatabaseManager.getDatabase()
-            .prepare(`SELECT role FROM org_memberships WHERE org_tenant_id = ? AND user_id = ? AND status = 'active'`)
-            .get(context.tenantId, actedBy) as { role?: string } | undefined
-        )?.role
-      : undefined
-    const workerClose =
-      context.input?.workerClose === true &&
-      Boolean(actedBy) &&
-      (actedBy === assignee || ['owner', 'admin'].includes(String(closeRole || '').toLowerCase()))
-    if (workerClose) receiverId = actedBy === assignee ? assignee || actedBy : actedBy
-
-    if (receiverId && context.input?.receiverId !== receiverId) {
-      context.input = { ...(context.input || {}), receiverId }
-    }
 
     if (!receiverId) {
-      throw new Error(
-        'Assign a worker, choose who signs off this job, or set the customer sign-off person in Workflow Actors before this step.',
-      )
+      throw new Error('Assign a worker to this job. The worker on the job closes it with their staff card.')
+    }
+    if (context.input?.acknowledgementPresentation && actedBy && actedBy !== receiverId) {
+      throw new Error('Only the worker on this job closes it, with their staff card.')
+    }
+    if (context.input?.receiverId !== receiverId) {
+      context.input = { ...(context.input || {}), receiverId }
     }
 
     if (!hasAfterEvidence(context)) {
@@ -1920,10 +2004,16 @@ export class FieldExecutionActions {
     const ackPresentation = context.input?.acknowledgementPresentation
     const isVcAck = !!ackPresentation
 
-    if (config.requireProof && signoffRequired && !isVcAck && !workerClose) {
-      throw new Error(
-        'Sign-off needs a wallet proof from the sign-off person. Use the sign-off action, not a plain resume.',
-      )
+    // Backstop for the staff-card close: the worker ticks the attendance report first.
+    if (signoffRequired) {
+      FieldExecutionActions.assertAttendanceReportDone({
+        input: { ...(context.input || {}), ...(context.state?.workflowInput || {}) },
+        output: context.state,
+      })
+    }
+
+    if (config.requireProof && signoffRequired && !isVcAck) {
+      throw new Error('The worker on the job closes it with their staff card. Use Close job, not a plain resume.')
     }
 
     context.state.ack = {
@@ -1948,8 +2038,11 @@ export class FieldExecutionActions {
     })
 
     await FieldExecutionActions.transition(context, { to: 'ACKNOWLEDGED' })
-    // Signed off. A store order may still wait for its attendance report before it closes.
-    if (context.runId) FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:signoff`)
+    // Closed by the worker. A store order still waits for its completion email before it is done.
+    if (context.runId) {
+      FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:signoff`)
+      FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:stage:await_acknowledgement`)
+    }
     if (payoutWanted(context.input)) FieldExecutionActions.recordPayoutOwed(context)
   }
 

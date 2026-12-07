@@ -164,7 +164,7 @@ describe('share screen rows', () => {
     expect(rows.shared).toEqual([
       { label: 'Organisation', value: 'Demo Org' },
       { label: 'Status', value: 'Active' },
-      { label: 'This step', value: 'Sign off this job' },
+      { label: 'This step', value: 'Close this job' },
     ])
     // The organisation is already shared; its name is not listed as kept back.
     expect(rows.withheld).toEqual([

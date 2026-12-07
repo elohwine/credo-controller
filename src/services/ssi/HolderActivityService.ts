@@ -620,7 +620,7 @@ export class HolderActivityService {
         .prepare(`SELECT id, tenant_id, output FROM workflow_runs WHERE output LIKE '%presentationId%'`)
         .all() as Array<{ id: string; tenant_id: string; output: string | null }>
       const stamps: Array<{ key: 'ack' | 'payment'; stage: string; action: string; label: string }> = [
-        { key: 'ack', stage: 'ACKNOWLEDGED', action: 'acknowledge_execution', label: 'Sign off this job' },
+        { key: 'ack', stage: 'ACKNOWLEDGED', action: 'acknowledge_execution', label: 'Close this job' },
         { key: 'payment', stage: 'PAYMENT_TRIGGERED', action: 'trigger_payout', label: 'Release worker payout' },
       ]
       for (const run of runs) {

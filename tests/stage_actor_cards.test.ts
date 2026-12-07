@@ -53,17 +53,17 @@ function card(userId: string, stageActions: string[], orgTenantId: string): any 
 }
 
 describe('who may use a card for a step', () => {
-  test('the sign-off person saved on the job (not in the original request) is named for it', () => {
-    const { org, worker, run } = fieldJob()
-    expect(stageProofService.namedPersonOnRun(run.id, 'acknowledge_execution')).toBe(org.ownerUserId)
+  test('the worker on the job is named for the close, never the owner', () => {
+    const { worker, run } = fieldJob()
+    expect(stageProofService.namedPersonOnRun(run.id, 'acknowledge_execution')).toBe(worker)
     expect(stageProofService.namedPersonOnRun(run.id, 'capture_evidence')).toBe(worker)
   })
 
-  test('owner and named sign-off person are offered their card even when it lists other steps', () => {
+  test('the worker is offered their card for the close, the owner is not', () => {
     const { org, worker, run } = fieldJob()
     const allowed = stageProofService.stageActorIds(run.id, 'acknowledge_execution')
-    expect(allowed).toContain(org.ownerUserId)
-    expect(allowed).not.toContain(worker)
+    expect(allowed).toContain(worker)
+    expect(allowed).not.toContain(org.ownerUserId)
 
     const { kept, dropped } = stageProofService.presentableCandidates(
       [
@@ -73,7 +73,7 @@ describe('who may use a card for a step', () => {
       'acknowledge_execution',
       allowed,
     )
-    expect(kept.map((c) => c.disclosed.userId)).toEqual([org.ownerUserId])
+    expect(kept.map((c) => c.disclosed.userId)).toEqual([worker])
     expect(dropped.stage).toBe(1)
   })
 

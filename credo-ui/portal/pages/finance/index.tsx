@@ -829,6 +829,7 @@ export default function FinanceModulesPage() {
         })),
         actors: actorsForWorkflow(actorReports, ['field', 'fept']),
         assigneeName: stagePersonName(String(run.output?.assignment?.assigneeId || input.assigneeId || ''), people),
+        hasAssignee: Boolean(run.output?.assignment?.assigneeId || input.assigneeUserId || input.assigneeId),
         whoDid: whoDidStages(trail),
         media: stageMedia(trail),
         // The job card holds the step actions (site check, review, sign-off, payment) and the full history.
@@ -1383,6 +1384,7 @@ export default function FinanceModulesPage() {
                     actors={detail.actors}
                     people={people}
                     assigneeName={detail.assigneeName}
+                    hasAssignee={Boolean((detail as { hasAssignee?: boolean }).hasAssignee)}
                     whoDid={detail.whoDid}
                     media={detail.media}
                     previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}

@@ -27,7 +27,7 @@ export function JobOnSite({
   canShare: boolean
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onChanged?: () => void
-  /** The job is waiting to be signed off: open the sheet so the store signature is the next thing seen. */
+  /** The job is waiting for the worker to close it: open the sheet so the store signature is the next thing seen. */
   atSignOff?: boolean
 }) {
   const runId = String(job.id || '')
@@ -40,7 +40,7 @@ export function JobOnSite({
   const [signerRole, setSignerRole] = useState('')
   const [link, setLink] = useState('')
   // Folded by default so the job's progress timeline stays the first thing seen when a job opens.
-  // At sign-off it opens by itself: get the store signature, then sign the job off.
+  // At the close it opens by itself: get the store signature, then close the job with the staff card.
   const [open, setOpen] = useState(atSignOff)
   useEffect(() => {
     if (atSignOff) setOpen(true)
@@ -125,7 +125,7 @@ export function JobOnSite({
     savedSignature?.signerName
       ? `Signed by ${savedSignature.signerName}`
       : atSignOff
-        ? 'Get the store signature here, then sign off the job'
+        ? 'Get the store signature here, then close the job'
         : 'Not signed yet',
   ]
     .filter(Boolean)

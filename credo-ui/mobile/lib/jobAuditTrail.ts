@@ -9,7 +9,13 @@
 
 import { fieldStageOutcome, isOrganisationJobRecord } from '../../shared/fieldJobOutcomes'
 import { requestEventLinks, handoffLinksForStep, type RelatedWorkLink } from '../../shared/relatedWork'
-import { stageAttachmentsOf, type StageAttachment } from '../../../src/config/stageAttachment'
+import {
+  ATTENDANCE_NO_CODE_LINE,
+  attendanceReportOf,
+  onSiteCheckStage,
+  stageAttachmentsOf,
+  type StageAttachment,
+} from '../../../src/config/stageAttachment'
 import { invoiceProviderLabel, outsideInvoiceOnTrail } from '../../../src/config/jobClientInvoice'
 import { emailSubjectLine, fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../src/config/fieldJobSource'
 
@@ -250,7 +256,7 @@ const STAGE_WORDS: Record<string, string> = {
   ASSIGNED: 'Assigned to a worker',
   IN_PROGRESS: 'Job started',
   EVIDENCE_CAPTURED: 'After photos taken',
-  ACKNOWLEDGED: 'Signed off',
+  ACKNOWLEDGED: 'Closed by the worker',
   PAYMENT_TRIGGERED: 'Worker payout released',
   RECEIPT_ISSUED: 'Payout receipt issued',
   RECONCILED: 'Job closed',
@@ -303,7 +309,7 @@ function plainStepName(stage?: string): string | undefined {
     assign_field_worker: 'Who does the job',
     inspect_site: 'Site check',
     review_completion: 'Work review',
-    acknowledge_execution: 'Sign-off',
+    acknowledge_execution: 'Close the job',
     trigger_payout: 'Worker payout',
     release_funds: 'Payment release',
     issue_receipt_vc: 'Receipt',
@@ -622,7 +628,6 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     at: assignment.assignedAt || stageAt('ASSIGNED'),
     details: [
       assigneeId ? `Field worker: ${nameOf(assigneeId, people)?.name || 'a team member'}` : 'No worker yet',
-      input.receiverId ? `Sign-off person: ${nameOf(input.receiverId, people)?.name || 'chosen'}` : '',
       assignment.assignmentNote ? `Note: ${String(assignment.assignmentNote)}` : '',
     ],
   })
@@ -664,7 +669,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   const site = checkpoints.site_inspection
   push({
     id: 'site_inspection',
-    title: 'Site check',
+    title: 'On-site check: the site',
     status: checkpointStatus('site_inspection', 'await_site_inspection', riskDone || photosStarted),
     byUserId: site?.completedBy || assigneeId || undefined,
     at: site?.completedAt,
@@ -697,7 +702,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   }
   push({
     id: 'risk_assessment',
-    title: 'Safety check',
+    title: 'On-site check: safety',
     status: checkpointStatus('risk_assessment', 'await_risk_assessment', photosStarted),
     byUserId: risk?.completedBy,
     at: risk?.completedAt,
@@ -748,7 +753,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     Boolean(input.requireConcealedWorkPhoto) && !['false', '0', 'no', 'off'].includes(concealedFlag)
   // Materials are bought during the job, so receipts sit between the before and after photos.
   const afterDone = Boolean(afterEvidence?.evidenceHash) || reached('EVIDENCE_CAPTURED')
-  evidenceStep('before', 'Before photos', beforeEvidence, 'await_evidence_before', afterDone)
+  evidenceStep('before', 'On-site check: before photos', beforeEvidence, 'await_evidence_before', afterDone)
   evidenceStep('receipt', 'Receipts for materials', receiptEvidence, 'await_evidence_receipt', false)
   if (!receiptEvidence?.evidenceHash && (receiptEvidence?.skipped || afterDone || reached('ACKNOWLEDGED'))) {
     const receiptStep = steps.find((s) => s.id === 'receipt')
@@ -778,40 +783,47 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   }
   evidenceStep('after', 'After photos', afterEvidence, 'await_evidence_after', reached('EVIDENCE_CAPTURED'))
 
-  // 10. Review
+  // 10. Work review: part of the worker's close. Its own row only on a job where someone really reviewed the work.
   const review = checkpoints.completion_review
-  push({
-    id: 'completion_review',
-    title: 'Work review',
-    status: checkpointStatus('completion_review', 'await_completion_review', reached('ACKNOWLEDGED')),
-    byUserId: review?.completedBy,
-    at: review?.completedAt,
-    details: [
-      review?.data?.outcome ? `Outcome: ${String(review.data.outcome).replace(/_/g, ' ')}` : '',
-      review?.data?.notes ? `Notes: ${String(review.data.notes)}` : '',
-      review?.status === 'waived' ? 'Not needed for this job' : '',
-    ],
-  })
+  if (review?.status === 'completed') {
+    push({
+      id: 'completion_review',
+      title: 'Work review',
+      status: 'done',
+      byUserId: review?.completedBy,
+      at: review?.completedAt,
+      details: [
+        review?.data?.outcome ? `Outcome: ${String(review.data.outcome).replace(/_/g, ' ')}` : '',
+        review?.data?.notes ? `Notes: ${String(review.data.notes)}` : '',
+        review?.status === 'waived' ? 'Not needed for this job' : '',
+      ],
+    })
+  }
 
-  // 11. Sign-off
+  // 11. The worker closes the job with their staff card.
   const ack = state.ack || {}
   const signedOff = ack.status === 'acknowledged' || reached('ACKNOWLEDGED')
   push({
     id: 'signoff',
-    title: 'Sign-off',
-    status: signedOff ? 'done' : pauseReason === 'await_acknowledgement' ? 'active' : 'pending',
-    byUserId: ack.receiverId || input.receiverId,
+    title: 'Closed by the worker',
+    status: signedOff
+      ? 'done'
+      : pauseReason === 'await_acknowledgement' || pauseReason === 'await_completion_review'
+        ? 'active'
+        : 'pending',
+    byUserId: ack.receiverId || assigneeId || undefined,
     at: ack.acknowledgedAt || stageAt('ACKNOWLEDGED'),
-    proof: signedOff ? (ack.isVerifiable ? 'Confirmed from their wallet' : 'Recorded by the organization') : undefined,
-    details: [ack.notes ? `Notes: ${String(ack.notes)}` : ''],
+    proof: signedOff ? (ack.isVerifiable ? 'Staff card' : 'Recorded by the organization') : undefined,
+    details: [ack.notes ? `Notes: ${String(ack.notes)}` : '', attendanceTickLine(attendanceReportOf(state, input))],
   })
 
-  // The job is signed off first. A store order then waits for its attendance report before it is billed and closed.
+  // The worker closes the job first. A store order then waits for its completion email (the attendance report),
+  // which marks it done, before it is billed and closed.
   const report = state.attendanceReport
   if (state.checksBeforeStart || report) {
     push({
       id: 'attendance_report',
-      title: 'Contractor attendance report',
+      title: 'Completion email (attendance report)',
       status: report?.receivedAt || report?.waived ? (report?.waived ? 'skipped' : 'done') : pauseReason === 'await_attendance_report' ? 'active' : 'pending',
       at: report?.receivedAt || report?.at,
       details: [
@@ -821,7 +833,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     })
   }
 
-  // 12. Client invoice: sent by the payment collection workflow once the job is signed off and any report is in.
+  // 12. Client invoice: sent by the payment collection workflow once the worker closed the job and any report is in.
   const collection = state.startedWorkflows?.['tpl-payment-collection']
   const invoiceAmount = moneyWords(input.amount, input.currency)
   if (collection || signedOff) {
@@ -1060,9 +1072,9 @@ export function stageTimes(trail: JobAuditTrail): Record<string, string> {
 }
 
 /**
- * Who actually did each step on this job (or, for sign-off, who this job chose), by stage key.
+ * Who actually did each step on this job (or, for the close, the worker on it), by stage key.
  * A progress timeline prefers this over the organization's default "Who does what" table,
- * so a step done by someone else (or a job-level sign-off person) is shown truthfully.
+ * so a step done by someone else is shown truthfully.
  */
 export function whoDidStages(trail: JobAuditTrail): Record<string, string> {
   const out: Record<string, string> = {}
@@ -1151,8 +1163,8 @@ function mediaLines(step: AuditStep | undefined, extra: string[] = []): string[]
 
 /** Receipts for materials bought during the job have their own step, between the before and after photos. */
 const MEDIA_STEPS_FOR_STAGE: Record<string, string[]> = {
-  SITE_INSPECTION: ['site_inspection'],
-  BEFORE_EVIDENCE: ['before'],
+  // One on-site check: what the site and safety checks collected shows with the before photos.
+  BEFORE_EVIDENCE: ['site_inspection', 'risk_assessment', 'before'],
   RECEIPTS: ['receipt'],
   EVIDENCE_CAPTURED: ['after'],
 }
@@ -1161,7 +1173,7 @@ const MEDIA_STEPS_FOR_STAGE: Record<string, string[]> = {
 const RECORD_ON_STAGE: Record<string, string> = {
   JobAssignmentVC: 'ASSIGNED',
   RequisitionVC: 'ASSIGNED',
-  SiteInspectionVC: 'SITE_INSPECTION',
+  SiteInspectionVC: 'BEFORE_EVIDENCE',
   ReceiptVC: 'RECEIPTS',
   ExecutionAckVC: 'ACKNOWLEDGED',
 }
@@ -1193,7 +1205,10 @@ export function stageMedia(trail: JobAuditTrail): Record<string, StageMediaItem[
     }
     out[stageKey] = items
   }
-  for (const file of trail.added || []) out[file.stage] = [...(out[file.stage] || []), file.item]
+  for (const file of trail.added || []) {
+    const stage = onSiteCheckStage(file.stage)
+    out[stage] = [...(out[stage] || []), file.item]
+  }
   return out
 }
 
@@ -1288,8 +1303,8 @@ const SHEET_STEP_WORDS: Record<string, string> = {
   assign_field_worker: 'Who does the job',
   set_job_price: 'Price for the client',
   inspect_site: 'Site check',
-  review_completion: 'Work review',
-  acknowledge_execution: 'Sign-off',
+  review_completion: 'Close the job',
+  acknowledge_execution: 'Close the job',
   trigger_payout: 'Worker payout',
   release_funds: 'Payment release',
   issue_receipt_vc: 'Receipt',
@@ -1647,4 +1662,14 @@ export function trailFromSchoolFee(
     })
   }
   return trail
+}
+
+/** What the close row says about the contractor attendance report the worker completes first. */
+function attendanceTickLine(report: ReturnType<typeof attendanceReportOf>): string {
+  if (report.hasOrder && !report.tickRequired) return ATTENDANCE_NO_CODE_LINE
+  if (!report.tickRequired) return ''
+  if (!report.done) return 'Contractor attendance report: not ticked yet by the worker'
+  const day = report.done.at ? new Date(report.done.at) : null
+  const when = day && !Number.isNaN(day.getTime()) ? ` on ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''
+  return `Contractor attendance report: the worker ticked that it is completed${when}`
 }

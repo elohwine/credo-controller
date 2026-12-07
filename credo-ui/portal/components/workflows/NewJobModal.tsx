@@ -17,7 +17,6 @@ import { notifications } from '@mantine/notifications'
 import { getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
 import {
-  FIELD_CHECKER_STAGE,
   FIELD_WORKER_STAGE,
   enrolledJobMembers,
   jobPeopleOptions,
@@ -106,7 +105,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     firstDueDate: new Date().toISOString().slice(0, 10),
     firstPaymentAmount: '' as number | string,
     assigneeId: STAGE_ACTOR,
-    receiverId: STAGE_ACTOR,
     requireConcealedWorkPhoto: false,
   })
   const [jobFiles, setJobFiles] = useState(EMPTY_NEW_JOB_FILES)
@@ -210,7 +208,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     onBusyChange?.(true)
     try {
       const assigneeUserId = selectedJobMember(form.assigneeId, members)
-      const receiverUserId = selectedJobMember(form.receiverId, members)
       const ref = `FR-${Date.now()}`
       const body: Record<string, unknown> = {
         amount,
@@ -242,7 +239,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         body.assigneeId = assigneeUserId
         body.assigneeUserId = assigneeUserId
       }
-      if (receiverUserId) body.receiverId = receiverUserId
       const res = await axios.post(`${backend}/workflows/${encodeURIComponent(templateId)}/execute`, body, {
         headers,
       })
@@ -405,7 +401,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           />
           <NumberInput
             label="Amount to invoice the client"
-            description="Sent to the client as soon as the work is signed off."
+            description="Sent to the client as soon as the worker closes the job."
             min={0}
             value={form.amount}
             onChange={(value) => setForm({ ...form, amount: value })}
@@ -420,7 +416,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <JobPaymentPlanFields value={form} onChange={(plan) => setForm({ ...form, ...plan })} />
         <NumberInput
           label="Worker payout (optional)"
-          description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after sign-off with no payout step."
+          description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after the worker closes it, with no payout step."
           min={0}
           value={form.payoutAmount}
           onChange={(value) => setForm({ ...form, payoutAmount: value })}
@@ -464,17 +460,9 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           assigneeId={form.assigneeId === STAGE_ACTOR ? null : form.assigneeId}
           names={Object.fromEntries(members.map((m) => [m.userId, m.displayName || m.phone || 'Team member']))}
         />
-        <Select
-          label="Who checks the work"
-          description="They review the finished work and confirm it. Not the person who does the job."
-          searchable
-          data={[stageActorOption(actorsView, FIELD_CHECKER_STAGE, members), ...peopleOptions]}
-          value={form.receiverId}
-          onChange={(value) => setForm({ ...form, receiverId: value || STAGE_ACTOR })}
-        />
         <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" />
         <Text size="xs" c="dimmed">
-          Payment is released after sign-off by the person chosen for it under Who does what.
+          The worker closes the job with their staff card. Payment is released after that by the person chosen for it under Who does what.
         </Text>
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>
@@ -504,7 +492,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     >
       <FormCard
         title="New job"
-        subtitle="Create a job and send it to the worker. The sign-off person is notified when the work is done."
+        subtitle="Create a job and send it to the worker. The worker closes it with their staff card when the work is done."
         issuer={readActiveOrganization()?.name}
         icon={<IconBriefcase size={24} />}
       >

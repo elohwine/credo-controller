@@ -104,6 +104,7 @@ import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
 import { StageAttachSheet } from '../../../shared/operations/StageAttachSheet'
 import { StageEditSheet } from '../../../shared/operations/StageEditSheet'
 import {
+  attendanceReportOf,
   canAddFilesForOthers,
   PHOTO_FILE_STEPS,
   seesJobOffice,
@@ -111,7 +112,7 @@ import {
   type StageAttachmentPurpose,
 } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
-import { PdfThumb, PoQrCode } from '../../../shared/FileViewer'
+import { AttendanceReportStep, PdfThumb, PoQrCode } from '../../../shared/FileViewer'
 import { openDataUrlFile } from '../../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../../shared/pdfPages'
 import { glowOnce } from '../../../shared/GuidedTour'
@@ -132,9 +133,9 @@ type ProofStage = 'acknowledgement' | 'payout'
 
 const PROOF_COPY: Record<ProofStage, { title: string; description: string }> = {
   acknowledgement: {
-    title: 'Sign off this job',
+    title: 'Close this job',
     description:
-      'Review what your wallet will share, then confirm you are the person chosen to sign off. The completion record is issued after that.',
+      'Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.',
   },
   payout: {
     title: 'Release worker payout',
@@ -171,6 +172,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const openRelatedWork = useRelatedWorkNavigation()
   const openBilling = useJobBillingNavigation()
   const [submitting, setSubmitting] = useState(false)
+  const [attendanceBusy, setAttendanceBusy] = useState(false)
   const [reassigning, setReassigning] = useState(false)
   const [nextAssignee, setNextAssignee] = useState<string | null>(null)
   const [reassignError, setReassignError] = useState<string | null>(null)
@@ -180,10 +182,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [membersRetry, setMembersRetry] = useState(0)
   const [actorReports, setActorReports] = useState<WorkflowActorReport[]>([])
   const [actionError, setActionError] = useState<string | null>(null)
-  const [inspectionOutcome, setInspectionOutcome] = useState<string | null>('passed')
-  const [inspectionFindings, setInspectionFindings] = useState('')
-  const [reviewOutcome, setReviewOutcome] = useState<string | null>('approved')
-  const [reviewNotes, setReviewNotes] = useState('')
   const [holdResolveNote, setHoldResolveNote] = useState('')
   const [proofStage, setProofStage] = useState<ProofStage | null>(null)
   const [proofRequest, setProofRequest] = useState<{ requestId: string; presentationRequestUrl: string } | null>(null)
@@ -317,18 +315,18 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const pauseReason = String(state?.pauseReason || '').toLowerCase()
   const workerName = assigneeName || 'The person assigned'
   const waitingFor: Record<string, string> = {
-    await_site_inspection: `A site check from ${workerName}`,
-    await_risk_assessment: `A safety check from ${workerName}, before any work`,
+    await_site_inspection: `${workerName} to do the on-site check (site, safety, before photos)`,
+    await_risk_assessment: `${workerName} to do the on-site check (site, safety, before photos)`,
     await_assignment: 'An owner or admin to choose who does the job',
     await_worker_start: `${workerName} to start the job`,
     await_arrival: `${workerName} to confirm arrival (location or site code)`,
-    await_evidence_before: `Before photos from ${workerName}`,
+    await_evidence_before: `${workerName} to finish the on-site check (before photos)`,
     await_evidence_concealed: `In-progress photo before work is covered from ${workerName}`,
     await_evidence_after: `${workerName} to finish and take after photos`,
     await_evidence_receipt: `Receipts for materials from ${workerName} (or none bought)`,
-    await_completion_review: 'A review of the finished work',
-    await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
-    await_attendance_report: 'The store attendance report, then the job closes',
+    await_completion_review: `${workerName} to close the job with their staff card`,
+    await_acknowledgement: `${workerName} to close the job with their staff card`,
+    await_attendance_report: "The store's completion email (the attendance report). It marks the job done.",
     await_payout_release: 'Worker payout release from the money person',
     await_job_price: jobClientInvoiceOf(state)
       ? ''
@@ -351,8 +349,38 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       offerId: info?.offerId ? String(info.offerId) : undefined,
     }))
 
+  // The worker ticks that they completed the contractor attendance report before they close the job.
+  const attendanceReport = attendanceReportOf(state, input)
+  const handleAttendanceTick = async (done: boolean) => {
+    if (!job?.id) return
+    setAttendanceBusy(true)
+    setActionError(null)
+    const token = getOrgScopedToken() || getPreferredTenantToken()
+    try {
+      if (!token) throw new Error('Switch to the organization before ticking the attendance report.')
+      const { data } = await axios.post(
+        `${backend}/workflows/runs/${job.id}/attendance-report`,
+        { done },
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      if (data?.error) throw new Error(String(data.error))
+      onRefresh()
+    } catch (error: any) {
+      setActionError(String(error?.response?.data?.error || error?.message || 'The tick could not be saved.'))
+    } finally {
+      setAttendanceBusy(false)
+    }
+  }
+  const attendanceBlocksClose = attendanceReport.tickRequired && !attendanceReport.done
+
+  // Only the worker on the job closes it, with their staff card. A job still at the old work
+  // review moves on to the close first; the staff card share then finishes it.
   const handleCloseJob = async () => {
     if (!job?.id) return
+    if (pauseReason === 'await_acknowledgement') {
+      void openProof('acknowledgement')
+      return
+    }
     setSubmitting(true)
     setActionError(null)
     const token = getOrgScopedToken() || getPreferredTenantToken()
@@ -368,13 +396,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         { headers: { Authorization: `Bearer ${token}` } },
       )
       if (data?.error) throw new Error(String(data.error))
-      notify(
-        data?.pauseReason === 'await_attendance_report'
-          ? 'Closed. This store order now waits for the contractor attendance report.'
-          : 'The job is closed.',
-        'success',
-      )
       onRefresh()
+      if (data?.needsStaffCard) void openProof('acknowledgement')
     } catch (error: any) {
       setActionError(String(error?.response?.data?.error || error?.message || 'The job could not be closed.'))
     } finally {
@@ -428,26 +451,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     }
   }
 
-  const handleSiteInspection = async () => {
-    if (!inspectionOutcome) return
-    setSubmitting(true)
-    try {
-      await resumeWithOrgToken({
-        siteInspection: {
-          outcome: inspectionOutcome,
-          accessConfirmed: inspectionOutcome !== 'failed',
-          findings: inspectionFindings,
-        },
-      })
-      setInspectionFindings('')
-      onRefresh()
-    } catch {
-      onRefresh()
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   // The organisation sorted out a worker's safety hold. The worker is told and redoes the check.
   const handleResolveSafetyHold = async (holdId: string) => {
     const note = holdResolveNote.trim()
@@ -473,20 +476,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       feedback.success('The worker has been told to redo the safety check.', { title: 'Issue marked resolved' })
     } catch (error: any) {
       setActionError(String(error?.response?.data?.error || error?.message || 'The hold could not be marked resolved.'))
-    } finally {
-      onRefresh()
-      setSubmitting(false)
-    }
-  }
-
-  const handleCompletionReview = async () => {
-    if (!reviewOutcome) return
-    setSubmitting(true)
-    try {
-      await resumeWithOrgToken({ completionReview: { outcome: reviewOutcome, notes: reviewNotes } })
-      setReviewNotes('')
-    } catch {
-      // The message is shown in the card; refresh so a held review is visible.
     } finally {
       onRefresh()
       setSubmitting(false)
@@ -797,7 +786,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           <WorkerJobSteps
             key={`${job.id}:${pauseReason}`}
             pauseReason={pauseReason}
-            canWork={Boolean(currentUserId) && (assigneeId === currentUserId || (!assigneeId && canReassign))}
+            canWork={Boolean(currentUserId) && assigneeId === currentUserId}
             held={held}
             safetyHold={[...auditTrail.holds]
               .reverse()
@@ -818,27 +807,36 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           </Alert>
         )}
         {job?.status === 'paused' &&
-          pauseReason === 'await_acknowledgement' &&
-          !(Boolean(currentUserId) && assigneeId === currentUserId) &&
-          !canReassign && (
-          <Button
-            leftSection={<IconWallet size={16} />}
-            onClick={() => openProof('acknowledgement')}
-            loading={proofCreating && proofStage === 'acknowledgement'}
-            disabled={held}
-          >
-            Sign off job
-          </Button>
-        )}
-        {((Boolean(currentUserId) && assigneeId === currentUserId) || canReassign) &&
-          !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
-          pauseReason !== 'await_attendance_report' &&
-          (Boolean(state?.evidenceAfter?.evidenceHash || state?.evidence?.after?.evidenceHash) ||
-            pauseReason === 'await_completion_review' ||
-            pauseReason === 'await_acknowledgement') && (
-            <Button color="teal" loading={submitting} disabled={held} onClick={() => void handleCloseJob()}>
-              Close job
-            </Button>
+          (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
+            <AttendanceReportStep
+              report={attendanceReport}
+              surface="portal"
+              canTick={Boolean(currentUserId) && assigneeId === currentUserId}
+              busy={attendanceBusy}
+              doneByName={workerName}
+              onTick={(done) => void handleAttendanceTick(done)}
+            />
+          )}
+        {job?.status === 'paused' &&
+          Boolean(currentUserId) &&
+          assigneeId === currentUserId &&
+          (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
+            <>
+              <Button
+                color="teal"
+                leftSection={<IconWallet size={16} />}
+                loading={submitting || (proofCreating && proofStage === 'acknowledgement')}
+                disabled={held || attendanceBlocksClose}
+                onClick={() => void handleCloseJob()}
+              >
+                Close job with your staff card
+              </Button>
+              {attendanceBlocksClose && (
+                <Text size="xs" c="dimmed">
+                  Tick that you have completed the contractor attendance report to close the job.
+                </Text>
+              )}
+            </>
           )}
         {priceState.waiting && canSetPrice && (
           <Button leftSection={<IconCash size={16} />} onClick={() => setPriceOpen(true)}>
@@ -857,59 +855,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           </Button>
         )}
       </Stack>
-      {job?.status === 'paused' && pauseReason === 'await_site_inspection' && (
-        <Card withBorder radius="md" mb="md">
-          <Text fw={600} mb="xs">
-            Record site inspection
-          </Text>
-          <Text size="xs" c="dimmed" mb="sm">
-            Check the site now someone is there. A failed check keeps the job on hold.
-          </Text>
-          <Select
-            label="Outcome"
-            value={inspectionOutcome}
-            onChange={setInspectionOutcome}
-            data={[
-              { value: 'passed', label: 'Passed' },
-              { value: 'passed_with_notes', label: 'Passed with notes' },
-              { value: 'failed', label: 'Failed - hold the job' },
-            ]}
-          />
-          <Textarea
-            mt="sm"
-            label="Findings"
-            value={inspectionFindings}
-            onChange={(e) => setInspectionFindings(e.currentTarget.value)}
-          />
-          <Button mt="sm" size="xs" loading={submitting} disabled={held} onClick={handleSiteInspection}>
-            Record inspection
-          </Button>
-        </Card>
-      )}
-      {job?.status === 'paused' && pauseReason === 'await_completion_review' && (
-        <Card withBorder radius="md" mb="md">
-          <Text fw={600} mb="xs">
-            Review the finished work
-          </Text>
-          <Text size="xs" c="dimmed" mb="sm">
-            Check the AFTER photos and receipts. Approve to release customer sign-off; ask for rework to hold the job.
-          </Text>
-          <Select
-            label="Outcome"
-            value={reviewOutcome}
-            onChange={setReviewOutcome}
-            data={[
-              { value: 'approved', label: 'Approved' },
-              { value: 'approved_with_notes', label: 'Approved with notes' },
-              { value: 'rework_required', label: 'Rework required - hold the job' },
-            ]}
-          />
-          <Textarea mt="sm" label="Notes" value={reviewNotes} onChange={(e) => setReviewNotes(e.currentTarget.value)} />
-          <Button mt="sm" size="xs" loading={submitting} disabled={held} onClick={handleCompletionReview}>
-            Record review
-          </Button>
-        </Card>
-      )}
       {actionError && (
         <Alert color="red" variant="light" mb="md">
           {actionError}
@@ -1172,6 +1117,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 actors={fieldActors}
                 people={namedPeople}
                 assigneeName={assigneeName}
+                hasAssignee={Boolean(assigneeId)}
                 whoDid={whoDid}
                 media={mediaByStage}
                 photoSteps={photoSteps}

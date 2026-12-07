@@ -308,106 +308,58 @@ describe('stage inbox routing', () => {
     expect(pending(`wallet-${org.ownerUserId}`, 'workflow_stage_action')).toHaveLength(0)
   })
 
-  test('field sign-off falls to the supervisors: each gets the card, the step, and may finish it', () => {
+  test('the field job close goes to nobody but the worker on the job', () => {
     const org = seedOrganization({ name: 'Crew Ltd' })
     const supervisorA = `user-${randomUUID()}`
     const supervisorB = `user-${randomUUID()}`
     const worker = `user-${randomUUID()}`
-    addMember({
-      orgTenantId: org.orgTenantId,
-      organizationId: org.organizationId,
-      userId: supervisorA,
-      role: 'supervisor',
-    })
-    addMember({
-      orgTenantId: org.orgTenantId,
-      organizationId: org.organizationId,
-      userId: supervisorB,
-      role: 'supervisor',
-    })
-    addMember({
-      orgTenantId: org.orgTenantId,
-      organizationId: org.organizationId,
-      userId: worker,
-      role: 'field_worker',
-    })
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: supervisorA, role: 'supervisor' })
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: supervisorB, role: 'supervisor' })
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: worker, role: 'field_worker' })
 
+    // No role and no owner takes the close. The worker's card is sent by the job, which names the worker.
     const routed = routeWorkflowStageInbox({
       orgTenantId: org.orgTenantId,
       requestType: 'field.signoff',
       workflowType: 'field_execution_fept',
       stageAction: 'acknowledge_execution',
       sourceId: `job-${randomUUID()}`,
-      title: 'Sign off job',
-      body: 'Confirm the work is done.',
+      title: 'Close this job',
+      body: 'Close the job with your staff card.',
     })
-
-    const recipients = routed.recipients.map((r) => r.userId).sort()
-    expect(recipients).toEqual([supervisorA, supervisorB].sort())
-    expect(pending(`wallet-${worker}`, 'workflow_stage_action')).toHaveLength(0)
+    expect(routed.recipients).toHaveLength(0)
     expect(pending(`wallet-${org.ownerUserId}`, 'workflow_stage_action')).toHaveLength(0)
 
-    // The staff card of every supervisor lists the sign-off step; the worker's does not.
-    for (const supervisor of [supervisorA, supervisorB]) {
-      expect(
-        orgWorkflowActorCredentialService.coveredStageActions(org.orgTenantId, 'field_execution_fept', supervisor),
-      ).toContain('acknowledge_execution')
-    }
-    expect(
-      orgWorkflowActorCredentialService.coveredStageActions(org.orgTenantId, 'field_execution_fept', worker),
-    ).not.toContain('acknowledge_execution')
-
-    // The finishing endpoints ask the same question.
     const scope = {
       orgTenantId: org.orgTenantId,
       workflowType: 'field_execution_fept',
       stageAction: 'acknowledge_execution',
     }
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: supervisorA }).allowed).toBe(true)
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: supervisorB }).why).toBe('role')
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId }).why).toBe('admin')
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: worker }).allowed).toBe(false)
-    // The person a job names for the step may act even without the role.
+    for (const userId of [supervisorA, supervisorB, org.ownerUserId, worker]) {
+      expect(orgWorkflowActorService.mayAct({ ...scope, userId }).allowed).toBe(false)
+    }
+    // The person the job names (its assigned worker) may act.
     expect(orgWorkflowActorService.mayAct({ ...scope, userId: worker, namedUserId: worker }).why).toBe('named')
   })
 
-  test('a step with a chosen person stays with that person; owners stand in', () => {
+  test('a person configured for the field job close is ignored: the worker on the job closes it', () => {
     const org = seedOrganization({ name: 'Chosen Ltd' })
     const chosen = `user-${randomUUID()}`
-    const otherSupervisor = `user-${randomUUID()}`
     addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: chosen, role: 'supervisor' })
-    addMember({
-      orgTenantId: org.orgTenantId,
-      organizationId: org.organizationId,
-      userId: otherSupervisor,
-      role: 'supervisor',
-    })
     orgWorkflowActorService.upsertDefault({
       orgTenantId: org.orgTenantId,
       workflowType: 'field_execution_fept',
       stageAction: 'acknowledge_execution',
       defaultUserId: chosen,
     })
-
-    const routed = routeWorkflowStageInbox({
-      orgTenantId: org.orgTenantId,
-      requestType: 'field.signoff',
-      workflowType: 'field_execution_fept',
-      stageAction: 'acknowledge_execution',
-      sourceId: `job-${randomUUID()}`,
-      title: 'Sign off job',
-      body: 'Confirm the work is done.',
-    })
-    expect(routed.recipients.map((r) => r.userId)).toEqual([chosen])
-
     const scope = {
       orgTenantId: org.orgTenantId,
       workflowType: 'field_execution_fept',
       stageAction: 'acknowledge_execution',
     }
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: chosen }).why).toBe('configured')
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: otherSupervisor }).allowed).toBe(false)
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId }).why).toBe('admin')
+    expect(orgWorkflowActorService.mayAct({ ...scope, userId: chosen }).allowed).toBe(false)
+    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId }).allowed).toBe(false)
+    expect(orgWorkflowActorService.mayAct({ ...scope, userId: chosen, namedUserId: 'worker-1' }).allowed).toBe(false)
   })
 })
 

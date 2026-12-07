@@ -48,18 +48,13 @@ function stageActor(
 
 const FEPT_PREREQUISITES: WorkflowPrerequisite[] = [
   stageActor('assign_field_worker', 'Who goes out on jobs'),
-  stageActor(
-    'inspect_site',
-    'Site check before work starts (the person on the job)',
-    'recommended',
-  ),
-  stageActor('review_completion', 'Supervisor who reviews finished work before customer sign-off', 'recommended'),
+  // The on-site check (site, safety and before photos) and the close are the worker's on each
+  // job, so there is nobody to choose for them here.
   stageActor(
     'resolve_safety_hold',
     'Who sorts out a safety hold when the worker says a job is not safe to start (defaults to the owner)',
     'recommended',
   ),
-  stageActor('acknowledge_execution', 'Customer sign-off', 'recommended'),
   stageActor('trigger_payout', 'Who releases job payments', 'conditional', PAYOUT_CONFIGURED),
   {
     key: 'payment_provider',

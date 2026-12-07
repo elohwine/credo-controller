@@ -15,6 +15,7 @@ import {
   actorDisplay,
   actorForStage,
   actorNeedsAssignment,
+  isFieldJobTimeline,
   proofWords,
   type JobActorStage,
   type JobStagePerson,
@@ -49,7 +50,7 @@ export function StageNowCard({
   const actor = stage ? actorForStage(actors, stage.stageAction) : undefined
   const actual = stage ? whoDid?.[stage.key] : undefined
   const who = stage
-    ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee }) : undefined)
+    ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
     : undefined
   const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor)
   const index = stage ? stages.indexOf(stage) + 1 : 0
@@ -168,7 +169,7 @@ export function StageActorTimeline({
           const actor = actorForStage(actors, stage.stageAction)
           const actual = whoDid?.[stage.key]
           const who = actual || (stage.stageAction && !actorsLoading
-            ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee })
+            ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) })
             : undefined)
           const needsSomeone =
             !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')

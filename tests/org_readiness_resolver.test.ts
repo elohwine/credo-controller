@@ -72,8 +72,8 @@ describe('WorkflowReadinessService — owner-only organization', () => {
     expect(blockingKeys).not.toContain('payment_provider')
     expect(blockingKeys).not.toContain('stage_actor:trigger_payout')
 
-    // Recommended actors never block; they surface as optional when the owner would be used.
-    expect(itemByKey(report.items, 'stage_actor:acknowledge_execution')?.status).toBe('optional')
+    // The close is the worker's on the job, so setup never asks who signs off.
+    expect(itemByKey(report.items, 'stage_actor:acknowledge_execution')).toBeUndefined()
   })
 
   test('adding a role makes jobs operational; the field worker is not required first', () => {

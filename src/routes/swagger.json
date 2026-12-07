@@ -39020,6 +39020,9 @@
 									"anyOf": [
 										{
 											"properties": {
+												"needsStaffCard": {
+													"type": "boolean"
+												},
 												"pauseReason": {
 													"type": "string"
 												},
@@ -39028,6 +39031,7 @@
 												}
 											},
 											"required": [
+												"needsStaffCard",
 												"status"
 											],
 											"type": "object"
@@ -39049,7 +39053,7 @@
 						}
 					}
 				},
-				"description": "The worker on the job, or an owner or admin, closes it after the after photos.\nA review does not hold it. A store order then waits for the attendance report email.\nJobs already running take the same close.",
+				"description": "Only the worker on the job closes it, after the after photos, with their staff card. This\nmoves a job still at the old work review on to that close; `needsStaffCard` says the staff\ncard share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin is refused.\nA store order then waits for the completion email (the attendance report), which marks it done.",
 				"tags": [
 					"Workflow Engine"
 				],
@@ -39070,6 +39074,108 @@
 						}
 					}
 				]
+			}
+		},
+		"/workflows/runs/{runId}/attendance-report": {
+			"post": {
+				"operationId": "SetAttendanceReport",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"properties": {
+												"done": {
+													"properties": {
+														"at": {
+															"type": "string"
+														},
+														"by": {
+															"type": "string"
+														},
+														"done": {
+															"type": "boolean",
+															"enum": [
+																true
+															],
+															"nullable": false
+														}
+													},
+													"required": [
+														"at",
+														"by",
+														"done"
+													],
+													"type": "object"
+												},
+												"tickRequired": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"tickRequired"
+											],
+											"type": "object"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "The worker on the job ticks (or unticks) \"I have completed the contractor attendance report.\"\nIt is kept on the job with who and when, so the office can see it. Closing the job with the\nstaff card is refused until it is ticked, when the purchase order carries an attendance code.\nOnly the worker on the job; an owner or admin is refused.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"done": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"done"
+								],
+								"type": "object"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/workflows/runs/{runId}/attachments": {
@@ -39192,6 +39298,132 @@
 						"application/json": {
 							"schema": {
 								"$ref": "#/components/schemas/ClientBillingInput"
+							}
+						}
+					}
+				}
+			}
+		},
+		"/workflows/runs/{runId}/invoice-email": {
+			"get": {
+				"operationId": "InvoiceEmailDraft",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/InvoiceEmailDraft"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			},
+			"post": {
+				"operationId": "SendInvoiceEmail",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"allOf": [
+												{
+													"$ref": "#/components/schemas/InvoiceEmailRecord"
+												},
+												{
+													"properties": {
+														"alreadySent": {
+															"type": "boolean"
+														}
+													},
+													"type": "object"
+												}
+											]
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Email the invoice, the purchase order and the evidence pack from the jobs mailbox. The office only.\nThe same `requestId` sends once.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/InvoiceEmailInput"
 							}
 						}
 					}

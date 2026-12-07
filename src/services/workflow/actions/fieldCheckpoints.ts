@@ -1,14 +1,17 @@
 /**
  * FEPT pre-work checkpoints.
  *
- * SGK lifecycle (SGK_SSI_OID4VC_SUPPLY_CHAIN_IMPLEMENTATION_PLAN §5.1) places three
- * structured checkpoints around the photo evidence:
+ * SGK lifecycle:
  *
- *   assigned → (worker heads out) → arrival proof → site inspection → safety check
- *            → BEFORE evidence → work → AFTER evidence → receipt → customer sign-off
+ *   assigned → arrival proof → ON-SITE CHECK (site, safety, before photos) → work
+ *            → AFTER evidence → receipt → the worker closes the job with their staff card
+ *            → the store's completion email (attendance report)
  *
- * Arrival comes first. A site check and a hazard check happen where the work is,
- * so they cannot be recorded before the worker proves they are on site.
+ * Arrival comes first: the on-site check happens where the work is. The worker answers it
+ * once (`onSiteCheckPayload`); the site check, the safety check and the before photos are
+ * kept as their own records, but the template's three pauses pass through in one resume
+ * (`ON_SITE_CHECK_PAUSES`, `FieldExecutionActions.prepareOnSiteCheck`). Runs saved at any of
+ * the three pauses land on the same on-site check.
  *
  * They are form-style checkpoints (not photos), so they get their own payload shape,
  * validation and state keys. Validation is pure so the resume API can reject a bad
@@ -87,6 +90,58 @@ export const FEPT_CHECKPOINT_BY_PAUSE_REASON: Record<string, FeptCheckpointDef> 
   return acc
 }, {})
 
+/**
+ * The on-site check is one stage: the site check, the safety check and the before photos. Jobs
+ * keep the three pauses they were saved with; a job waiting at any of them is on this one stage.
+ */
+export const ON_SITE_CHECK_PAUSES = new Set(['await_site_inspection', 'await_risk_assessment', 'await_evidence_before'])
+
+/** What the worker answers once for the on-site check. */
+export interface OnSiteCheckAnswers {
+  /** Hazards and anything else found on site, one per line. Empty when there were none. */
+  found: string
+  decision: 'safe' | 'not_safe' | ''
+  controls?: string
+  ppeConfirmed?: boolean
+  whatChanged?: string
+  holdReason?: string
+  holdPhoto?: { photoUri: string; evidenceHash: string }
+  fixBy?: string
+}
+
+/**
+ * One answer feeds the site check and the safety check, so nothing is asked twice. "Not safe"
+ * sends the safety check only: it holds the job, and the site check is not passed.
+ */
+export function onSiteCheckPayload(answers: OnSiteCheckAnswers): Record<string, unknown> {
+  const found = String(answers.found || '')
+  const hazards = found
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const safe = answers.decision === 'safe'
+  const riskAssessment = {
+    decision: answers.decision || undefined,
+    hazards,
+    controls: String(answers.controls || '').trim(),
+    ppeConfirmed: answers.ppeConfirmed === true,
+    safeToProceed: safe,
+    holdReason: safe ? undefined : String(answers.holdReason || '').trim() || undefined,
+    holdPhoto: safe ? undefined : answers.holdPhoto,
+    fixBy: safe ? undefined : answers.fixBy,
+    whatChanged: safe && String(answers.whatChanged || '').trim() ? String(answers.whatChanged).trim() : undefined,
+  }
+  if (!safe) return { riskAssessment }
+  return {
+    riskAssessment,
+    siteInspection: {
+      outcome: found.trim() ? 'passed_with_notes' : 'passed',
+      accessConfirmed: true,
+      findings: found.trim(),
+    },
+  }
+}
+
 export function flagEnabled(input: Record<string, any> | undefined, flag: string, byDefault = true): boolean {
   const raw = input?.[flag]
   if (raw === undefined || raw === null || raw === '') return byDefault
@@ -95,9 +150,10 @@ export function flagEnabled(input: Record<string, any> | undefined, flag: string
 }
 
 export function isCheckpointRequired(input: Record<string, any> | undefined, def: FeptCheckpointDef): boolean {
-  // The worker closes the job. A review is required only when this job turned it on.
-  const byDefault = def.name === 'completion_review' ? false : true
-  return flagEnabled(input, def.requireFlag, byDefault)
+  // The work review is part of the worker's close, so it never holds a job on its own,
+  // including a job that turned `requireCompletionReview` on before the two were one step.
+  if (def.name === 'completion_review') return false
+  return flagEnabled(input, def.requireFlag, true)
 }
 
 export type CheckpointValidation =

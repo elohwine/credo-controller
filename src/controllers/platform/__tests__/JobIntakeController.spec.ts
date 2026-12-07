@@ -27,6 +27,7 @@ describe('JobIntakeController', () => {
       );
     `)
     db.exec(fs.readFileSync(`${process.cwd()}/migrations/129_job_intake.sql`, 'utf8'))
+    db.exec(fs.readFileSync(`${process.cwd()}/migrations/180_po_qr_code.sql`, 'utf8'))
     // 152 adds the repeat-booking key the repository writes.
     db.exec(
       'ALTER TABLE job_intakes ADD COLUMN dedupe_key TEXT; ALTER TABLE job_intakes ADD COLUMN duplicate_of TEXT; ALTER TABLE job_intakes ADD COLUMN source_conversation_id TEXT;',

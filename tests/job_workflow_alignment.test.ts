@@ -24,7 +24,7 @@ import { ShortlinkService } from '../src/services/ShortlinkService'
 import { workflowReadinessService } from '../src/services/WorkflowReadinessService'
 import { orgSetupProfileService } from '../src/services/OrgSetupProfileService'
 import type { WorkflowActionContext } from '../src/services/workflow/ActionRegistry'
-import { feptStages as portalStages } from '../credo-ui/portal/components/finance/financeStages'
+import { actorDisplay as portalActorDisplay, feptStages as portalStages } from '../credo-ui/portal/components/finance/financeStages'
 import { actorDisplay as mobileActorDisplay, feptStages as mobileStages } from '../credo-ui/mobile/lib/uxCopy'
 import { fieldJobBillingExceptions, clientBillingStages } from '../credo-ui/shared/fieldJobOutcomes'
 import {
@@ -351,53 +351,7 @@ describe('continuation routing', () => {
     return { org, worker, context, cards }
   }
 
-  test('work review goes to the owner stand-in and queues their opted-in WhatsApp, not the worker', async () => {
-    const { org, worker, context, cards } = reviewFixture()
-    const db = DatabaseManager.getDatabase()
-    const phone = '263771000099'
-    db.prepare('UPDATE ssi_users SET phone_hash = ? WHERE id = ?').run(
-      createHash('sha256').update(phone).digest('hex'),
-      org.ownerUserId,
-    )
-    notificationService.setPreference({
-      tenantId: `wallet-${org.ownerUserId}`,
-      userId: org.ownerUserId,
-      phone,
-      eventType: 'task',
-      enabled: true,
-    })
-    jest.spyOn(whatsAppSenderService, 'selection').mockReturnValue({ mode: 'platform', enabled: true, templates: {} })
-    await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).rejects.toThrow(
-      'WORKFLOW_PAUSE',
-    )
-    const current = cards()
-    expect(current).toHaveLength(1)
-    expect(current[0].tenant_id).toBe(`wallet-${org.ownerUserId}`)
-    expect(current[0].tenant_id).not.toBe(`wallet-${worker}`)
-    expect(JSON.parse(current[0].metadata)).toMatchObject({
-      stageAction: 'review_completion',
-      pauseReason: 'await_completion_review',
-    })
-    const intent = db
-      .prepare("SELECT id, payload FROM integration_outbox WHERE topic = 'wallet.vc.offered' AND aggregate_key = ?")
-      .get(current[0].tenant_id) as { id: string; payload: string }
-    notificationService.queueInboxNotification(intent.id, JSON.parse(intent.payload))
-    const delivery = db
-      .prepare('SELECT event_type, recipient, status FROM notification_deliveries WHERE tenant_id = ?')
-      .all(org.orgTenantId)
-    expect(delivery).toEqual([{ event_type: 'task', recipient: phone, status: 'queued' }])
-    const whatsapp = db
-      .prepare("SELECT payload FROM integration_outbox WHERE topic = 'notification.whatsapp' AND aggregate_key = ?")
-      .get(org.orgTenantId) as { payload: string }
-    expect(JSON.parse(whatsapp.payload)).toMatchObject({
-      tenantId: org.orgTenantId,
-      eventType: 'task',
-      to: phone,
-      inboxItemId: current[0].id,
-    })
-  })
-
-  test('a named reviewer gets one review card on replay and does not notify the worker', async () => {
+  test('there is no separate work review: the worker closes the job, and nobody gets a review card', async () => {
     const { org, context, cards } = reviewFixture()
     const reviewer = `reviewer-${org.orgTenantId}`
     addMember({ ...org, userId: reviewer, role: 'supervisor' })
@@ -407,62 +361,8 @@ describe('continuation routing', () => {
       stageAction: 'review_completion',
       defaultUserId: reviewer,
     })
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).rejects.toThrow(
-        'WORKFLOW_PAUSE',
-      )
-    }
-    expect(cards()).toHaveLength(1)
-    expect(cards()[0].tenant_id).toBe(`wallet-${reviewer}`)
-  })
-
-  test('a reviewer configured as the worker wallet retains the continuation path', async () => {
-    const { org, worker, context, cards } = reviewFixture()
-    orgWorkflowActorService.upsertDefault({
-      orgTenantId: org.orgTenantId,
-      workflowType: 'field_execution_fept',
-      stageAction: 'review_completion',
-      defaultWalletTenantId: `wallet-${worker}`,
-    })
-    await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).rejects.toThrow(
-      'WORKFLOW_PAUSE',
-    )
-    expect(cards()).toHaveLength(1)
-    expect(cards()[0].tenant_id).toBe(`wallet-${worker}`)
-    expect(JSON.parse(cards()[0].metadata)).toMatchObject({ continuation: true, stageAction: 'review_completion' })
-  })
-
-  test('an explicitly unassigned review is not silently given to the worker', async () => {
-    const { org, context, cards } = reviewFixture()
-    orgWorkflowActorService.savePolicy(org.orgTenantId, { ownerFallbackEnabled: false })
-    await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).rejects.toThrow(
-      'WORKFLOW_PAUSE',
-    )
+    await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).resolves.toBeUndefined()
     expect(cards()).toHaveLength(0)
-  })
-
-  test('rerouting closes the legacy worker review continuation before writing the correct reviewer card', async () => {
-    const { org, worker, context, cards } = reviewFixture()
-    const db = DatabaseManager.getDatabase()
-    db.prepare(
-      `INSERT INTO wallet_pending_offers
-       (id, tenant_id, issuer_tenant_id, source_type, source_id, credential_type, offer_uri, workflow_run_id, metadata)
-       VALUES ('legacy-worker-review', ?, ?, 'workflow_stage_action', ?, 'WorkflowStageAction', 'platform-request://legacy', ?, ?)`,
-    ).run(
-      `wallet-${worker}`,
-      org.orgTenantId,
-      `${context.runId}:stage:await_completion_review`,
-      context.runId,
-      JSON.stringify({ continuation: true, pauseReason: 'await_completion_review' }),
-    )
-    await expect(FieldExecutionActions.pause(context, { reason: 'await_completion_review' })).rejects.toThrow(
-      'WORKFLOW_PAUSE',
-    )
-    expect(cards()).toHaveLength(1)
-    expect(cards()[0].tenant_id).toBe(`wallet-${org.ownerUserId}`)
-    expect(db.prepare("SELECT resolved_at FROM wallet_pending_offers WHERE id = 'legacy-worker-review'").get()).toEqual(
-      { resolved_at: expect.any(String) },
-    )
   })
 
   test('keeps the same job, updates the action, resolves old tasks, and is retry-safe', async () => {
@@ -850,14 +750,14 @@ describe('AR and client delivery are separate facts', () => {
 })
 
 describe('who does each job step (phone)', () => {
-  it('names the assigned worker on worker steps, never "Nobody chosen yet"', () => {
+  it('names the assigned worker on worker steps, and says "Not assigned" when there is none', () => {
     expect(mobileActorDisplay(undefined, { stageAction: 'start_job', assigneeName: '263714123456' })).toBe(
       '263714123456 (assigned field worker)',
     )
     expect(mobileActorDisplay(undefined, { stageAction: 'capture_evidence', hasAssignee: true })).toBe(
       'The assigned field worker',
     )
-    expect(mobileActorDisplay(undefined, { stageAction: 'capture_evidence' })).toContain('Nobody chosen yet')
+    expect(mobileActorDisplay(undefined, { stageAction: 'capture_evidence' })).toContain('Not assigned')
   })
 
   it('does not name the first field worker when nobody was chosen on the job', () => {
@@ -867,18 +767,33 @@ describe('who does each job step (phone)', () => {
         stageAction: 'start_job',
         people: [{ userId: 'u-worker', role: 'field_worker', displayName: 'Clive Madande' }],
       }),
-    ).toBe('Nobody chosen yet')
+    ).toBe('Not assigned')
   })
 
   it('keeps the owner fallback for office steps', () => {
     const owner = { userId: 'u-owner', role: 'owner', mode: 'owner_fallback' }
     expect(
       mobileActorDisplay(owner, {
-        stageAction: 'review_completion',
+        stageAction: 'trigger_payout',
         hasAssignee: true,
         people: [{ userId: 'u-owner', role: 'owner', displayName: 'Eloh' }],
       }),
     ).toBe('Eloh · Owner')
+  })
+
+  it('never names the owner on the close of a field job, only its assigned worker', () => {
+    const owner = { userId: 'u-owner', role: 'owner', mode: 'owner_fallback' as const }
+    const people = [{ userId: 'u-owner', role: 'owner', displayName: 'Eloh' }]
+    for (const stageAction of ['review_completion', 'acknowledge_execution']) {
+      expect(
+        mobileActorDisplay(owner, { stageAction, fieldJob: true, hasAssignee: true, assigneeName: 'Clive Madande', people }),
+      ).toBe('Clive Madande (assigned field worker)')
+      expect(mobileActorDisplay(owner, { stageAction, fieldJob: true, people })).toBe('Not assigned')
+      expect(
+        portalActorDisplay(owner, { stageAction, fieldJob: true, hasAssignee: true, assigneeName: 'Clive Madande', people }),
+      ).toBe('Clive Madande (assigned field worker)')
+      expect(portalActorDisplay(owner, { stageAction, fieldJob: true, people })).toBe('Not assigned')
+    }
   })
 })
 

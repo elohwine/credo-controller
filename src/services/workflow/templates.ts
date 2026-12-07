@@ -844,7 +844,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
   id: 'tpl-fept-field-execution',
   name: 'Field Execution & Proof (FEPT)',
   description:
-    'Mobile field workflow: assignment, the worker heads out, arrival on site, then the site check and safety check, BEFORE evidence, receipts for materials bought for the job (or none), optional concealed-work evidence, work, AFTER evidence, completion review, customer sign-off, client invoice, an optional worker payout, and reconciliation.',
+    'Mobile field workflow: assignment, the worker heads out, arrival on site, then one on-site check (site, safety, before photos), receipts for materials bought for the job (or none), optional concealed-work evidence, work, AFTER evidence, the worker closes the job with their staff card, the store completion email (attendance report), client invoice, an optional worker payout, and reconciliation.',
   category: 'utilities',
   industry: ['delivery', 'field-service', 'procurement', 'operations'],
   triggerTypes: ['manual', 'webhook'],
@@ -952,7 +952,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     {
       action: 'field.pause',
       config: { reason: 'await_arrival', checkpoint: 'arrival' },
-      description: 'Pause until the worker proves arrival on site (location or site code), before any site check',
+      description: 'Pause until the worker proves arrival on site (location or site code), before the on-site check',
     },
     {
       action: 'field.checkpoint',
@@ -968,7 +968,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     {
       action: 'field.checkpoint',
       config: { checkpoint: 'site_inspection' },
-      description: 'Record the site check (outcome, access, findings) before any work',
+      description: 'On-site check, part 1: record the site (what was found, access) before any work',
     },
     {
       action: 'credential.issue',
@@ -989,32 +989,32 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     {
       action: 'field.pause',
       config: { reason: 'await_risk_assessment', checkpoint: 'risk_assessment' },
-      description: 'Pause until the field worker completes the safety check on site, before any work',
+      description: 'On-site check, part 2: passes straight through when the on-site check was saved in one go',
     },
     {
       action: 'field.checkpoint',
       config: { checkpoint: 'risk_assessment' },
-      description: 'Record the field worker safety check (hazards, controls, PPE, safe to proceed)',
+      description: 'On-site check, part 2: record the safety answers (hazards, controls, PPE, safe to proceed)',
     },
     {
       action: 'field.pause',
       config: { reason: 'await_evidence_before' },
-      description: 'Pause until the worker captures BEFORE-work evidence from the mobile app',
+      description: 'On-site check, part 3: passes straight through when the before photos came with the on-site check',
     },
     {
       action: 'field.capture_evidence',
       config: { phase: 'before', requireGps: true },
-      description: 'Capture BEFORE evidence (site state prior to work)',
+      description: 'On-site check, part 3: keep the before photos (site state prior to work)',
     },
     {
       action: 'field.pause',
       config: { reason: 'await_worker_start' },
-      description: 'The job starts only after arrival, the site check, the safety check and the before photos',
+      description: 'The job starts only after arrival and the on-site check (site, safety, before photos)',
     },
     {
       action: 'field.transition',
       config: { to: 'IN_PROGRESS' },
-      description: 'Move workflow to in progress once the on-site checks and before photos are done',
+      description: 'Move workflow to in progress once the on-site check is done',
     },
     {
       action: 'field.pause',
@@ -1095,7 +1095,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     {
       action: 'field.pause',
       config: { reason: 'await_acknowledgement', requireFlag: 'requireCustomerSignoff' },
-      description: 'Pause until the customer / receiver signs off the completed work',
+      description: 'Pause until the assigned worker closes the job with their staff card (nobody stands in)',
     },
     {
       action: 'field.acknowledge',
@@ -1103,7 +1103,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
         receiverId: 'input.receiverId',
         requireProof: true,
       },
-      description: 'Capture receiver acknowledgement (wallet proof from the sign-off person)',
+      description: 'Record the close (staff card proof from the assigned worker)',
     },
     {
       action: 'credential.issue',

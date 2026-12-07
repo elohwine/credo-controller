@@ -133,7 +133,7 @@ async function proveArrival(runId: string, workerUserId: string) {
 }
 
 describe('SGK web3 — office member and field worker', () => {
-  test('the office opens the job, the worker executes it, and sign-off stays with the office', async () => {
+  test('the office opens the job, the worker executes it, and the worker closes it with their staff card', async () => {
     issued.length = 0
     const org = seedOrganization({ name: 'SGK Construction' })
     orgSetupProfileService.save(org.orgTenantId, {
@@ -188,8 +188,9 @@ describe('SGK web3 — office member and field worker', () => {
     })
     expect(worker.mode).toBe('configured_user')
     expect(worker.userId).toBe(workerUserId)
-    expect(office.userId).toBe(officeUserId)
-    expect(office.userId).not.toBe(worker.userId)
+    // The close is the worker's on the job: no office person, owner or admin is named for it.
+    expect(office.mode).toBe('unassigned')
+    expect(office.userId).toBeUndefined()
 
     const accepted = resolveAcceptedProofVcTypes(org.orgTenantId, 'field_assignment')
     expect(accepted).toContain(PLATFORM_IDENTITY_VC_TYPE)
@@ -271,31 +272,31 @@ describe('SGK web3 — office member and field worker', () => {
       photoUri: 'after.jpg',
       gps: '-17.82,31.05',
     })
-    // The review does not hold the job. The named sign-off person still signs off.
+    // The review does not hold the job. The worker on the job closes it.
     expect(runState(start.runId).pauseReason).toBe('await_acknowledgement')
     expect(runState(start.runId).checkpoints?.completion_review?.status).toBe('waived')
 
-    // The sign-off person (office member) got a card for it; the worker did not.
+    // The worker got the card to close the job; the office member and the owner did not.
     const signoffCards = DatabaseManager.getDatabase()
       .prepare(
         `SELECT tenant_id AS tenantId, metadata FROM wallet_pending_offers
-         WHERE source_type = 'workflow_stage_action' AND source_id = ? AND resolved_at IS NULL`,
+         WHERE source_type = 'workflow_stage_action' AND workflow_run_id = ? AND resolved_at IS NULL
+           AND json_extract(metadata, '$.stageAction') = 'acknowledge_execution'`,
       )
-      .all(`${start.runId}:signoff`) as Array<{ tenantId: string; metadata: string }>
-    expect(signoffCards.map((row) => row.tenantId)).toEqual([`wallet-${officeUserId}`])
-    expect(JSON.parse(signoffCards[0].metadata).stageAction).toBe('acknowledge_execution')
+      .all(start.runId) as Array<{ tenantId: string; metadata: string }>
+    expect(signoffCards.map((row) => row.tenantId)).toEqual([`wallet-${workerUserId}`])
 
-    // Sign-off without a wallet proof is refused; the plain resume path cannot complete it.
-    const noProof = await workflowService.resumeWorkflow(start.runId, { actedByUserId: officeUserId })
+    // Closing without a staff card is refused; the plain resume path cannot complete it.
+    const noProof = await workflowService.resumeWorkflow(start.runId, { actedByUserId: workerUserId })
     expect(noProof.status).toBe('failed')
-    expect(noProof.error).toMatch(/wallet proof/)
+    expect(noProof.error).toMatch(/staff card/)
     DatabaseManager.getDatabase()
       .prepare(`UPDATE workflow_runs SET status = 'paused', error = NULL WHERE id = ?`)
       .run(start.runId)
 
     // Sign-off with the server-verified proof → ExecutionAckVC → wait for the payout person.
     const signedOff = await workflowService.resumeWorkflow(start.runId, {
-      actedByUserId: officeUserId,
+      actedByUserId: workerUserId,
       acknowledgementPresentation: {
         id: 'vp-ack-441',
         type: 'OpenID4VP',
@@ -337,13 +338,13 @@ describe('SGK web3 — office member and field worker', () => {
     expect(state.evidenceBefore?.capturedBy).toBe(workerUserId)
     expect(state.evidenceAfter?.capturedBy).toBe(workerUserId)
     expect(state.evidenceReceipt?.capturedBy).toBe(workerUserId)
-    expect(state.ack?.receiverId).toBe(officeUserId)
+    expect(state.ack?.receiverId).toBe(workerUserId)
     expect(state.ack?.status).toBe('acknowledged')
     expect(state.workflowStage).toBe('RECONCILED')
 
     const ack = issued.find((vc) => vc.type === 'ExecutionAckVC')
     expect(ack?.recipientStage).toBe('acknowledge_execution')
-    expect(ack?.claims.receiverId).toBe(officeUserId)
+    expect(ack?.claims.receiverId).toBe(workerUserId)
     expect(ack?.claims.evidenceRefs).toEqual(['before-441', 'after-441', 'receipt-441'])
     // The client's invoice and receipt come from the pay link, not from staff records.
     expect(issued.map((vc) => vc.type)).toEqual(['JobAssignmentVC', 'SiteInspectionVC', 'ReceiptVC', 'ExecutionAckVC'])

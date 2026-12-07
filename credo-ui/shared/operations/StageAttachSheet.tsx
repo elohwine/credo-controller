@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, FileButton, Group, Select, Stack, Switch, Text, Textarea } from '@mantine/core'
+import { Button, FileButton, Group, Select, Stack, Text, Textarea } from '@mantine/core'
 
 import {
   STAGE_ATTACHMENT_ACCEPT,
@@ -44,7 +44,7 @@ export function StageAttachSheet({
   runId: string
   pauseReason?: string
   purpose?: StageAttachmentPurpose
-  /** The worker on the job adding more photos or receipts to their own steps, before sign-off. */
+  /** The worker on the job adding more photos or receipts to their own steps, before they close it. */
   own?: boolean
   /** Opened from the + on one step. The photo goes on that step, including after it is done. */
   lockedStage?: string
@@ -59,7 +59,6 @@ export function StageAttachSheet({
   const [stage, setStage] = useState(isPo ? PO_STEP : waiting || fallbackStage)
   const lockedLabel = STAGE_FILE_STEPS.find((step) => step.value === lockedStage)?.label
   const [notes, setNotes] = useState('')
-  const [finishStep, setFinishStep] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -68,12 +67,9 @@ export function StageAttachSheet({
     if (!opened) return
     setStage(isPo ? PO_STEP : lockedStage || waiting || fallbackStage)
     setNotes('')
-    setFinishStep(Boolean(waiting))
     setFiles([])
     setError(null)
   }, [opened, waiting, isPo, fallbackStage, lockedStage])
-
-  const canFinish = !own && Boolean(waiting) && stage === waiting
 
   const readFiles = async (chosen: File[]): Promise<StageAttachmentFile[]> => {
     const out: StageAttachmentFile[] = []
@@ -104,7 +100,6 @@ export function StageAttachSheet({
         stage,
         files: await readFiles(files),
         notes: notes.trim() || undefined,
-        finishStep: canFinish && finishStep,
         ...(isPo ? { purpose: 'po' as const } : {}),
       })
       if (result.added === 0) notify('Those files are already on this step.', 'info')
@@ -135,8 +130,8 @@ export function StageAttachSheet({
             : lockedLabel
               ? `This photo is added to ${lockedLabel}, including after that step is done.`
               : own
-                ? 'Add more photos or receipts to a step of this job. They show on that step with your name, until the job is signed off.'
-                : 'For a step someone could not do. It shows on that step, with the photos and receipts, and says the office added it.'}
+                ? 'Add more photos or receipts to a step of this job. They show on that step with your name, until you close the job.'
+                : 'For a step someone could not add files to. It shows on that step, with the photos and receipts, and says the office added it. The worker still finishes their own step.'}
         </Text>
         {!isPo && !lockedStage && (
           <Select
@@ -173,15 +168,6 @@ export function StageAttachSheet({
           autosize
           minRows={2}
         />
-        {canFinish && (
-          <Switch
-            label="Finish the step the job is waiting at"
-            description="A photo finishes that step, the same way the worker's phone would."
-            checked={finishStep}
-            onChange={(event) => setFinishStep(event.currentTarget.checked)}
-            size={phone ? 'md' : 'sm'}
-          />
-        )}
         {error && (
           <Text size="sm" c="red">
             {error}

@@ -14,6 +14,7 @@ describe('JobIntakeRepository', () => {
     db = new Database(':memory:')
     db.pragma('foreign_keys = ON')
     db.exec(fs.readFileSync(path.join(process.cwd(), 'migrations/129_job_intake.sql'), 'utf8'))
+    db.exec(fs.readFileSync(path.join(process.cwd(), 'migrations/180_po_qr_code.sql'), 'utf8'))
     DatabaseManager.setDatabase(db)
   })
 

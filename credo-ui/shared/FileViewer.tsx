@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Box, Button, Center, CopyButton, Drawer, Group, Image, Loader, Modal, Paper, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core'
+import { Box, Button, Center, Checkbox, CopyButton, Drawer, Group, Image, Loader, Modal, Paper, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core'
 import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 
 import { fetchFileForOpen, openBase64File, openWithAnotherApp, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
 import { bytesFromBase64, findPdfQr, isPdf, pdfThumbnail, renderPdfPages } from './pdfPages'
+import { ATTENDANCE_NO_CODE_LINE, ATTENDANCE_TICK_LABEL, isWebAddress, type AttendanceReportView } from '../../src/config/stageAttachment'
 
 type Surface = 'portal' | 'phone'
 
@@ -336,10 +337,6 @@ export function PdfThumb({
   )
 }
 
-function isWebAddress(text: string): boolean {
-  return /^https?:\/\/\S+$/i.test(text)
-}
-
 /** A web page shown inside the app, with a way out to the browser if the page refuses to show here. */
 function PageSheet({ url, opened, onClose, surface }: { url: string; opened: boolean; onClose: () => void; surface: Surface }) {
   return (
@@ -376,6 +373,116 @@ function PageSheet({ url, opened, onClose, surface }: { url: string; opened: boo
         </Group>
       </Stack>
     </ViewerFrame>
+  )
+}
+
+/** The purchase order's code as an image, large enough to scan from another device's screen. */
+function PoQrImage({ text, surface }: { text: string; surface: Surface }) {
+  return (
+    <Box p="sm" bg="white" style={{ borderRadius: 8, lineHeight: 0 }}>
+      <QRCode value={text} size={surface === 'phone' ? 220 : 200} />
+    </Box>
+  )
+}
+
+/**
+ * The contractor attendance report on the close step, the same on the website and the phone.
+ * It shows the purchase order's code as the image (the one Photos shows), a way to open the form
+ * inside the app when the code is a web address, and the worker's own tick. The worker cannot
+ * close the job with their staff card until the tick is set. A code that is not a web address is
+ * shown as text to copy, to be opened on another device; nobody is asked to scan on the same one.
+ */
+export function AttendanceReportStep({
+  report,
+  surface,
+  canTick,
+  busy,
+  doneByName,
+  onTick,
+}: {
+  report: AttendanceReportView
+  surface: Surface
+  /** The worker on this job. The office only sees the state. */
+  canTick: boolean
+  busy?: boolean
+  doneByName?: string
+  onTick?: (done: boolean) => void
+}) {
+  const [pageOpen, setPageOpen] = useState(false)
+  if (!report.hasOrder) return null
+  const phone = surface === 'phone'
+  const heading = (
+    <Group gap="xs">
+      <IconQrcode size={phone ? 24 : 20} />
+      <Text size="sm" fw={500}>
+        Contractor attendance report
+      </Text>
+    </Group>
+  )
+  if (!report.code) {
+    return (
+      <Paper withBorder radius="md" p="md">
+        <Stack gap="xs">
+          {heading}
+          <Text size="sm" c="dimmed">
+            {ATTENDANCE_NO_CODE_LINE}
+          </Text>
+        </Stack>
+      </Paper>
+    )
+  }
+  const doneAt = report.done?.at ? new Date(report.done.at) : null
+  const doneOn =
+    doneAt && !Number.isNaN(doneAt.getTime())
+      ? doneAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      : ''
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Stack gap="sm">
+        {heading}
+        <Text size="sm">Complete the contractor attendance report before you close the job.</Text>
+        <PoQrImage text={report.code} surface={surface} />
+        {report.isWebAddress ? (
+          <Button variant="light" radius="xl" mih={phone ? 48 : undefined} onClick={() => setPageOpen(true)}>
+            Open the form here
+          </Button>
+        ) : (
+          <Stack gap={6}>
+            <Text size="sm" style={{ wordBreak: 'break-all' }}>
+              {report.code}
+            </Text>
+            <CopyButton value={report.code}>
+              {({ copied, copy }) => (
+                <Button variant="default" radius="xl" mih={phone ? 48 : undefined} onClick={copy}>
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+              )}
+            </CopyButton>
+            <Text size="xs" c="dimmed">
+              Open it in the other app, then come back to this job.
+            </Text>
+          </Stack>
+        )}
+        {canTick ? (
+          <Checkbox
+            size={phone ? 'md' : 'sm'}
+            label={ATTENDANCE_TICK_LABEL}
+            checked={Boolean(report.done)}
+            disabled={busy}
+            onChange={(event) => onTick?.(event.currentTarget.checked)}
+          />
+        ) : (
+          <Text size="sm" c="dimmed">
+            {report.done
+              ? `${doneByName || 'The worker'} ticked that the contractor attendance report is completed${doneOn ? ` on ${doneOn}` : ''}.`
+              : 'The worker has not ticked the contractor attendance report yet.'}
+          </Text>
+        )}
+      </Stack>
+      {report.isWebAddress && (
+        <PageSheet url={report.code} opened={pageOpen} onClose={() => setPageOpen(false)} surface={surface} />
+      )}
+    </Paper>
   )
 }
 
@@ -481,9 +588,7 @@ export function PoQrCode({
       <Stack gap="sm">
         {heading}
         <Group align="flex-start" gap="md" wrap="wrap">
-          <Box p="sm" bg="white" style={{ borderRadius: 8, lineHeight: 0 }}>
-            <QRCode value={found.text} size={phone ? 220 : 200} />
-          </Box>
+          <PoQrImage text={found.text} surface={surface} />
           {showThumb && <PdfThumb source={found.source} surface={surface} width={96} notify={notify} />}
         </Group>
         <Text size="sm">Scan this code for the contractor attendance report.</Text>

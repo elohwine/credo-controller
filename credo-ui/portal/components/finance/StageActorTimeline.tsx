@@ -9,6 +9,7 @@ import {
   actorDisplay,
   actorNeedsAssignment,
   actorForStage,
+  isFieldJobTimeline,
   proofWords,
   type FinanceStageView,
   type StagePerson,
@@ -30,6 +31,7 @@ export function StageNowCard({
   actors,
   people,
   assigneeName,
+  hasAssignee,
   whoDid,
   actorsLoading = false,
   idleText = 'Nothing is waiting on anyone right now.',
@@ -39,6 +41,8 @@ export function StageNowCard({
   actors?: WorkflowActorStage[]
   people?: StagePerson[]
   assigneeName?: string
+  /** The job has a worker even when their name is not known here. */
+  hasAssignee?: boolean
   whoDid?: Record<string, string>
   /** "Who does what" is still loading: leave the line out rather than say nobody is chosen. */
   actorsLoading?: boolean
@@ -49,7 +53,7 @@ export function StageNowCard({
   const allDone = stages.length > 0 && stages.every((item) => item.status === 'done' || item.status === 'skipped')
   const actor = stage ? actorForStage(actors, stage.stageAction) : undefined
   const actual = stage ? whoDid?.[stage.key] : undefined
-  const who = stage ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName }) : undefined) : undefined
+  const who = stage ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined) : undefined
   const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor)
   const index = stage ? stages.indexOf(stage) + 1 : 0
 
@@ -88,6 +92,7 @@ export function StageActorTimeline({
   actors,
   people,
   assigneeName,
+  hasAssignee,
   whoDid,
   actorsLoading = false,
   media,
@@ -116,8 +121,10 @@ export function StageActorTimeline({
   people?: StagePerson[]
   /** The assigned field worker, used for the steps they do on their phone. */
   assigneeName?: string
+  /** The job has a worker even when their name is not known here. */
+  hasAssignee?: boolean
   /**
-   * Who actually did (or, for sign-off, who this job chose for) each stage, by stage key —
+   * Who actually did (or, for the close, the worker on the job) each stage, by stage key —
    * see `whoDidStages` in jobAuditTrail. Wins over the organization's default table.
    */
   whoDid?: Record<string, string>
@@ -177,8 +184,8 @@ export function StageActorTimeline({
           const label = stage.status === 'done' ? 'Done' : stage.status === 'skipped' ? 'Skipped' : stage.status === 'held' ? 'Needs attention' : isActive ? 'In progress' : 'Not yet'
           const how = proofWords(stage.proof)
           const actual = whoDid?.[stage.key]
-          const who = actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName }) : undefined)
-          const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('(assigned field worker)')
+          const who = actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
+          const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
           const ownEdit = stageEdit?.[stage.key]

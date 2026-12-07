@@ -1,7 +1,7 @@
 /**
  * The field-job step order, on the template, the website and the phone.
- * A new job arrives, checks the site, does the safety check and takes the before photos, and only
- * then is the job started. "Job started" is one step (there was a second "Work in progress" row).
+ * A new job arrives and does one on-site check (the site, the safety check and the before photos), and
+ * only then is the job started. "Job started" is one step (there was a second "Work in progress" row).
  * A job made before that change keeps the order it was made with.
  */
 import { feptStages as portalStages } from '../credo-ui/portal/components/finance/financeStages'
@@ -13,13 +13,10 @@ const NEW_ORDER = [
   'REQUEST_CREATED',
   'ASSIGNED',
   'ARRIVAL',
-  'SITE_INSPECTION',
-  'RISK_ASSESSMENT',
   'BEFORE_EVIDENCE',
   'IN_PROGRESS',
   'RECEIPTS',
   'EVIDENCE_CAPTURED',
-  'COMPLETION_REVIEW',
   'ACKNOWLEDGED',
   'ATTENDANCE_REPORT',
   'CLIENT_INVOICE',
@@ -40,7 +37,8 @@ describe('field job step order', () => {
     expect(new Set(keys).size).toBe(keys.length)
     expect(keys).not.toContain('WORK')
     expect(keys.indexOf('IN_PROGRESS')).toBeGreaterThan(keys.indexOf('BEFORE_EVIDENCE'))
-    expect(keys.indexOf('IN_PROGRESS')).toBeGreaterThan(keys.indexOf('RISK_ASSESSMENT'))
+    // The site check, the safety check and the before photos are one on-site check.
+    for (const merged of ['SITE_INSPECTION', 'RISK_ASSESSMENT', 'COMPLETION_REVIEW']) expect(keys).not.toContain(merged)
     const labels = stages('ASSIGNED', { checksBeforeStart: true }, {}).map((step) => step.label)
     expect(new Set(labels).size).toBe(labels.length)
   })
@@ -92,6 +90,8 @@ describe('field job step order', () => {
   it('the file picker lists the steps in the order they happen, with one Job started', () => {
     const values = STAGE_FILE_STEPS.map((step) => step.value)
     expect(values.indexOf('IN_PROGRESS')).toBeGreaterThan(values.indexOf('BEFORE_EVIDENCE'))
+    expect(values).not.toContain('SITE_INSPECTION')
+    expect(values).not.toContain('RISK_ASSESSMENT')
     expect(values.indexOf('ATTENDANCE_REPORT')).toBeGreaterThan(values.indexOf('ACKNOWLEDGED'))
     expect(values).not.toContain('WORK')
     expect(new Set(values).size).toBe(values.length)

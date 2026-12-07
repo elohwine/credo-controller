@@ -26,7 +26,10 @@ import { ensureExecutableWorkflow } from '../src/services/workflow/materialize'
 import { workflowHandoffService } from '../src/services/workflow/WorkflowHandoffService'
 import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/components/finance/financeStages'
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
-import { workerMayAddFiles } from '../src/config/stageAttachment'
+import { attendanceReportOf, workerMayAddFiles } from '../src/config/stageAttachment'
+import { workflowRunRepository } from '../src/persistence/WorkflowRunRepository'
+import { buildJobAuditTrail as buildPortalTrail } from '../credo-ui/portal/components/finance/jobAuditTrail'
+import { buildJobAuditTrail as buildMobileTrail } from '../credo-ui/mobile/lib/jobAuditTrail'
 import { stageProofService } from '../src/services/ssi/StageProofService'
 import { FieldExecutionActions } from '../src/services/workflow/actions/FieldExecutionActions'
 import { FieldExecutionProofTemplate } from '../src/services/workflow/templates'
@@ -512,7 +515,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     // 7. Customer sign-off needs the sign-off person's wallet proof (server-verified).
     const unproven = await workflowService.resumeWorkflow(runId, { receiverId: 'customer-1' })
     expect(unproven.status).toBe('failed')
-    expect(unproven.error).toMatch(/wallet proof/)
+    expect(unproven.error).toMatch(/staff card/)
     DatabaseManager.getDatabase()
       .prepare(`UPDATE workflow_runs SET status = 'paused', error = NULL WHERE id = ?`)
       .run(runId)
@@ -564,7 +567,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(runStatus(runId).status).toBe('completed')
     expect(state.evidenceReceipt?.evidenceHash).toBe('hash-receipt')
     expect(state.ack?.status).toBe('acknowledged')
-    expect(state.ack?.receiverId).toBe('customer-1')
+    expect(state.ack?.receiverId).toBe(workerUserId)
     expect(state.payment?.status).toBe('triggered')
     expect(state.receipt?.status).toBe('issued')
     expect(state.reconciliation?.status).toBe('awaiting_payment')
@@ -796,7 +799,7 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
     expect(childRuns(runId)).toHaveLength(0)
   })
 
-  test('the worker closes a job already waiting for a review, including a store order', async () => {
+  test('a job at the close waits for the worker staff card, including a store order', async () => {
     const org = seedOrganization({ name: 'Worker Close Co' })
     addRole(org.organizationId, 'Field Worker')
     const workerUserId = `worker-close-${Date.now()}`
@@ -840,14 +843,14 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       photoUri: 'a.jpg',
       gps: '-17.8,31.0',
     })
-    expect(runState(runId).pauseReason).toBe('await_completion_review')
+    // No separate work review: the job goes straight to the worker's staff-card close.
+    expect(runState(runId).pauseReason).toBe('await_acknowledgement')
     await expect(FieldExecutionActions.closeByWorker(runId, `not-${workerUserId}`)).rejects.toThrow(/worker on this job/)
     const closed = await FieldExecutionActions.closeByWorker(runId, workerUserId)
     const state = runState(runId)
-    expect(state.checkpoints?.completion_review?.status).toBe('completed')
-    expect(state.ack).toMatchObject({ status: 'acknowledged', receiverId: workerUserId })
-    expect(closed.pauseReason).toBe('await_attendance_report')
-    expect(state.pauseReason).toBe('await_attendance_report')
+    expect(state.checkpoints?.completion_review?.status).toBe('waived')
+    expect(state.ack).toBeUndefined()
+    expect(closed).toMatchObject({ pauseReason: 'await_acknowledgement', needsStaffCard: true })
   })
 })
 
@@ -1380,12 +1383,109 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
     expect(childRuns(runId)).toHaveLength(1)
   })
 
-  test('the assigned worker signs off when nobody is named; a named person still signs', async () => {
+  test('the assigned worker closes the job, even when another person was named for the receipt', async () => {
     const unnamed = await finishWork('PO-WORKER-SIGNS')
     expect(stageProofService.namedPersonOnRun(unnamed, 'acknowledge_execution')).toBe(worker)
 
     const named = await finishWork('PO-NAMED-SIGNS', { receiverId: 'store-manager-1' })
-    expect(stageProofService.namedPersonOnRun(named, 'acknowledge_execution')).toBe('store-manager-1')
+    expect(stageProofService.namedPersonOnRun(named, 'acknowledge_execution')).toBe(worker)
+  })
+
+  describe('contractor attendance report tick before the staff-card close', () => {
+    const poCode = 'https://forms.example.com/attendance/PO-1'
+    const withCode = (runId: string, qrText?: string) => {
+      const run = workflowRunRepository.findRunById(runId)!
+      workflowRunRepository.updateRun(runId, {
+        input: {
+          ...(run.input as Record<string, unknown>),
+          sourceAttachments: [
+            { id: 'po-1', filename: 'PO.pdf', mediaType: 'application/pdf', ...(qrText ? { qrText } : {}) },
+          ],
+        },
+      })
+    }
+
+    test('with a saved code the worker must tick; nobody else can tick for them', async () => {
+      const runId = await finishWork('PO-TICK-1')
+      withCode(runId, poCode)
+      const run = () => workflowRunRepository.findRunById(runId)!
+      expect(attendanceReportOf(run().output, run().input)).toMatchObject({
+        hasOrder: true,
+        code: poCode,
+        isWebAddress: true,
+        tickRequired: true,
+      })
+
+      expect(() => FieldExecutionActions.tickAttendanceReport(runId, org.ownerUserId, true)).toThrow(/worker on this job/)
+      expect(() => FieldExecutionActions.assertAttendanceReportDone(run())).toThrow(/tick that you have done it/)
+
+      const refused = await workflowService.resumeWorkflow(runId, signOff('vp-tick-1'))
+      expect(refused.status).toBe('failed')
+      expect(refused.error).toMatch(/attendance report/)
+      DatabaseManager.getDatabase()
+        .prepare(`UPDATE workflow_runs SET status = 'paused', error = NULL WHERE id = ?`)
+        .run(runId)
+
+      const ticked = FieldExecutionActions.tickAttendanceReport(runId, worker, true)
+      expect(ticked.done).toMatchObject({ done: true, by: worker })
+      expect(attendanceReportOf(run().output, run().input).done?.by).toBe(worker)
+      expect(() => FieldExecutionActions.assertAttendanceReportDone(run())).not.toThrow()
+      // The store's emailed report is a different record and stays untouched.
+      expect(runState(runId).attendanceReport?.receivedAt).toBeUndefined()
+
+      FieldExecutionActions.tickAttendanceReport(runId, worker, false)
+      expect(attendanceReportOf(run().output, run().input).done).toBeUndefined()
+      expect(() => FieldExecutionActions.assertAttendanceReportDone(run())).toThrow()
+
+      FieldExecutionActions.tickAttendanceReport(runId, worker, true)
+      await workflowService.resumeWorkflow(runId, signOff('vp-tick-2'))
+      expect(runState(runId).ack?.status).toBe('acknowledged')
+    })
+
+    test('a purchase order without a saved code needs no tick', async () => {
+      const runId = await finishWork('PO-TICK-NONE')
+      withCode(runId, undefined)
+      const run = workflowRunRepository.findRunById(runId)!
+      expect(attendanceReportOf(run.output, run.input)).toMatchObject({ hasOrder: true, tickRequired: false })
+      expect(FieldExecutionActions.tickAttendanceReport(runId, worker, true)).toEqual({ tickRequired: false })
+      expect(() => FieldExecutionActions.assertAttendanceReportDone(run)).not.toThrow()
+    })
+
+    test('the view reads a code that is not a web address and a job with no order', () => {
+      const plain = attendanceReportOf({}, { sourceAttachments: [{ filename: 'a.pdf', qrText: 'ATT-12345' }] })
+      expect(plain).toMatchObject({ code: 'ATT-12345', isWebAddress: false, tickRequired: true })
+      const none = attendanceReportOf({}, { sourceAttachments: [{ filename: 'photo.jpg', mediaType: 'image/jpeg' }] })
+      expect(none).toMatchObject({ hasOrder: false, tickRequired: false })
+      const added = attendanceReportOf(
+        { stageAttachments: [{ id: 'x', stage: 'ASSIGNED', fileUri: 'data:x', purpose: 'po', mimeType: 'application/pdf', qrText: poCode }] },
+        {},
+      )
+      expect(added.code).toBe(poCode)
+    })
+
+    test('the close row tells the office whether the worker ticked, on both apps', () => {
+      const base = {
+        workflowStage: 'EVIDENCE_CAPTURED',
+        pauseReason: 'await_acknowledgement',
+        assignment: { assigneeId: worker },
+        workflowInput: { sourceAttachments: [{ filename: 'PO.pdf', qrText: poCode }] },
+      }
+      const run = (extra: Record<string, unknown>) => ({
+        id: 'r',
+        status: 'paused',
+        input: base.workflowInput,
+        output: { ...base, ...extra },
+      })
+      for (const build of [buildPortalTrail, buildMobileTrail]) {
+        const waiting = build(run({}) as any, []).steps.find((step) => step.id === 'signoff')!
+        expect(waiting.details.join(' ')).toContain('not ticked yet by the worker')
+        const ticked = build(
+          run({ attendanceReportTick: { done: true, by: worker, at: '2026-12-07T10:00:00.000Z' } }) as any,
+          [],
+        ).steps.find((step) => step.id === 'signoff')!
+        expect(ticked.details.join(' ')).toContain('the worker ticked that it is completed')
+      }
+    })
   })
 
   test('the worker may add photos until the job is signed off, not after', async () => {

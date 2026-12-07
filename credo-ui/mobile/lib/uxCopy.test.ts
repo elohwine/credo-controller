@@ -74,7 +74,7 @@ describe('ux copy helpers', () => {
         workflowStage: 'ACKNOWLEDGED',
         actionLabel: 'Open',
       }),
-    ).toBe('Signed off')
+    ).toBe('Closed by the worker')
   })
 
   it('uses Job Card wording for field execution items when there is no explicit stage label', () => {
@@ -110,7 +110,7 @@ describe('describeAuditEvent', () => {
 
   it('says which proof step was asked for and shared', () => {
     expect(describeAuditEvent({ path: '/workflows/runs/f9c1/proof/request', requestSummary: { stage: 'acknowledgement' } }).title)
-      .toBe('Asked for proof: sign-off')
+      .toBe('Asked for proof: close of the job')
     expect(describeAuditEvent({ path: '/workflows/runs/f9c1/proof/complete', requestSummary: { stage: 'site_inspection' } }).title)
       .toBe('Proof shared: site inspection')
   })

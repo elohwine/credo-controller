@@ -25,14 +25,14 @@ describe('Home workflow attention previews', () => {
         title: 'Workflow action',
         claims: { stageAction: 'assess_risk', reference: 'FR-123', orgName: 'Demo Org' },
       }),
-    ).toMatchObject({ title: 'Safety check · FR-123', summary: 'Demo Org', route: '/inbox?item=safety-offer' })
+    ).toMatchObject({ title: 'Do the on-site check · FR-123', summary: 'Demo Org', route: '/inbox?item=safety-offer' })
   })
 
   test('distinguishes two actions from the same organisation', () => {
     const arrival = workflowAttentionPreview({ claims: { stageAction: 'confirm_arrival', orgName: 'Demo Org' } })
     const signoff = workflowAttentionPreview({ claims: { stageAction: 'acknowledge_execution', orgName: 'Demo Org' } })
     expect(arrival.title).toBe('Confirm arrival')
-    expect(signoff.title).toBe('Sign off job')
+    expect(signoff.title).toBe('Close the job')
     expect(arrival.route).toBe('/inbox')
   })
 })

@@ -374,6 +374,51 @@ export function roleFallbackFor(workflowType: string, stageAction: string): stri
 const OWNER_FALLBACK = ['owner', 'admin']
 
 /**
+ * Steps of a field job that the worker on the job does, closing it included. Nobody stands in
+ * for them, not a role and not an owner or admin: the worker is there. A person the organisation
+ * chose for the site check still does it.
+ */
+const FIELD_JOB_WORKER_STAGES = new Set([
+  'confirm_arrival',
+  'inspect_site',
+  'assess_risk',
+  'start_job',
+  'capture_evidence',
+  'review_completion',
+  'acknowledge_execution',
+])
+
+/** Closing a field job. The work review and the sign-off are one step, done by the worker on the job. */
+const FIELD_JOB_CLOSE_STAGES = new Set(['review_completion', 'acknowledge_execution'])
+
+/**
+ * Field-job steps that belong to the worker on the job and nobody else: the close. "Who does what"
+ * cannot hand it to another person, and no owner, admin or role stands in. The on-site check is the
+ * worker's too, enforced on the job itself (`RunAccessPolicy`); its stage actions stay resolvable here
+ * because the standalone site-inspection request type routes to the same action.
+ */
+const FIELD_JOB_WORKER_ONLY_STAGES = FIELD_JOB_CLOSE_STAGES
+
+function isFieldJobType(workflowType: string): boolean {
+  return workflowActorTypeCandidates(workflowType).includes('field_execution_fept')
+}
+
+/** A step of a field job that only the worker on it (or a person chosen for that step) does. */
+export function isFieldJobWorkerStage(workflowType: string, stageAction: string): boolean {
+  return isFieldJobType(workflowType) && FIELD_JOB_WORKER_STAGES.has(normalize(stageAction))
+}
+
+/** The step that closes a field job: only the worker on the job, with their staff card. */
+export function isFieldJobCloseStage(workflowType: string, stageAction: string): boolean {
+  return isFieldJobType(workflowType) && FIELD_JOB_CLOSE_STAGES.has(normalize(stageAction))
+}
+
+/** A field-job step only the worker on the job does: the close. */
+export function isFieldJobWorkerOnlyStage(workflowType: string, stageAction: string): boolean {
+  return isFieldJobType(workflowType) && FIELD_JOB_WORKER_ONLY_STAGES.has(normalize(stageAction))
+}
+
+/**
  * Money steps outside purchase requests reuse the purchase-request money setup.
  *
  * An organization sets who approves and who releases money once (Who does what →
@@ -1059,12 +1104,19 @@ export class OrgWorkflowActorService {
     const workflowType = normalize(input.workflowType)
     const stageAction = normalize(input.stageAction)
 
+    // The on-site check and the close of a field job are the worker's on that job. The job names
+    // them; the organisation's table never names an owner, an admin or anyone else for them.
+    if (isFieldJobWorkerOnlyStage(workflowType, stageAction)) return { role: 'unassigned', mode: 'unassigned' }
+
     const configured = this.resolveConfigured(orgTenantId, workflowType, stageAction)
     // A borrowed money step (job payment, supplier payment, and the rest) may name a person.
     // A role with nobody named is not an override: use who releases the money, then If nobody is chosen.
     const unnamedRole =
       configured?.mode === 'configured_role' && OrgWorkflowActorService.borrowedMoneyStep(workflowType, stageAction)
     if (configured && !unnamedRole) return configured
+
+    // The worker is picked on the job. No main person, backup list, role or owner stands in for them.
+    if (isFieldJobWorkerStage(workflowType, stageAction)) return { role: 'unassigned', mode: 'unassigned' }
 
     // The organisation's main person for this kind of work covers every workflow and request.
     const policy = this.getPolicy(orgTenantId)
@@ -1181,6 +1233,8 @@ export class OrgWorkflowActorService {
    *  - configured: they are the person the organisation chose for the step;
    *  - role: the step belongs to a role and they hold it (supervisor, owner, …);
    *  - admin: an owner or admin standing in.
+   * A field job's worker steps, closing it included, have no role or owner stand-in, and its
+   * on-site check and close are the worker's on the job only.
    */
   public mayAct(input: ResolveOrgWorkflowActorInput & { userId: string; namedUserId?: string }): {
     allowed: boolean
@@ -1190,7 +1244,15 @@ export class OrgWorkflowActorService {
     if (!userId) return { allowed: false }
     const named = normalizeId(input.namedUserId)
     if (named && named === userId) return { allowed: true, why: 'named' }
+    const workerStep = isFieldJobWorkerStage(input.workflowType, input.stageAction)
+    if (workerStep && isFieldJobWorkerOnlyStage(input.workflowType, input.stageAction)) return { allowed: false }
     const resolved = this.resolveActor(input)
+    if (
+      workerStep &&
+      (resolved.mode === 'owner_fallback' || resolved.mode === 'role_fallback' || resolved.mode === 'unassigned')
+    ) {
+      return { allowed: false }
+    }
     if (resolved.userId && normalizeId(resolved.userId) === userId) {
       return { allowed: true, why: OrgWorkflowActorService.resolvedByRole(resolved) ? 'role' : 'configured' }
     }
@@ -1204,7 +1266,7 @@ export class OrgWorkflowActorService {
     if (this.roleStandIns(input.orgTenantId, resolved).some((member) => normalizeId(member.userId) === userId)) {
       return { allowed: true, why: 'role' }
     }
-    if (member && OWNER_FALLBACK.includes(normalize(member.role))) return { allowed: true, why: 'admin' }
+    if (!workerStep && member && OWNER_FALLBACK.includes(normalize(member.role))) return { allowed: true, why: 'admin' }
     return { allowed: false }
   }
 

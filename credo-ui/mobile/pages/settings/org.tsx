@@ -237,7 +237,7 @@ function humanizeKey(value?: string): string {
 function shortStepTitle(stageAction: string, title?: string): string {
   const action = stageAction.toLowerCase();
   if (action.includes('assign_field')) return 'Who does the job';
-  if (action.includes('inspect')) return 'Site check';
+  if (action.includes('inspect') || action.includes('assess_risk')) return 'On-site check';
   if (action.includes('review')) return 'Work review';
   if (action.includes('remittance')) return 'Money received';
   if (action.includes('acknowledge')) return 'Customer sign-off';
@@ -248,6 +248,12 @@ function shortStepTitle(stageAction: string, title?: string): string {
   if (action.includes('finance_approve')) return 'Finance approval';
   if (action.includes('approve')) return 'Approval';
   return (title || '').replace(/\s*\([^)]*\)/g, '').trim() || 'Step';
+}
+
+/** A job's own steps, all done by the worker chosen on the job. */
+function jobStepTitle(stageAction: string, title?: string): string {
+  if (stageAction === 'review_completion' || stageAction === 'acknowledge_execution') return 'Close the job (staff card)';
+  return shortStepTitle(stageAction, title);
 }
 
 function isPurchaseRequests(workflow: { workflowType: string }): boolean {
@@ -2392,6 +2398,8 @@ export default function OrgSettingsPage() {
                         'confirm_arrival',
                         'start_job',
                         'capture_evidence',
+                  'review_completion',
+                  'acknowledge_execution',
                       ]);
                       const assignHere = own.filter(
                         (stage) => !stage.askedOnFirstUse && !(onTheJob && chosenOnTheJob.has(stage.stageAction)),
@@ -2430,9 +2438,9 @@ export default function OrgSettingsPage() {
                                   Who goes out is chosen on each job. There is no default field worker.
                                   {namedOnTheJob.length > 0 ? ` Set here: ${namedOnTheJob.join('. ')}.` : ''}
                                 </Text>
-                                {jobSteps.map((stage) => (
-                                  <Text key={stage.stageAction} size="xs">
-                                    {shortStepTitle(stage.stageAction, stage.title)} · Chosen on each job
+                                {[...new Set(jobSteps.map((stage) => jobStepTitle(stage.stageAction, stage.title)))].map((step) => (
+                                  <Text key={step} size="xs">
+                                    {step} · Chosen on each job
                                   </Text>
                                 ))}
                               </Stack>

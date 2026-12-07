@@ -866,9 +866,9 @@ export class StageProofService {
   }
 
   /**
-   * The person one job names for a step, when it names one: the sign-off person chosen when
-   * the job was created, or the worker it was assigned to. Their staff card does not have to
-   * list that step; being named on the job is what gives it to them.
+   * The person one job names for a step, when it names one: the worker it was assigned to (who
+   * also closes a field job), the payee, or the person named to confirm a delivery. Their staff
+   * card does not have to list that step; being named on the job is what gives it to them.
    */
   namedPersonOnRun(runId: unknown, stageAction: string): string | undefined {
     const id = String(runId || '').trim()
@@ -889,24 +889,13 @@ export class StageProofService {
       }
       return undefined
     }
-    if (stage === 'acknowledge_execution') {
-      const chosen = pick(saved.receiverId, input.receiverId)
-      if (chosen) return chosen
-      // A field job with nobody chosen to sign it off and no sign-off person in Workflow Actors:
-      // the worker it was assigned to signs it off. A named person or configured person still signs.
-      if (!/fept|field[-_]execution/i.test(String(run?.workflowId || ''))) return undefined
-      try {
-        const configured = orgWorkflowActorService.resolveActor({
-          orgTenantId: String(run?.tenantId || ''),
-          workflowType: 'field_execution_fept',
-          stageAction: stage,
-        })
-        if (configured.mode !== 'owner_fallback' && configured.mode !== 'unassigned') return undefined
-      } catch {
-        return undefined
-      }
+    const fieldJob = /fept|field[-_]execution/i.test(String(run?.workflowId || ''))
+    // A field job is closed by the worker on it, with their staff card. The work review and the
+    // sign-off are that one step; a sign-off person named on the job does not take it over.
+    if (fieldJob && (stage === 'acknowledge_execution' || stage === 'review_completion')) {
       return pick(state.assignment?.assigneeId, saved.assigneeId, input.assigneeUserId, input.assigneeId)
     }
+    if (stage === 'acknowledge_execution') return pick(saved.receiverId, input.receiverId)
     if (stage === 'trigger_payout') return pick(saved.payoutUserId, input.payoutUserId)
     if (['assign_field_worker', 'start_job', 'confirm_arrival', 'capture_evidence', 'assess_risk'].includes(stage)) {
       return pick(state.assignment?.assigneeId, saved.assigneeId, input.assigneeUserId, input.assigneeId)

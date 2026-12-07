@@ -130,18 +130,19 @@ export function fieldJobCategory(job: FieldJobRunLike): FieldJobCategory {
  * The job board, the job drawer and the phone lists all read this one map.
  */
 export const FIELD_JOB_WAITING_LABEL: Record<string, string> = {
-  await_site_inspection: 'Site inspection',
-  await_risk_assessment: 'Worker safety check',
+  // One on-site check: the site check, the safety check and the before photos.
+  await_site_inspection: 'On-site check',
+  await_risk_assessment: 'On-site check',
   await_assignment: 'Someone to be chosen for the job',
   await_worker_start: 'Worker to start',
   await_arrival: 'Worker arrival',
-  await_evidence_before: 'Before photos',
+  await_evidence_before: 'On-site check',
   await_evidence_concealed: 'Photo before work is covered',
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
-  await_completion_review: 'Work review',
-  await_attendance_report: 'Contractor attendance report (signed off)',
-  await_acknowledgement: 'Sign-off',
+  await_completion_review: 'Worker to close the job',
+  await_attendance_report: 'Completion email (attendance report)',
+  await_acknowledgement: 'Worker to close the job',
   await_job_price: 'The price for the client',
   await_payout_release: 'Worker payout',
 }

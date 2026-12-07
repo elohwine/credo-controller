@@ -35,6 +35,7 @@ const FIELD_STEP_EXPLANATION: Record<string, string> = {
   'Add photos': 'Take the photos the job asks for (before or after the work). Each photo is saved on the phone first, so a bad signal does not lose it.',
   'Add receipts': 'Photograph the receipts for materials you bought so they can be paid back.',
   'Review work': 'Check the photos and notes from the worker and accept the work or send it back.',
+  'Close the job': 'The worker on the job confirms with their staff card that the work is finished. The completion email then marks it done.',
   'Sort out the safety hold': 'The worker stopped because the site was not safe. Fix the problem, then mark it resolved so the worker can carry on.',
   'Sign off job': 'Confirm the job is finished so payment can go ahead.',
   'Release worker payout': 'Pay the worker for the finished job.',
