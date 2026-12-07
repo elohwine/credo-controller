@@ -70,17 +70,37 @@ function stageLines(step: AuditStep, extra: string[] = []): string[] {
     return lines;
 }
 
-function packFiles(trail: JobAuditTrail) {
+/** The documents in the evidence pack. The invoice, the PO and the PDFs the job's email brought also go on their own with the invoice email. */
+export function jobPackFiles(trail: JobAuditTrail) {
     return (trail.added || []).flatMap((file) => {
         const item = file.item
         if (!item.href && !item.intakeFile) return []
+        const invoice = file.stage === 'CLIENT_INVOICE' || file.purpose === 'outside_invoice'
         return [{
             name: item.label,
-            step: file.stage === 'CLIENT_INVOICE' ? 'Client invoice' : 'Attachment from the email',
+            step: invoice ? 'Client invoice' : 'Attachment from the email',
             src: item.href,
             intake: item.intakeFile,
+            attach: invoice || file.purpose === 'po' || (file.purpose === 'email' && /\.pdf$/i.test(item.label)),
         }]
     })
+}
+
+function auditRowsFor(trail: JobAuditTrail) {
+    return auditTableRows(trail).map((row) => ({
+        step: row.event,
+        at: when(row.at),
+        status: STATUS_WORDS[row.status].label,
+        person: row.person || '',
+        evidence: row.evidence.map((item) => item.label).join('; '),
+        confirmation: row.confirmation || '',
+        details: row.details.join('; '),
+    }));
+}
+
+/** The audit table as CSV: in the evidence pack and the invoice email. */
+export function auditCsvFor(trail: JobAuditTrail): string {
+    return csvFrom(AUDIT_HEADERS, auditRowsFor(trail).map((row) => [row.step, row.at, row.status, row.person, row.evidence, row.confirmation, row.details]));
 }
 
 export default function JobAuditTrailPanel({ trail, compact = false, embedded = false, subject: subjectProp, defaultView = 'timeline', showSteps = true, loadPackFile }: { trail: JobAuditTrail; compact?: boolean; embedded?: boolean; /** Overrides the trail's own subject. */ subject?: AuditSubject; /** A job's History opens on the table; its Details tab already shows the steps as a timeline. */ defaultView?: 'timeline' | 'table'; /** History leaves the step list off. Details already shows it. */ showSteps?: boolean; /** Loads an emailed file into the evidence pack. */ loadPackFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string> }) {
@@ -100,18 +120,10 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
     const [fileBusy, setFileBusy] = useState<'photo' | 'pack' | null>(null);
     const [fileNote, setFileNote] = useState<{ color: 'red' | 'dimmed'; text: string } | null>(null);
     const photoCount = evidencePhotos(trail).length;
-    const fileCount = packFiles(trail).length;
+    const fileCount = jobPackFiles(trail).length;
 
-    const auditRows = () => tableRows.map((row) => ({
-            step: row.event,
-            at: when(row.at),
-            status: STATUS_WORDS[row.status].label,
-            person: row.person || '',
-            evidence: row.evidence.map((item) => item.label).join('; '),
-            confirmation: row.confirmation || '',
-            details: row.details.join('; '),
-        }));
-    const auditCsv = () => csvFrom(AUDIT_HEADERS, auditRows().map((row) => [row.step, row.at, row.status, row.person, row.evidence, row.confirmation, row.details]));
+    const auditRows = () => auditRowsFor(trail);
+    const auditCsv = () => auditCsvFor(trail);
 
     const downloadAudit = (format: 'csv' | 'json') => {
         const rows = auditRows();
@@ -140,7 +152,7 @@ export default function JobAuditTrailPanel({ trail, compact = false, embedded = 
         setFileBusy('pack');
         setFileNote(null);
         try {
-            const pack = await buildEvidencePack({ ...trail, files: packFiles(trail) }, auditCsv(), fetch, loadPackFile);
+            const pack = await buildEvidencePack({ ...trail, files: jobPackFiles(trail) }, auditCsv(), fetch, loadPackFile);
             const name = exportFileName(`${trail.reference || subject}-evidence`, 'zip');
             await saveBinaryExport(name, EXPORT_MIME.zip, pack.bytes, () => bytesToBase64(pack.bytes));
             setFileNote(pack.missing.length

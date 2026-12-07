@@ -76,6 +76,21 @@ function extraEvidenceAttachments(raw: unknown): Array<Record<string, unknown>> 
 /** A booked job waiting for an owner or admin to choose who does it. */
 export const AWAIT_ASSIGNMENT = 'await_assignment'
 
+/**
+ * Steps the person on the job does. A job whose worker is removed while it waits at one of these goes
+ * back to the office to choose someone; the step is kept and the next worker carries on from it.
+ */
+const WORKER_PAUSES = new Set([
+  'await_worker_start',
+  'await_arrival',
+  'await_site_inspection',
+  'await_risk_assessment',
+  'await_evidence_before',
+  'await_evidence_concealed',
+  'await_evidence_after',
+  'await_evidence_receipt',
+])
+
 function positiveAmount(value: unknown): boolean {
   const amount = Number(value)
   return Number.isFinite(amount) && amount > 0
@@ -2172,11 +2187,11 @@ export class FieldExecutionActions {
    * it opens the job in Operations → Jobs, where "Move job" picks the worker.
    * The cards go through the wallet inbox, so WhatsApp follows the person's notification choices.
    */
-  private static notifyJobNeedsAssignee(context: WorkflowActionContext): void {
+  private static notifyJobNeedsAssignee(context: WorkflowActionContext, removed?: { workerName?: string }): void {
     if (!context.runId || !context.tenantId) return
     const input = context.input || {}
     // Jobs brought in from the old system arrive in bulk; they wait on the Jobs list as unassigned.
-    if (input.sourceType === 'import') return
+    if (input.sourceType === 'import' && !removed) return
     const ref = input.reference || input.poNumber || context.runId
     const practice = input.practice === true || input.practice === 1
     const who = String(input.clientName || '').trim() || 'A customer'
@@ -2184,12 +2199,14 @@ export class FieldExecutionActions {
     const when = String(input.scheduledDate || '').trim()
     const how =
       input.sourceType === 'email' ? 'sent this job by email' : input.sourceType === 'manual' ? 'has a new job' : 'booked this job'
-    const body = practice
-      ? 'This is a practice job. Nothing is billed or paid. Open it and choose who does it.'
-      : [
-          `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}.`,
-          'Open it and choose who does it.',
-        ].join(' ')
+    const body = removed
+      ? `${removed.workerName || 'The worker'} was taken off this job${where ? ` at ${where}` : ''}. Open it and choose who does it. It carries on from the step it was waiting at.`
+      : practice
+        ? 'This is a practice job. Nothing is billed or paid. Open it and choose who does it.'
+        : [
+            `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}.`,
+            'Open it and choose who does it.',
+          ].join(' ')
     const admins = orgWorkflowActorService
       .listOrgMembers(context.tenantId)
       .filter((member) => ['owner', 'admin'].includes(String(member.role || '').toLowerCase()) && member.walletTenantId)
@@ -2202,7 +2219,7 @@ export class FieldExecutionActions {
           stageAction: 'assign_field_worker',
           sourceId: context.runId,
           assigneeUserId: admin.userId,
-          title: `${practice ? 'Practice · ' : ''}New job ${ref}: choose who does it`,
+          title: `${practice ? 'Practice · ' : ''}${removed ? 'Job' : 'New job'} ${ref}: choose who does it`,
           body,
           amount: typeof input.amount === 'number' && input.amount > 0 ? input.amount : undefined,
           extraMetadata: {
@@ -2225,10 +2242,14 @@ export class FieldExecutionActions {
     }
   }
 
-  /** True when the run is a booked job still waiting for its first worker. */
+  /**
+   * True when the run is a booked job still waiting for its first worker. A job whose worker was
+   * removed also waits for someone, but it keeps its step: `Move job` hands it on from there.
+   */
   public static isAwaitingAssignment(runId: string): boolean {
     const run = workflowRunRepository.findRunById(runId)
-    return Boolean(run && run.status === 'paused' && (run.output as any)?.pauseReason === AWAIT_ASSIGNMENT)
+    const state = (run?.output || {}) as Record<string, any>
+    return Boolean(run && run.status === 'paused' && state.pauseReason === AWAIT_ASSIGNMENT && !state.unassigned?.pauseReason)
   }
 
   /**
@@ -2339,6 +2360,11 @@ export class FieldExecutionActions {
       throw new Error('That person is not an active member with a wallet in this organization')
     }
 
+    // A job whose worker was removed waits for someone at the step it was on; the next worker carries on from it.
+    if (state.pauseReason === AWAIT_ASSIGNMENT && state.unassigned?.pauseReason) {
+      state.pauseReason = state.unassigned.pauseReason
+      delete state.unassigned
+    }
     const previous = state.assignment?.assigneeId
     if (previous === member.userId) {
       // The job already belongs to this person. Say so, so the screen can tell the office instead of
@@ -2473,8 +2499,14 @@ export class FieldExecutionActions {
     if (['COMPLETED', 'CANCELLED', 'REVOKED'].includes(stage)) {
       throw new Error(`A ${stage.toLowerCase()} job cannot be unassigned`)
     }
+    const workflowInput = (state.workflowInput && typeof state.workflowInput === 'object' ? state.workflowInput : {}) as Record<string, any>
     const previousAssigneeId = explicitAssignee(
-      state.assignment?.assigneeId || state.jobActors?.assigneeId || run.input?.assigneeUserId || run.input?.assigneeId,
+      state.assignment?.assigneeId ||
+        state.jobActors?.assigneeId ||
+        state.assigneeId ||
+        workflowInput.assigneeId ||
+        run.input?.assigneeUserId ||
+        run.input?.assigneeId,
     )
     if (!previousAssigneeId) {
       return { workflowStage: state.workflowStage, pauseReason: state.pauseReason, unchanged: true }
@@ -2493,10 +2525,22 @@ export class FieldExecutionActions {
       const { assigneeId: _removed, ...jobActors } = state.jobActors
       state.jobActors = jobActors
     }
+    // Every copy of the worker on the job goes: the screens and the job list read the first one they find.
+    delete state.assigneeId
+    if (state.workflowInput && typeof state.workflowInput === 'object') {
+      const { assigneeId: _a, assigneeUserId: _u, assigneeWalletTenantId: _w, ...rest } = state.workflowInput
+      state.workflowInput = rest
+    }
     state.reassignments = [
       ...(Array.isArray(state.reassignments) ? state.reassignments : []),
       { from: previousAssigneeId, by: actedByUserId, at: now, stage, action: 'unassigned' },
     ]
+    // Waiting on the worker's own step: the job goes back to the office to choose someone, and keeps that step.
+    const backToOffice = WORKER_PAUSES.has(String(state.pauseReason || ''))
+    if (backToOffice) {
+      state.unassigned = { pauseReason: state.pauseReason, at: now, by: actedByUserId, from: previousAssigneeId }
+      state.pauseReason = AWAIT_ASSIGNMENT
+    }
 
     const input = { ...(run.input || {}) }
     delete input.assigneeId
@@ -2513,6 +2557,16 @@ export class FieldExecutionActions {
            AND (source_id = ? OR workflow_run_id = ? OR source_id LIKE ?) AND resolved_at IS NULL`,
       )
       .run(now, runId, runId, `${runId}:safety-resume:%`)
+
+    if (backToOffice) {
+      const worker = orgWorkflowActorService
+        .listOrgMembers(run.tenantId)
+        .find((member) => member.userId === previousAssigneeId)
+      FieldExecutionActions.notifyJobNeedsAssignee(
+        { runId, tenantId: run.tenantId, input: { ...input, ...(state.workflowInput || {}) }, state } as WorkflowActionContext,
+        { workerName: String(worker?.displayName || '').trim() || undefined },
+      )
+    }
 
     return {
       workflowStage: state.workflowStage,

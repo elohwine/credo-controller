@@ -36,6 +36,7 @@ import {
 } from '../../services/RunAccessPolicy'
 import { WORKER_FILE_STEPS, seesJobOffice, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
 import { type JobClientInvoice, type OutsideInvoiceInput } from '../../config/jobClientInvoice'
+import { type InvoiceEmailDraft, type InvoiceEmailInput, type InvoiceEmailRecord } from '../../config/jobInvoiceEmail'
 import {
   workflowAuditService,
   type WorkflowAuditFormat,
@@ -59,6 +60,7 @@ import { FieldExecutionActions } from '../../services/workflow/actions/FieldExec
 import { failedVisitReasonLabel, type FailedVisit } from '../../config/failedVisit'
 import type { JobSheetAnswer, JobSheetMaterial, JobSheetRecord, StoreSignature } from '../../config/jobSheet'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
+import { jobInvoiceEmailService } from '../../services/JobInvoiceEmailService'
 import { jobAuditLogService } from '../../services/JobAuditLogService'
 import { jobStatusLinkService } from '../../services/JobStatusLinkService'
 import { IdempotencyGuard } from '../../utils/IdempotencyGuard'
@@ -991,6 +993,52 @@ export class WorkflowController extends Controller {
         throw new StatusException('Only the office can record the invoice.', 403)
       }
       return fieldJobSheetService.recordClientInvoice(run.tenantId, runId, body || {}, callerUserId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /** The office's run, or why not. The invoicing email is the office's, like the invoice itself. */
+  private officeRun(runId: string, request: ExRequest, words: string) {
+    const user = (request as any).user || {}
+    const callerUserId = String(user.id || '')
+    const run = workflowRunRepository.findRunById(runId)
+    if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+      throw new StatusException('Run not found', 404)
+    }
+    const membership = membershipFor(run.tenantId, callerUserId)
+    if (callerUserId !== run.tenantId && !seesJobOffice(membership?.role)) throw new StatusException(words, 403)
+    return { run, callerUserId }
+  }
+
+  /** Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent. */
+  @Get('runs/{runId}/invoice-email')
+  @Security('jwt', ['tenant'])
+  public invoiceEmailDraft(@Path() runId: string, @Request() request: ExRequest): InvoiceEmailDraft | { error: string } {
+    try {
+      const { run } = this.officeRun(runId, request, 'Only the office can email the invoice.')
+      return jobInvoiceEmailService.draft(run.tenantId, runId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
+   * Email the invoice, the purchase order and the evidence pack from the jobs mailbox. The office only.
+   * The same `requestId` sends once.
+   */
+  @Post('runs/{runId}/invoice-email')
+  @Security('jwt', ['tenant'])
+  public async sendInvoiceEmail(
+    @Path() runId: string,
+    @Body() body: InvoiceEmailInput,
+    @Request() request: ExRequest,
+  ): Promise<(InvoiceEmailRecord & { alreadySent?: boolean }) | { error: string }> {
+    try {
+      const { run, callerUserId } = this.officeRun(runId, request, 'Only the office can email the invoice.')
+      return await jobInvoiceEmailService.send(run.tenantId, runId, body, callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

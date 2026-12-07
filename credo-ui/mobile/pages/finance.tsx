@@ -77,7 +77,6 @@ import {
   IconFileText,
   IconChevronDown,
   IconMapPin,
-  IconUser,
   IconPhoto,
   IconReceipt2,
   IconFiles,
@@ -104,7 +103,9 @@ import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
 import { captureOrganizationSwitchContext, isBoundTaskPath } from '../../shared/taskContext'
-import JobAuditTrailPanel from '@/components/shared/JobAuditTrailPanel'
+import JobAuditTrailPanel, { auditCsvFor, jobPackFiles } from '@/components/shared/JobAuditTrailPanel'
+import { invoiceEmailFiles } from '@/lib/evidencePack'
+import { InvoiceEmailSheet } from '../../shared/operations/InvoiceEmailSheet'
 import RecordActions from '@/components/shared/RecordActions'
 import type { RecordKind } from '../../shared/recordHistory'
 import { requestDecisionBlockText } from '../../shared/requestDecision'
@@ -225,6 +226,7 @@ import {
   holdCountWords,
   isSchoolFeeRun,
   jobGivenFeedback,
+  jobRemovedFeedback,
   moneyInKindWord,
   requisitionEventTitle,
   requisitionNextStep,
@@ -246,7 +248,20 @@ import JobPaymentPlanFields, { jobPaymentPlanBody } from '@/components/shared/Jo
 import { usePhoneOperations } from '@/lib/operations'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/operations/JobScheduleFields'
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
-import { FIELD_BRANCH_OPTIONS, FIELD_PRIORITY_OPTIONS, FIELD_PROBLEM_TYPES } from '../../shared/operations/jobOptions'
+import {
+  FIELD_BRANCH_OPTIONS,
+  FIELD_PRIORITY_OPTIONS,
+  FIELD_PROBLEM_TYPES,
+  JOB_ORDER_TYPES,
+  jobOrderTypeBadge,
+} from '../../shared/operations/jobOptions'
+import {
+  EMPTY_NEW_JOB_FILES,
+  NewJobFilesField,
+  attachNewJobFiles,
+  newJobFilesBody,
+  newJobFilesProblem,
+} from '../../shared/operations/NewJobFiles'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBoard } from '../../shared/operations/JobBoard'
@@ -644,9 +659,16 @@ function JobEvidenceTabs({
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
   const [editOpen, setEditOpen] = useState(false)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
+  const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
+  const loadPackFile = operations
+    ? async (file: { intakeId: string; attachmentId: string }) => {
+        const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
+        return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
+      }
+    : undefined
   const [tab, setTab] = useState<FieldJobTab>('details')
   useEffect(() => {
     setTab('details')
@@ -836,9 +858,16 @@ function JobEvidenceTabs({
                   ) : null,
                   CLIENT_INVOICE:
                     run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run) ? (
-                      <Button variant="light" radius="xl" mt={6} mih={48} onClick={() => setInvoiceOpen(true)}>
-                        {run.output?.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
-                      </Button>
+                      <Group gap="xs" mt={6}>
+                        <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceOpen(true)}>
+                          {run.output?.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                        </Button>
+                        {jobClientInvoiceOf(run.output)?.attachmentId && (
+                          <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceEmailOpen(true)}>
+                            Email the invoice
+                          </Button>
+                        )}
+                      </Group>
                     ) : null,
                 }}
               />
@@ -1088,14 +1117,7 @@ function JobEvidenceTabs({
               compact
               embedded
               showSteps={false}
-              loadPackFile={
-                operations
-                  ? async (file) => {
-                      const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
-                      return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
-                    }
-                  : undefined
-              }
+              loadPackFile={loadPackFile}
             />
           </Stack>
         </Tabs.Panel>
@@ -1139,6 +1161,20 @@ function JobEvidenceTabs({
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
+        />
+      )}
+      {canNote && operations && notify && run?.id && (
+        <InvoiceEmailSheet
+          opened={invoiceEmailOpen}
+          onClose={() => setInvoiceEmailOpen(false)}
+          surface="phone"
+          runId={String(run.id)}
+          api={operations}
+          makeFiles={() =>
+            invoiceEmailFiles({ ...auditTrail, files: jobPackFiles(auditTrail) }, auditCsvFor(auditTrail), fetch, loadPackFile)
+          }
+          notify={notify}
+          onSent={() => void onRefresh()}
         />
       )}
       {!detailsOnly && operations && notify && run?.id && (
@@ -2183,6 +2219,7 @@ export default function FinancePage() {
     setSelectedFieldRun(refreshed.data)
   }
   const [creatingFieldRun, setCreatingFieldRun] = useState(false)
+  const [fieldJobFiles, setFieldJobFiles] = useState(EMPTY_NEW_JOB_FILES)
   const [fieldRunForm, setFieldRunForm] = useState({
     storeNumber: '',
     branch: '',
@@ -2190,6 +2227,7 @@ export default function FinancePage() {
     vanId: '',
     callOut: false,
     poNumber: '',
+    orderType: 'reactive',
     problemType: '',
     description: '',
     clientName: '',
@@ -4352,6 +4390,11 @@ export default function FinancePage() {
 
   const handleCreateFieldRun = async () => {
     if (!fieldRunForm.amount) return
+    const filesProblem = newJobFilesProblem(fieldJobFiles)
+    if (filesProblem) {
+      feedback.error(filesProblem, { title: 'Check the files' })
+      return
+    }
 
     setCreatingFieldRun(true)
     try {
@@ -4377,6 +4420,8 @@ export default function FinancePage() {
         priority: fieldRunForm.priority,
         ...(fieldRunForm.branch.trim() ? { branch: fieldRunForm.branch.trim() } : {}),
         ...(fieldRunForm.problemType ? { problemType: fieldRunForm.problemType } : {}),
+        ...(fieldRunForm.orderType === 'ppm' ? { orderType: 'ppm' } : {}),
+        ...newJobFilesBody(fieldJobFiles),
         ...(fieldRunForm.vehicleReference.trim() ? { vehicleReference: fieldRunForm.vehicleReference.trim() } : {}),
         requireConcealedWorkPhoto: fieldRunForm.requireConcealedWorkPhoto,
         clientName: fieldRunForm.clientName.trim(),
@@ -4391,6 +4436,7 @@ export default function FinancePage() {
       }
 
       const res = await api.post(`/workflows/${workflowId}/execute`, body)
+      const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles)
 
       notifications.show({
         title: 'Job created',
@@ -4398,6 +4444,12 @@ export default function FinancePage() {
         color: 'teal',
         icon: <IconCheck size={16} />,
       })
+      if (attached.error) {
+        feedback.error(`The job was made. ${attached.error}. Add them from the job: Add a photo or file.`, {
+          title: 'Files not added',
+        })
+      }
+      setFieldJobFiles(EMPTY_NEW_JOB_FILES)
 
       setShowFieldRun(false)
       setFieldRunForm({
@@ -4407,6 +4459,7 @@ export default function FinancePage() {
         vanId: '',
         callOut: false,
         poNumber: '',
+        orderType: 'reactive',
         problemType: '',
         description: '',
         clientName: '',
@@ -4981,9 +5034,14 @@ export default function FinancePage() {
       if (data?.error) throw new Error(String(data.error))
 
       if (removingAssignment) {
-        feedback.success('The worker no longer has this job. Any issued assignment record has been revoked.', {
-          title: 'Assignment removed',
-        })
+        const previousId = String(
+          selectedFieldRun?.output?.assignment?.assigneeId ||
+            (selectedFieldRun?.output?.workflowInput || selectedFieldRun?.input || {}).assigneeId ||
+            '',
+        )
+        const previous = orgMembers.find((member) => member.userId === previousId)
+        const line = jobRemovedFeedback(previous ? personName(previous) : undefined, data)
+        feedback[line.tone](line.message, { title: line.title })
       } else {
         // Always say what happened: given out, moved, or already theirs. Silence looks like a failure.
         const firstAssignment = String(selectedFieldRun?.output?.pauseReason || '') === 'await_assignment'
@@ -8332,6 +8390,15 @@ export default function FinancePage() {
             required
           />
 
+          <Select
+            label="Order type"
+            description="PPM is planned preventive maintenance."
+            data={JOB_ORDER_TYPES}
+            value={fieldRunForm.orderType}
+            allowDeselect={false}
+            onChange={(orderType) => setFieldRunForm({ ...fieldRunForm, orderType: orderType || 'reactive' })}
+          />
+
           <TextInput
             label="PO No (if provided)"
             placeholder="e.g. PO-2026-004"
@@ -8526,6 +8593,8 @@ export default function FinancePage() {
             onChange={(val) => setFieldRunForm({ ...fieldRunForm, receiverId: val || 'stage-actor' })}
             data={[stageActorOption(fieldStageActors, FIELD_CHECKER_STAGE, orgMembers), ...fieldJobPeople]}
           />
+
+          <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" />
 
           <Button
             fullWidth
@@ -9071,9 +9140,10 @@ export default function FinancePage() {
               <WorkflowDetailBody
                 tour="job-sheet"
                 top={
-                  canReassign ? (
+                  run ? (
                     <JobAssignSection
                       phone
+                      canChange={canReassign}
                       firstAssignment={pauseReason === 'await_assignment' || !assigneeId}
                       currentName={assigneeId ? assigneeLabel || 'Someone on the team' : undefined}
                       options={reassignOptions}
@@ -9095,19 +9165,32 @@ export default function FinancePage() {
                     currency={currency}
                     emptyAmountText="No price yet"
                     lines={[]}
-                    footer={
-                      !['completed', 'reconciled', 'cancelled'].includes(String(run.status || '').toLowerCase()) ? (
-                        fieldJobPriority(run) === 'out_of_hours' ? (
-                          <Badge color="indigo" variant="light" mt="xs">
-                            Out of hours
-                          </Badge>
-                        ) : fieldJobUrgent(run) ? (
-                          <Badge color="red" variant="filled" mt="xs">
-                            Urgent
-                          </Badge>
-                        ) : undefined
-                      ) : undefined
-                    }
+                    footer={(() => {
+                      const open = !['completed', 'reconciled', 'cancelled'].includes(
+                        String(run.status || '').toLowerCase(),
+                      )
+                      const priorityBadge = !open ? null : fieldJobPriority(run) === 'out_of_hours' ? (
+                        <Badge color="indigo" variant="light">
+                          Out of hours
+                        </Badge>
+                      ) : fieldJobUrgent(run) ? (
+                        <Badge color="red" variant="filled">
+                          Urgent
+                        </Badge>
+                      ) : null
+                      const orderBadge = jobOrderTypeBadge(input)
+                      if (!priorityBadge && !orderBadge) return undefined
+                      return (
+                        <Group gap={6} mt="xs">
+                          {priorityBadge}
+                          {orderBadge && (
+                            <Badge color="credentis" variant="light">
+                              {orderBadge}
+                            </Badge>
+                          )}
+                        </Group>
+                      )
+                    })()}
                   />
                 }
                 sections={[
@@ -9553,17 +9636,6 @@ export default function FinancePage() {
                                   {`Read from ${input.documentSource.kind === 'hss_invoice' ? 'the HSS invoice' : 'the purchase order'} ${input.documentSource.file}${input.documentSource.accountNumber ? ` · Account ${input.documentSource.accountNumber}` : ''}`}
                                 </Text>
                               )}
-                            </Box>
-                            <Box>
-                              <Text size="sm" c="dimmed">
-                                Field worker
-                              </Text>
-                              <Group gap={6} wrap="nowrap">
-                                <IconUser size={16} />
-                                <Text size="sm">
-                                  {!assigneeId ? 'Nobody yet' : assigneeLabel || 'The person assigned'}
-                                </Text>
-                              </Group>
                             </Box>
                             <JobLinksEditor
                               api={phoneOperations}

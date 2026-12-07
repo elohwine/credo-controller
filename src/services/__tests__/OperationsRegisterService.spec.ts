@@ -277,6 +277,20 @@ describe('Stores, attendants and vans', () => {
     expect(choices.problemTypes).toContain('Plumbing')
   })
 
+  it('offers the cleaning types, matches the longest one in an email, and lists a PPM job as PPM', () => {
+    const choices = service.jobChoices(ORG)
+    expect(choices.problemTypes).toEqual(expect.arrayContaining(['Cleaning', 'High level cleaning', 'Litter picking']))
+    expect(service.matchProblemType(ORG, 'Please book high level cleaning of the canopy')).toBe('High level cleaning')
+    expect(service.matchProblemType(ORG, 'Litter picking around the car park')).toBe('Litter picking')
+    expect(service.matchProblemType(ORG, 'Cleaning after the shopfitters')).toBe('Cleaning')
+
+    addJob('RUN-PPM', { description: 'Quarterly gutter clean', orderType: 'ppm', problemType: 'High level cleaning' })
+    addJob('RUN-REACTIVE', { description: 'Leak under the sink' })
+    const jobs = service.listJobs(ORG)
+    expect(jobs.find((job) => job.runId === 'RUN-PPM')).toMatchObject({ orderType: 'ppm', problemType: 'High level cleaning' })
+    expect(jobs.find((job) => job.runId === 'RUN-REACTIVE')?.orderType).toBeUndefined()
+  })
+
   it('links an open job or waiting intake to a store, branch, van and site, and clears a link', () => {
     upsertContact({ orgTenantId: ORG, name: 'Spar Borrowdale', storeNumber: '1042' })
     const van = service.saveVan(ORG, 'owner', { registration: 'AEB 1234' })

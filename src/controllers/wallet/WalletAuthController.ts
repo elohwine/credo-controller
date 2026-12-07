@@ -89,6 +89,10 @@ interface InviteSummary {
   needsPhone?: boolean
   /** Invited by email only: the email signs them in, so the phone can be added later. */
   phoneOptional?: boolean
+  /** They already chose a PIN and are on the team. The link is a success, not a second signup. */
+  alreadySignedIn?: boolean
+  /** Country code of the invited number (or of the inviter, for an email invite) plus at most one digit. */
+  phoneCountryDigits?: string
 }
 
 interface AcceptInviteRequest {
@@ -501,7 +505,7 @@ export class WalletAuthController extends Controller {
   @Post('/invite/accept')
   public async acceptInvite(
     @Body() body: AcceptInviteRequest,
-  ): Promise<{ token: string; tenantId: string; name: string; staffCardOfferUri?: string }> {
+  ): Promise<{ token: string; tenantId: string; name: string; phone?: string; staffCardOfferUri?: string }> {
     try {
       return await this.ssiAuthService.acceptInvite(body)
     } catch (e: any) {

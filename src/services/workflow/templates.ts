@@ -855,6 +855,12 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
       storeNumber: { type: 'string', title: "Client's store number" },
       poNumber: { type: 'string', title: 'Client PO' },
       problemType: { type: 'string', title: 'Problem type' },
+      orderType: {
+        type: 'string',
+        title: 'Order type',
+        enum: ['reactive', 'ppm'],
+        description: 'reactive: a request or call-out. ppm: planned preventive maintenance, usually booked by hand.',
+      },
       callOut: { type: 'boolean', title: 'Call-out (urgent, unplanned)', default: false },
       vanId: { type: 'string', title: 'Van from the register' },
       vehicleReference: { type: 'string', title: 'Assigned vehicle reference' },

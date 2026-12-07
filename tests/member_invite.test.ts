@@ -16,6 +16,7 @@ import { notificationService } from '../src/services/NotificationService'
 import { OrganizationService } from '../src/services/OrganizationService'
 import { assertPinChangeNotPending } from '../src/services/PersonalSessionPolicy'
 import { InviteRequiredError, SSIAuthService } from '../src/services/SSIAuthService'
+import { contactHash } from '../src/services/ssi/contactHash'
 
 import { addMember, initTestDatabases, seedOrganization, type TestDatabases } from './utils/orgReadinessFixture'
 
@@ -471,6 +472,259 @@ describe('member invite links', () => {
       })
     } finally {
       email.mockRestore()
+      did.mockRestore()
+      delete agent.modules
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
+  test('a UK number invited, then typed with the join page left on Zimbabwe or in local form, still joins', async () => {
+    setEditionStaffCardSignsIn(true)
+    const db = DatabaseManager.getDatabase()
+    const invitedUk = (phone: string, name: string) => {
+      const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+      const userId = `user-${Math.random().toString(36).slice(2)}`
+      addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId, role: 'field_worker' })
+      db.prepare('UPDATE ssi_users SET phone_hash = ?, pin_hash = NULL WHERE id = ?').run(contactHash(phone), userId)
+      upsertContact({
+        id: `${org.orgTenantId}:member:${userId}`,
+        orgTenantId: org.orgTenantId,
+        contactScope: 'internal',
+        name,
+        phone,
+        walletTenantId: `wallet-${userId}`,
+      })
+      const inviteId = memberInviteService.create({ userId, orgTenantId: org.orgTenantId, invitedBy: org.ownerUserId, proposedName: name })
+      return { userId, code: memberInviteService.issueCode(inviteId)! }
+    }
+    try {
+      const auth = new SSIAuthService({} as any)
+      const simon = invitedUk('447700900811', 'Simon Powell')
+      expect(auth.describeInvite(simon.code)).toMatchObject({ phoneHint: '•••• 0811', phoneCountryDigits: '447' })
+      await expect(
+        auth.acceptInvite({ code: simon.code, name: 'Simon Powell', phone: '447700900899', pin: '2468' }),
+      ).rejects.toThrow('not the phone number')
+      // The phone field opened on +263 and he typed 07700 900811: it sends 2637700900811.
+      const joined = await auth.acceptInvite({ code: simon.code, name: 'Simon Powell', phone: '2637700900811', pin: '2468' })
+      expect(joined.phone).toBe('447700900811')
+      await expect(auth.loginWithPin({ phone: '447700900811', pin: '2468' })).resolves.toMatchObject({
+        tenantId: `wallet-${simon.userId}`,
+      })
+      expect(new SSIAuthService({} as any).signInAccount('phone', '2637700900811')).toBeUndefined()
+
+      const local = invitedUk('447700900814', 'Tendai Moyo')
+      const localJoin = await auth.acceptInvite({ code: local.code, name: 'Tendai Moyo', phone: '07700900814', pin: '1357' })
+      expect(localJoin.phone).toBe('447700900814')
+    } finally {
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
+  test('an email invite for someone already invited by phone becomes one account when they give that number', async () => {
+    setEditionStaffCardSignsIn(true)
+    delete process.env.SMS_API_KEY
+    delete process.env.AT_API_KEY
+    delete process.env.SMS_GATEWAY_URL
+    const did = jest
+      .spyOn(SSIAuthService.prototype as any, 'provisionTenantDid')
+      .mockResolvedValue('did:key:invited-twice')
+    const agent = container.resolve(Agent) as any
+    agent.modules = {
+      tenants: {
+        createTenant: async () => ({ id: `wallet-twice-${Math.random().toString(36).slice(2)}` }),
+        getTenantById: async () => {
+          throw new Error('none')
+        },
+      },
+    }
+    const email = jest.spyOn(notificationService, 'queueInviteEmail').mockResolvedValue(false)
+    try {
+      const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+      const organizations = container.resolve(OrganizationService)
+      const auth = new SSIAuthService({} as any)
+      const db = DatabaseManager.getDatabase()
+      const byPhone = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900812', 'field_worker', org.ownerUserId, {
+        name: 'Simon Powell',
+      })
+      const byEmail = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Simon Powell',
+        email: 'simon.twice@example.com',
+      })
+      expect(byEmail.targetUserId).not.toBe(byPhone.targetUserId)
+      const open = memberInviteService.openForMember(byEmail.targetUserId, org.orgTenantId)!
+      const code = memberInviteService.issueCode(open.id)!
+      expect(auth.describeInvite(code)).toMatchObject({ phoneOptional: true })
+
+      const joined = await auth.acceptInvite({ code, name: 'Simon Powell', phone: '447700900812', pin: '2468' })
+      expect(joined.phone).toBe('447700900812')
+      expect(db.prepare('SELECT merged_into FROM ssi_users WHERE id = ?').get(byPhone.targetUserId)).toEqual({
+        merged_into: byEmail.targetUserId,
+      })
+      expect(
+        db.prepare('SELECT status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?').get(
+          byPhone.targetUserId,
+          org.orgTenantId,
+        ),
+      ).toEqual({ status: 'merged' })
+      expect(getContactById(`${org.orgTenantId}:member:${byPhone.targetUserId}`, org.orgTenantId)).toBeFalsy()
+      expect(getContactById(`${org.orgTenantId}:member:${byEmail.targetUserId}`, org.orgTenantId)?.phone).toBe(
+        '447700900812',
+      )
+      const phoneLogin = await auth.loginWithPin({ phone: '447700900812', pin: '2468' })
+      const emailLogin = await auth.loginWithPin({ email: 'simon.twice@example.com', pin: '2468' })
+      expect(phoneLogin.tenantId).toBe(emailLogin.tenantId)
+
+      // A number invited for someone else is still refused.
+      await organizations.inviteMemberByPhone(org.orgTenantId, '447700900813', 'field_worker', org.ownerUserId, {
+        name: 'Farai Majoni',
+      })
+      const other = await organizations.inviteMemberByPhone(org.orgTenantId, undefined, 'field_worker', org.ownerUserId, {
+        name: 'Kuda Matare',
+        email: 'kuda.twice@example.com',
+      })
+      const otherCode = memberInviteService.issueCode(
+        memberInviteService.openForMember(other.targetUserId, org.orgTenantId)!.id,
+      )!
+      await expect(
+        auth.acceptInvite({ code: otherCode, name: 'Kuda Matare', phone: '447700900813', pin: '1357' }),
+      ).rejects.toThrow('already has an account')
+    } finally {
+      email.mockRestore()
+      did.mockRestore()
+      delete agent.modules
+      setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)
+    }
+  })
+
+  test('inviting again after removal, and after the saved phone or email changed, joins with the saved number', async () => {
+    setEditionStaffCardSignsIn(true)
+    delete process.env.SMS_API_KEY
+    delete process.env.AT_API_KEY
+    delete process.env.SMS_GATEWAY_URL
+    const did = jest.spyOn(SSIAuthService.prototype as any, 'provisionTenantDid').mockResolvedValue('did:key:re-invite')
+    const agent = container.resolve(Agent) as any
+    agent.modules = {
+      tenants: {
+        createTenant: async () => ({ id: `wallet-re-${Math.random().toString(36).slice(2)}` }),
+        getTenantById: async () => {
+          throw new Error('none')
+        },
+      },
+    }
+    const issued: string[] = []
+    const issue = jest.spyOn(memberInviteService, 'issueCode').mockImplementation((inviteId: string) => {
+      const real = Object.getPrototypeOf(memberInviteService).issueCode.call(memberInviteService, inviteId) as
+        | string
+        | undefined
+      if (real) issued.push(real)
+      return real
+    })
+    const email = jest.spyOn(notificationService, 'queueInviteEmail').mockResolvedValue(false)
+    try {
+      const org = seedOrganization({ setup: 'new', name: 'SGK Construction' })
+      const organizations = container.resolve(OrganizationService)
+      const auth = new SSIAuthService({} as any)
+      const db = DatabaseManager.getDatabase()
+      const people = (userId: string, name: string, phone: string, address?: string) =>
+        db
+          .prepare(
+            `INSERT INTO employees (id, tenant_id, first_name, last_name, phone, email, base_salary, currency, status, user_id)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'GBP', 'active', ?)`,
+          )
+          .run(`emp-${userId}`, org.orgTenantId, name.split(' ')[0], name.split(' ')[1], phone, address || null, userId)
+      const edit = (userId: string, phone: string, address?: string) => {
+        db.prepare('UPDATE employees SET phone = ?, email = COALESCE(?, email) WHERE id = ?').run(
+          phone,
+          address || null,
+          `emp-${userId}`,
+        )
+        const contact = getContactById(`${org.orgTenantId}:member:${userId}`, org.orgTenantId)!
+        upsertContact({ ...contact, orgTenantId: org.orgTenantId, contactScope: 'internal', phone, email: address || contact.email })
+      }
+      const openCodes = (userId: string) =>
+        issued.filter((code) => memberInviteService.findOpenByCode(code)?.user_id === userId)
+
+      // 1. Invited, never joined, taken off the team; the office then saves another phone on the person.
+      const first = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900821', 'field_worker', org.ownerUserId, {
+        name: 'Rudo Moyo',
+      })
+      people(first.targetUserId, 'Rudo Moyo', '447700900821')
+      const oldCode = issued[issued.length - 1]
+      organizations.removeMember(org.orgTenantId, first.targetUserId, org.ownerUserId)
+      db.prepare('UPDATE employees SET phone = ? WHERE id = ?').run('+44 7700 900 822', `emp-${first.targetUserId}`)
+      const again = await organizations.inviteMemberByPhone(org.orgTenantId, '+44 7700 900 822', 'field_worker', org.ownerUserId, {
+        name: 'Rudo Moyo',
+      })
+      // The same person's account is reused, not left as an orphan beside a second one.
+      expect(again.targetUserId).toBe(first.targetUserId)
+      expect(again.accountCreated).toBe(false)
+      expect(db.prepare('SELECT status FROM org_memberships WHERE user_id = ? AND org_tenant_id = ?').all(first.targetUserId, org.orgTenantId)).toEqual([{ status: 'active' }])
+      expect(memberInviteService.findOpenByCode(oldCode)).toBeUndefined()
+      const newCode = issued[issued.length - 1]
+      expect(openCodes(first.targetUserId)).toEqual([newCode])
+      expect(auth.signInAccount('phone', '447700900822')?.userId).toBe(first.targetUserId)
+      expect(auth.signInAccount('phone', '447700900821')).toBeUndefined()
+      // Typing the old number is refused; the saved one joins, written any way.
+      await expect(
+        auth.acceptInvite({ code: newCode, name: 'Rudo Moyo', phone: '447700900821', pin: '2468' }),
+      ).rejects.toThrow('not the phone number')
+      const joined = await auth.acceptInvite({ code: newCode, name: 'Rudo Moyo', phone: '+44 7700 900822', pin: '2468' })
+      expect(joined.phone).toBe('447700900822')
+      await expect(auth.loginWithPin({ phone: '447700900822', pin: '2468' })).resolves.toMatchObject({
+        tenantId: `wallet-re-${joined.tenantId.split('wallet-re-')[1]}`,
+      })
+
+      // 2. The email stays, the phone saved on the person changes, then they are invited again.
+      const second = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900823', 'field_worker', org.ownerUserId, {
+        name: 'Chipo Zhou',
+        email: 'Chipo.Zhou@Example.com',
+      })
+      people(second.targetUserId, 'Chipo Zhou', '447700900823', 'chipo.zhou@example.com')
+      organizations.removeMember(org.orgTenantId, second.targetUserId, org.ownerUserId)
+      edit(second.targetUserId, '447700900824')
+      const secondAgain = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900824', 'field_worker', org.ownerUserId, {
+        name: 'Chipo Zhou',
+        email: ' chipo.zhou@example.com ',
+      })
+      expect(secondAgain.targetUserId).toBe(second.targetUserId)
+      // The email goes out through the mailer (stubbed here), so take the code from the open invite.
+      const secondCode = memberInviteService.issueCode(
+        memberInviteService.openForMember(second.targetUserId, org.orgTenantId)!.id,
+      )!
+      expect(openCodes(second.targetUserId)).toEqual([secondCode])
+      await auth.acceptInvite({ code: secondCode, name: 'Chipo Zhou', phone: '447700900824', pin: '1357' })
+      const byPhone = await auth.loginWithPin({ phone: '447700900824', pin: '1357' })
+      const byEmail = await auth.loginWithPin({ email: 'CHIPO.ZHOU@example.com', pin: '1357' })
+      expect(byPhone.tenantId).toBe(byEmail.tenantId)
+
+      // 3. Still on the team, the phone is edited, and the invite is sent again.
+      const third = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900825', 'field_worker', org.ownerUserId, {
+        name: 'Farai Majoni',
+        email: 'farai.majoni@example.com',
+      })
+      people(third.targetUserId, 'Farai Majoni', '447700900825', 'farai.majoni@example.com')
+      edit(third.targetUserId, '07700 900826')
+      await organizations.resendMemberInvite(org.orgTenantId, third.targetUserId, org.ownerUserId, { channel: 'whatsapp', whatsappConsent: true })
+      const thirdCode = issued[issued.length - 1]
+      expect(openCodes(third.targetUserId)).toEqual([thirdCode])
+      // A number saved in local form (no country) is joined with the typed international one.
+      expect(auth.describeInvite(thirdCode)).toMatchObject({ phoneHint: '•••• 0826' })
+      const thirdJoin = await auth.acceptInvite({ code: thirdCode, name: 'Farai Majoni', phone: '+44 7700 900826', pin: '2580' })
+      expect(thirdJoin.phone).toBe('447700900826')
+      await expect(auth.loginWithPin({ phone: '447700900826', pin: '2580' })).resolves.toMatchObject({ tenantId: thirdJoin.tenantId })
+      expect(auth.signInAccount('phone', '447700900825')).toBeUndefined()
+
+      // Someone else on the team keeps their number: a different person is not given it.
+      const other = await organizations.inviteMemberByPhone(org.orgTenantId, '447700900827', 'field_worker', org.ownerUserId, {
+        name: 'Kuda Matare',
+      })
+      people(other.targetUserId, 'Kuda Matare', '447700900827')
+      await expect(
+        organizations.inviteMemberByPhone(org.orgTenantId, '447700900827', 'field_worker', org.ownerUserId, { name: 'Nyasha Dube' }),
+      ).rejects.toThrow('Kuda Matare, who is still on the team')
+    } finally {
+      email.mockRestore()
+      issue.mockRestore()
       did.mockRestore()
       delete agent.modules
       setEditionStaffCardSignsIn(EDITION_STAFF_CARD_SIGNS_IN)

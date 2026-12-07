@@ -90,6 +90,8 @@ export interface JobSummary {
   source: FieldJobSource
   clientName?: string
   problemType?: string
+  /** `ppm` for planned preventive maintenance. Absent on a reactive job. */
+  orderType?: 'ppm'
   amount?: number
   currency?: string
   createdAt: string
@@ -184,7 +186,17 @@ export interface JobDetailsInput {
   scheduledDate?: string | null
 }
 
-export const DEFAULT_PROBLEM_TYPES = ['Plumbing', 'Electrical', 'Painting', 'HVAC', 'General maintenance', 'Other']
+export const DEFAULT_PROBLEM_TYPES = [
+  'Plumbing',
+  'Electrical',
+  'Painting',
+  'HVAC',
+  'General maintenance',
+  'Cleaning',
+  'High level cleaning',
+  'Litter picking',
+  'Other',
+]
 
 export interface StoreFile {
   store: StoreSummary
@@ -411,6 +423,7 @@ export class OperationsRegisterService {
         source: fieldJobSourceOf(input),
         clientName: clean(input.clientName, 240) || undefined,
         problemType: clean(input.problemType, 120) || undefined,
+        ...(String(input.orderType || '').toLowerCase() === 'ppm' ? { orderType: 'ppm' as const } : {}),
         amount: Number.isFinite(Number(input.amount)) ? Number(input.amount) : undefined,
         currency: clean(input.currency, 3) || undefined,
         createdAt: row.createdAt,

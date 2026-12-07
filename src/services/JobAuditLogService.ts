@@ -94,6 +94,7 @@ const ACTION_WORDS = {
   failed_visit: 'Visit could not be finished',
   rebooked: 'Visit re-booked',
   hold_resolved: 'Safety hold sorted out',
+  invoice_emailed: 'Invoice emailed',
 } as const
 
 const SOURCE_WORDS: Record<string, string> = {

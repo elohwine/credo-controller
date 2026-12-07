@@ -364,6 +364,14 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(marked.indexOf('RUN-NIGHT')).toBeLessThan(marked.indexOf('RUN-AGAIN'))
   })
 
+  it('carries a PPM order type onto the job list, and leaves a reactive job without one', () => {
+    addJob('RUN-PPM', { storeNumber: '512', orderType: 'ppm', problemType: 'Litter picking' })
+    addJob('RUN-CALL', { storeNumber: '513' })
+    const rows = new Map(register.rows(ORG).map((row) => [row.id, row]))
+    expect(rows.get('RUN-PPM')).toMatchObject({ orderType: 'ppm', problemType: 'Litter picking' })
+    expect(rows.get('RUN-CALL')?.orderType).toBeUndefined()
+  })
+
   it('keeps branch and priority from finished imported job details', () => {
     db.prepare(
       `INSERT INTO job_history

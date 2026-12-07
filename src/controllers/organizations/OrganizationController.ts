@@ -2033,6 +2033,8 @@ export class OrganizationController extends Controller {
         error.message.includes('phone number or an email')
       ) {
         throw new StatusException(error.message, 400)
+      } else if (/^That (email|phone number) belongs to /.test(error.message)) {
+        throw new StatusException(error.message, 409)
       } else if (error.message.includes('Only org owners')) {
         this.setStatus(403)
       } else if (error.message.includes('No registered user found')) {

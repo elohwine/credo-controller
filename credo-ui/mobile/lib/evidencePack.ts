@@ -25,7 +25,14 @@ interface TrailLike {
   steps: Array<{ id: string; title: string; photos: string[]; by?: string; at?: string }>
   holds?: Array<{ id?: string; label: string; photo?: string; by?: string; at?: string }>
   /** The invoice PDF and email attachments. A data URL is read here. An emailed file needs loadFile. */
-  files?: Array<{ name: string; step: string; src?: string; intake?: { intakeId: string; attachmentId: string } }>
+  files?: Array<{
+    name: string
+    step: string
+    src?: string
+    intake?: { intakeId: string; attachmentId: string }
+    /** Sent on its own with the invoice email as well as in the pack: the invoice and the purchase order. */
+    attach?: boolean
+  }>
 }
 
 const EXTENSIONS: Record<string, string> = {
@@ -217,4 +224,55 @@ export async function buildEvidencePack(
   files.push({ name: 'audit.csv', data: encoder.encode(auditCsv) })
   files.push({ name: 'manifest.csv', data: encoder.encode(manifest.map((row) => row.map(cell).join(',')).join('\n')) })
   return { bytes: zipFiles(files), photoCount: files.length - 2 - fileCount, fileCount, missing }
+}
+
+/** One file of the invoice email, ready to send. */
+export interface EmailFile {
+  fileName: string
+  dataUrl: string
+  sizeBytes: number
+}
+
+/**
+ * The files of the invoice email: the invoice and the purchase order on their own, then the evidence
+ * pack (every photo, document, the audit table) as one .zip. A file that cannot be read is named in
+ * `missing` and left out; the email can still go.
+ */
+export async function invoiceEmailFiles(
+  trail: TrailLike,
+  auditCsv: string,
+  fetcher: typeof fetch = fetch,
+  loadFile?: (file: { intakeId: string; attachmentId: string }) => Promise<string>,
+): Promise<{ files: EmailFile[]; photoCount: number; fileCount: number; missing: string[] }> {
+  const loaded = new Map<string, Promise<string>>()
+  const load = loadFile
+    ? (file: { intakeId: string; attachmentId: string }) => {
+        const key = `${file.intakeId}:${file.attachmentId}`
+        if (!loaded.has(key)) loaded.set(key, loadFile(file))
+        return loaded.get(key) as Promise<string>
+      }
+    : undefined
+  const files: EmailFile[] = []
+  const missing: string[] = []
+  const names = new Set<string>()
+  for (const extra of (trail.files || []).filter((file) => file.attach)) {
+    try {
+      const src = extra.src || (extra.intake && load ? await load(extra.intake) : '')
+      if (!src) continue
+      const file = await photoFile(src, fetcher)
+      let fileName = `${slug(extra.name.replace(/\.[A-Za-z0-9]{1,5}$/, ''))}.${file.extension}`
+      for (let n = 2; names.has(fileName); n++) fileName = fileName.replace(/(-\d+)?(\.[a-z0-9]+)$/, `-${n}$2`)
+      names.add(fileName)
+      files.push({ fileName, dataUrl: `data:${file.mime};base64,${bytesToBase64(file.bytes)}`, sizeBytes: file.bytes.length })
+    } catch {
+      missing.push(extra.name)
+    }
+  }
+  const pack = await buildEvidencePack(trail, auditCsv, fetcher, load)
+  files.push({
+    fileName: `${slug(trail.reference || 'job')}-evidence.zip`,
+    dataUrl: `data:application/zip;base64,${bytesToBase64(pack.bytes)}`,
+    sizeBytes: pack.bytes.length,
+  })
+  return { files, photoCount: pack.photoCount, fileCount: pack.fileCount, missing: [...missing, ...pack.missing] }
 }

@@ -117,7 +117,7 @@ const OPEN_TO_BOOK = new Set(['not_booked', 'pending', 'assigned', 'on_hold', 'f
 function workerLine(row: JobRegisterRow, names: Record<string, string>): string {
   if (row.assigneeId) return names[row.assigneeId] || 'Assigned'
   if (row.workerName) return row.workerName
-  return row.kind === 'job' ? 'Nobody yet' : ''
+  return row.kind === 'job' ? 'Not assigned' : ''
 }
 
 /**
@@ -395,6 +395,11 @@ export function JobBoard({
         <Badge variant="default" leftSection={row.source === 'email' ? <IconMail size={12} /> : undefined}>
           {fieldJobSourceLabel(row.source)}
         </Badge>
+        {row.orderType === 'ppm' && (
+          <Badge variant="light" color="credentis">
+            PPM
+          </Badge>
+        )}
         {row.priority === 'urgent' && (
           <Badge variant="light" color="red">
             Urgent
@@ -1096,13 +1101,13 @@ function BookingSheet({
               {fieldJobSourceLabel(row.source)}
             </Badge>
           </Group>
+          <Text size="sm" fw={500}>
+            {workerName && workerName !== 'Not assigned' ? `Who does it: ${workerName}` : 'Not assigned'}
+          </Text>
           <Text size="sm">Store {row.storeNumber || '—'}</Text>
           <Text fw={500}>{row.description || 'No description'}</Text>
           <Text size="sm" c="dimmed">
             {[row.clientName, row.location].filter(Boolean).join(' · ') || 'No site yet'}
-          </Text>
-          <Text size="sm" c="dimmed">
-            Worker: {workerName || 'Nobody yet'}
           </Text>
           {canBook && !finished && (
             <>

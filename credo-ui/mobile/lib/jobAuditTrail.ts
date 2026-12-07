@@ -217,6 +217,8 @@ export interface JobAuditTrail {
 export interface AuditAddedFile {
   stage: string
   item: StageMediaItem
+  /** `po` the purchase order, `outside_invoice` the client invoice, `email` a file the job's email brought. */
+  purpose?: 'po' | 'outside_invoice' | 'email'
 }
 
 /** Office closeout at a glance: steps finished (or not needed) and the ones still to do, in order. */
@@ -453,6 +455,7 @@ function emailFileItems(input: Record<string, any>): AuditAddedFile[] {
       )
       return {
         stage: 'REQUEST_CREATED',
+        purpose: 'email' as const,
         item: {
           label: String(file.filename || (photo ? 'Photo from the email' : 'Attachment from the email')),
           ...(photo ? { photo: true } : { record: true }),
@@ -1006,6 +1009,7 @@ function addedFileItem(file: StageAttachment, people: AuditPerson[]): AuditAdded
           : 'File added by the office')
   return {
     stage: file.stage,
+    ...(file.purpose ? { purpose: file.purpose } : {}),
     item: file.kind === 'photo' ? { src: file.fileUri, label, lines } : { label, record: true, href: file.fileUri, lines },
   }
 }

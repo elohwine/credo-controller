@@ -40,6 +40,38 @@ export function normalizeContactPhone(phone: string): string {
   return digits
 }
 
+/**
+ * The same mobile number written under another country code, or in local form (07…): the last
+ * nine digits agree. Only for checking a typed number against the one an invite was sent to.
+ */
+export function sameNumberAnyCountry(a: string, b: string): boolean {
+  const tail = (value: string) => String(value || '').replace(/\D/g, '').replace(/^0+/, '').slice(-9)
+  const left = tail(a)
+  return left.length === 9 && left === tail(b)
+}
+
+/**
+ * Two ways of writing one phone number: the same digits once spaces, the plus and a leading 0 are
+ * set aside, or the same mobile number under another country code. The invite and the join page
+ * both compare numbers with this, so a number saved as `07700 900822` and typed as `+44 7700 900 822`
+ * are the same number.
+ */
+export function samePhoneNumber(a: string, b: string): boolean {
+  const left = normalizeContactPhone(a)
+  return Boolean(left) && (left === normalizeContactPhone(b) || sameNumberAnyCountry(a, b))
+}
+
+/**
+ * The country code of an international number and at most one digit after it (`447` for a UK
+ * mobile), so a phone field can open on that country without being shown the number.
+ * Empty for a local number (07…) or one too short to tell.
+ */
+export function phoneCountryDigits(phone: string): string | undefined {
+  const digits = String(phone || '').replace(/\D/g, '')
+  if (digits.startsWith('0') || digits.length < 10) return undefined
+  return digits.slice(0, digits.length - 9)
+}
+
 /** An email address matches regardless of spacing or capitals. */
 export function normalizeContactEmail(email: string): string {
   return String(email || '')

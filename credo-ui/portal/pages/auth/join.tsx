@@ -7,6 +7,7 @@ import { EnvContext } from '@/pages/_app';
 import { applyPersonalLogin } from '@/lib/personalSession';
 import { roleLabel } from '../../../shared/orgPeople';
 import { PhoneField } from '../../../shared/PhoneField';
+import { countryForDigits } from '../../../shared/phoneCountries';
 import { SecretField, secretProblem } from '../../../shared/security/SecretField';
 import { BrandMark } from '../../../shared/BrandMark';
 
@@ -21,6 +22,8 @@ interface InviteSummary {
   phoneOptional?: boolean;
   /** They already chose a PIN or password. The link confirms they are on the team. */
   alreadySignedIn?: boolean;
+  /** Country code of the invited number (or of whoever invited them): the phone field opens there. */
+  phoneCountryDigits?: string;
 }
 
 /** A missing invite is the only dead link. A slow reply can be opened again. */
@@ -92,9 +95,11 @@ export default function JoinPage() {
         pin,
         whatsappAlerts,
       });
+      // The number the server kept: the invited one, even when the field was left on another country.
+      const signInPhone = res.data.phone || phone.trim();
       applyPersonalLogin(
-        { token: res.data.token, tenantId: res.data.tenantId, claims: { displayName: res.data.name || name.trim(), phone: phone.trim() } },
-        phone.trim(),
+        { token: res.data.token, tenantId: res.data.tenantId, claims: { displayName: res.data.name || name.trim(), phone: signInPhone } },
+        signInPhone,
       );
       // Joining is the yes: save the staff card now. If it fails it stays in Inbox and the guide points there.
       if (res.data.staffCardOfferUri) {
@@ -153,6 +158,7 @@ export default function JoinPage() {
               description={invite.phoneOptional ? 'Optional. You were invited by email, so your email signs you in. Add a number to sign in with it too.' : invite.needsPhone ? 'You sign in with this number from now on.' : invite.phoneHint ? `The number you were invited with (ends ${invite.phoneHint.replace(/\D/g, '')})` : 'The number you were invited with'}
               value={phone}
               onChange={setPhone}
+              defaultCountry={countryForDigits(invite.phoneCountryDigits)}
               required={!invite.phoneOptional}
             />
             <SecretField

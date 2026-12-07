@@ -332,6 +332,7 @@ export class WorkflowService {
       String((before?.output as any)?.assignment?.assigneeId || (before?.input as any)?.assigneeId || '').trim() || undefined
     // A booked job has nobody on it yet: choosing the worker runs the normal assign step,
     // which sends their job card and assignment record, and the job carries on from there.
+    // A job whose worker was removed is moved below instead, so it keeps the step it was on.
     if (FieldExecutionActions.isAwaitingAssignment(runId)) {
       const assigned = await this.assignWaitingJob(runId, selectedAssigneeId, actedByUserId)
       await this.vanFollowsWorker(runId, before?.tenantId, selectedAssigneeId, previousAssigneeId)

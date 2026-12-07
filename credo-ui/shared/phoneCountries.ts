@@ -39,6 +39,13 @@ const BY_DIAL_LENGTH = [...PHONE_COUNTRIES].sort((a, b) => {
   return (primaryIso.get(a.dial) === a.iso ? 0 : 1) - (primaryIso.get(b.dial) === b.iso ? 0 : 1)
 })
 
+/** The country whose code starts these digits (`447` → United Kingdom). Empty when none does. */
+export function countryForDigits(digits: string | undefined): string | undefined {
+  const clean = String(digits || '').replace(/\D/g, '')
+  if (!clean) return undefined
+  return BY_DIAL_LENGTH.find((country) => clean.startsWith(country.dial))?.iso
+}
+
 export function looksLikeEmail(value: string): boolean {
   return /[a-zA-Z@]/.test(value)
 }
