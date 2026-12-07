@@ -114,11 +114,15 @@ export function saveBase64File(file: ShownFile): void {
 }
 
 /**
- * Opens a file the API sent back. PDFs and pictures open in the app's viewer, or a new tab where
- * the app has none; other types are saved.
+ * Opens a file the API sent back. A PDF or picture opens in the app. On the phone, a file the app
+ * cannot show is handed to another app. On the website it opens in a new tab, or is saved.
  */
 export function openBase64File(file: ShownFile): void {
   if (showFileInApp(file)) return
+  if (nativeFileOpener) {
+    void openWithAnotherApp(file)
+    return
+  }
   const url = blobUrl(file)
   const link = document.createElement('a')
   link.href = url
@@ -129,10 +133,35 @@ export function openBase64File(file: ShownFile): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+function base64FromBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('The file could not be read'))
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+    reader.readAsDataURL(blob)
+  })
+}
+
 /** Opens a file kept as a `data:` address (a file the office added to a step). */
 export function openDataUrlFile(href: string, filename = 'file'): void {
   const match = /^data:([^;,]+)?;base64,(.*)$/s.exec(String(href || ''))
   if (!match) {
+    if (nativeFileOpener && typeof window !== 'undefined') {
+      void fetch(href)
+        .then(async (response) => {
+          if (!response.ok) throw new Error('The file could not be opened')
+          const blob = await response.blob()
+          openBase64File({
+            filename,
+            mediaType: (blob.type || 'application/octet-stream').split(';')[0].toLowerCase(),
+            dataBase64: await base64FromBlob(blob),
+          })
+        })
+        .catch(() => {
+          /* A remote file the phone cannot read stays unopened. A new tab would hand it to Google. */
+        })
+      return
+    }
     if (typeof window !== 'undefined') window.open(href, '_blank', 'noopener')
     return
   }
@@ -144,13 +173,23 @@ export function openDataUrlFile(href: string, filename = 'file'): void {
  * None while the app's own viewer is mounted: the file is shown there instead.
  */
 export function reserveFileTab(): Window | null {
-  if (typeof window === 'undefined' || inAppViewer) return null
+  // The phone shows the file in the app, then offers another app only as a fallback.
+  if (typeof window === 'undefined' || inAppViewer || nativeFileOpener) return null
   // No `noopener`: the returned tab must stay reachable so the fetched file can be shown in it.
   return window.open('about:blank', '_blank')
 }
 
-/** Puts a fetched file into a tab reserved by `reserveFileTab`. Saves it when no tab is available. */
+/** Puts a fetched file into a tab reserved by `reserveFileTab`. The phone opens it in the app instead. */
 export function showFileInTab(tab: Window | null, file: ShownFile): void {
+  if (nativeFileOpener) {
+    try {
+      tab?.close()
+    } catch {
+      /* a blocked tab cannot be closed */
+    }
+    openBase64File(file)
+    return
+  }
   if (!tab || tab.closed || !opensInBrowser(file.mediaType)) {
     try {
       tab?.close()

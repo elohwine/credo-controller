@@ -53,7 +53,7 @@ Field jobs, on the website and the phone. Purchases, supplier bills, school fees
 
 Field jobs, on the phone. The website, purchases, school fees, counter sales, collection plans and payroll are unchanged.
 
-- A PDF or picture still opens inside the app. On the phone the viewer adds Open with another app, which asks Android which app to use (Word, Copilot, Drive, or another). The website keeps Save a copy. This needs the 1.0.56 install; a phone already on 1.0.55 does not have the chooser until that install.
+- Opening a PDF or picture stays inside the app. On that viewer the phone offers Open with another app (Word, Copilot, Drive, or another). A file the app cannot show is handed to that chooser instead of a new tab. The website keeps the pages and Save a copy. The chooser needs the 1.0.56 install; a phone already on 1.0.55 does not have it until that install.
 
 ## 2026-12-05 — A job list shows the step, not only "In progress"
 

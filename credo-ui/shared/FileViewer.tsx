@@ -3,7 +3,7 @@ import { Box, Button, Center, CopyButton, Drawer, Group, Image, Loader, Modal, P
 import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 
-import { fetchFileForOpen, openWithAnotherApp, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
+import { fetchFileForOpen, openBase64File, openWithAnotherApp, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
 import { bytesFromBase64, findPdfQr, isPdf, pdfThumbnail, renderPdfPages } from './pdfPages'
 
 type Surface = 'portal' | 'phone'
@@ -244,7 +244,7 @@ export function PdfThumb({
     setOpening(true)
     try {
       const file = await fetchFileForOpen(loadOnce(source))
-      if (!showFileInApp(file)) saveBase64File(file)
+      if (!showFileInApp(file)) openBase64File(file)
     } catch (error: any) {
       notify?.(error?.message || 'The file could not be opened. Try again.', 'error')
     } finally {
