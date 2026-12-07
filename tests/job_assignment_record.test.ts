@@ -204,21 +204,114 @@ describe('job assignment removal', () => {
       unassigned: true,
       previousAssigneeId: workerId,
       assignmentRecord: 'withdrawn',
-      pauseReason: 'await_worker_start',
+      pauseReason: 'await_assignment',
     })
     const after = workflowRunRepository.findRunById(run.id)!
     expect(after.status).toBe('paused')
+    expect(after.currentStep).toBe(3)
     expect(after.output.assignment).toMatchObject({ status: 'unassigned', unassignedBy: org.ownerUserId })
     expect(after.output.assignment.assigneeId).toBeUndefined()
+    expect(after.output.unassigned).toMatchObject({ pauseReason: 'await_worker_start', from: workerId })
     expect(after.input.assigneeId).toBeUndefined()
     expect(after.input.assigneeUserId).toBeUndefined()
     expect(runActorIds({ input: after.input, output: after.output })).not.toContain(workerId)
+    expect(FieldExecutionActions.isAwaitingAssignment(run.id)).toBe(false)
     expect(new IssuedCredentialRepository().findById(offerId)?.revoked).toBe(true)
     const pending = DatabaseManager.getDatabase()
       .prepare(`SELECT resolved_at AS resolvedAt, last_error AS lastError FROM wallet_pending_offers WHERE id = ?`)
       .get(`pending-${offerId}`) as { resolvedAt: string; lastError: string }
     expect(pending.resolvedAt).toBeTruthy()
     expect(pending.lastError).toMatch(/^withdrawn: the worker was removed from the job/)
+  })
+
+  test('a job taken off its worker goes back to the office and the next worker carries on from the same step', async () => {
+    const org = seedOrganization()
+    const firstId = `first-${org.orgTenantId}`
+    const nextId = `next-${org.orgTenantId}`
+    for (const userId of [firstId, nextId]) {
+      addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId, role: 'field_worker' })
+    }
+    const workflowId = `field-office-${org.orgTenantId}`
+    workflowRepository.save({
+      id: workflowId,
+      tenantId: org.orgTenantId,
+      name: 'Field',
+      category: 'field_execution_fept',
+      provider: 'test',
+      actions: [],
+    })
+    const run = workflowRunRepository.createRun({
+      workflowId,
+      tenantId: org.orgTenantId,
+      status: 'paused',
+      currentStep: 6,
+      input: { reference: 'FR-OFFICE', assigneeId: firstId, assigneeUserId: firstId },
+      output: {
+        workflowStage: 'ARRIVED',
+        pauseReason: 'await_evidence_before',
+        assigneeId: firstId,
+        workflowInput: { reference: 'FR-OFFICE', assigneeId: firstId, location: '1 High Street' },
+        assignment: { assigneeId: firstId, status: 'assigned' },
+      },
+    })
+    const controller = new WorkflowController()
+    const asOwner = { user: { id: org.ownerUserId, tenantId: org.orgTenantId } } as any
+
+    const removed = await controller.reassignRun(run.id, { assigneeUserId: '' }, asOwner)
+    expect(controller.getStatus()).toBeUndefined()
+    expect(removed).toMatchObject({ unassigned: true, previousAssigneeId: firstId, pauseReason: 'await_assignment' })
+    const waiting = workflowRunRepository.findRunById(run.id)!
+    // No copy of the first worker is left for the screens or the job list to fall back on.
+    expect(waiting.output.assigneeId).toBeUndefined()
+    expect(waiting.output.workflowInput.assigneeId).toBeUndefined()
+    expect(waiting.output.workflowInput.location).toBe('1 High Street')
+    expect(runActorIds(waiting)).not.toContain(firstId)
+    expect(waiting.currentStep).toBe(6)
+
+    // Removing again changes nothing.
+    expect(await controller.reassignRun(run.id, { assigneeUserId: '' }, asOwner)).toMatchObject({ unchanged: true })
+
+    const moved = await controller.reassignRun(run.id, { assigneeUserId: nextId }, asOwner)
+    expect(controller.getStatus()).toBeUndefined()
+    expect(moved).toMatchObject({ assigneeId: nextId, pauseReason: 'await_evidence_before' })
+    const resumed = workflowRunRepository.findRunById(run.id)!
+    expect(resumed.status).toBe('paused')
+    expect(resumed.currentStep).toBe(6)
+    expect(resumed.output.pauseReason).toBe('await_evidence_before')
+    expect(resumed.output.unassigned).toBeUndefined()
+    expect(resumed.output.assignment).toMatchObject({ assigneeId: nextId, status: 'assigned' })
+    expect(runActorIds(resumed)).toContain(nextId)
+  })
+
+  test('a job waiting on an office step keeps that step when its worker is removed', async () => {
+    const org = seedOrganization()
+    const workerId = `office-step-${org.orgTenantId}`
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: workerId, role: 'field_worker' })
+    const workflowId = `field-sign-${org.orgTenantId}`
+    workflowRepository.save({
+      id: workflowId,
+      tenantId: org.orgTenantId,
+      name: 'Field',
+      category: 'field_execution_fept',
+      provider: 'test',
+      actions: [],
+    })
+    const run = workflowRunRepository.createRun({
+      workflowId,
+      tenantId: org.orgTenantId,
+      status: 'paused',
+      currentStep: 12,
+      input: { assigneeId: workerId },
+      output: { workflowStage: 'EVIDENCE_CAPTURED', pauseReason: 'await_acknowledgement', assignment: { assigneeId: workerId } },
+    })
+    const controller = new WorkflowController()
+    const result = await controller.reassignRun(
+      run.id,
+      { assigneeUserId: '' },
+      { user: { id: org.ownerUserId, tenantId: org.orgTenantId } } as any,
+    )
+    expect(result).toMatchObject({ unassigned: true, pauseReason: 'await_acknowledgement' })
+    expect(workflowRunRepository.findRunById(run.id)!.output.unassigned).toBeUndefined()
   })
 })
 

@@ -166,6 +166,25 @@ export function jobGivenFeedback(
   }
 }
 
+/** What the office hears after choosing "Not assigned" on a job, on both apps. */
+export function jobRemovedFeedback(
+  previousName: string | undefined,
+  result: { unchanged?: boolean; pauseReason?: string } | undefined,
+): { tone: 'success' | 'info'; title: string; message: string } {
+  if (result?.unchanged) {
+    return { tone: 'info', title: 'No change', message: 'Nobody has this job.' }
+  }
+  const who = previousName || 'The worker'
+  return {
+    tone: 'success',
+    title: 'Not assigned',
+    message:
+      result?.pauseReason === 'await_assignment'
+        ? `${who} no longer has this job. It is back with the office: choose who does it.`
+        : `${who} no longer has this job.`,
+  }
+}
+
 /** A person's name for pickers: their name, else their phone, never a raw id when avoidable. */
 export function orgMemberName(member: OrgMemberNameSource): string {
   const name = String(member.displayName || '').trim()

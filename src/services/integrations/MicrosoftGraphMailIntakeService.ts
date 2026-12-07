@@ -168,6 +168,27 @@ export function readMailIntakeConfig(env: NodeJS.ProcessEnv = process.env): Mail
   return missingMailIntakeSettings(env).length === 0 ? config : undefined
 }
 
+/** Graph takes a file under 3 MB in one request; a larger one goes up in pieces. */
+const SMALL_ATTACHMENT_BYTES = 3 * 1024 * 1024
+/** Each upload piece must be a multiple of 320 KiB. */
+const UPLOAD_PIECE_BYTES = 320 * 1024 * 12
+
+/** The address Graph gives for uploading a large file. Only Microsoft's mail hosts, over HTTPS. */
+export function assertUploadUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('Outlook returned an invalid upload address.')
+  }
+  const host = url.hostname.toLowerCase()
+  const microsoft = ['outlook.office.com', 'outlook.office365.com', 'graph.microsoft.com'].some(
+    (allowed) => host === allowed || host.endsWith(`.${allowed}`),
+  )
+  if (url.protocol !== 'https:' || !microsoft) throw new Error('Outlook returned an unexpected upload address.')
+  return url.toString()
+}
+
 /**
  * Graph hands back page and delta links, and every request to them carries our token.
  * Only an address on Graph itself may be followed.
@@ -1053,6 +1074,108 @@ export class MicrosoftGraphMailIntakeService {
       .reverse()
       .find((message) => message.direction === 'out' && message.bodyText === text)
     return saved || { id: entry.internetMessageId, ...entry }
+  }
+
+  /**
+   * Whether the jobs mailbox can send for this organisation now, and why not. Plain words for the office.
+   */
+  public sendProblem(orgTenantId: string): string | undefined {
+    const config = this.configOf()
+    if (!config || config.orgTenantId !== orgTenantId) return 'The jobs mailbox is not connected for this organisation.'
+    if (this.hasSignInColumns() && !this.signInRow(config)?.refreshToken) return 'Sign in to the jobs mailbox first.'
+    return undefined
+  }
+
+  /** The jobs mailbox address for this organisation, when it is connected. */
+  public mailboxFor(orgTenantId: string): string | undefined {
+    const config = this.configOf()
+    return config && config.orgTenantId === orgTenantId ? config.mailbox : undefined
+  }
+
+  /**
+   * A new email from the jobs mailbox with files, such as the invoice and the job's evidence pack.
+   * Files over 3 MB go up in pieces (Graph's upload session). When the job came in by email, the sent
+   * message is kept on the job's thread too. A draft that could not be finished is deleted.
+   */
+  public async sendNew(
+    orgTenantId: string,
+    input: {
+      to: string[]
+      cc?: string[]
+      subject: string
+      text: string
+      attachments: Array<{ name: string; contentType: string; bytes: Buffer }>
+      intakeId?: string
+    },
+  ): Promise<{ sentAt: string; mailbox: string }> {
+    const problem = this.sendProblem(orgTenantId)
+    if (problem) throw new StatusException(problem, problem.startsWith('Sign in') ? 409 : 400)
+    const config = this.configOf() as MailIntakeConfig
+    const token = await this.accessToken(config)
+    const me = this.userPath(config, token.delegated)
+    const recipients = (list: string[] = []) => list.map((address) => ({ emailAddress: { address } }))
+    const draft = (await this.graphSend(config, `${GRAPH}/${me}/messages`, {
+      subject: input.subject,
+      body: { contentType: 'Text', content: input.text },
+      toRecipients: recipients(input.to),
+      ...(input.cc?.length ? { ccRecipients: recipients(input.cc) } : {}),
+    })) as GraphMessage | undefined
+    if (!draft?.id) throw new StatusException('Outlook did not prepare the email. Try again.', 502)
+    const messageUrl = `${GRAPH}/${me}/messages/${encodeURIComponent(draft.id)}`
+    try {
+      for (const file of input.attachments) {
+        if (file.bytes.length < SMALL_ATTACHMENT_BYTES) {
+          await this.graphSend(config, `${messageUrl}/attachments`, {
+            '@odata.type': '#microsoft.graph.fileAttachment',
+            name: file.name,
+            contentType: file.contentType,
+            contentBytes: file.bytes.toString('base64'),
+          })
+          continue
+        }
+        const session = (await this.graphSend(config, `${messageUrl}/attachments/createUploadSession`, {
+          AttachmentItem: { attachmentType: 'file', name: file.name, size: file.bytes.length, contentType: file.contentType },
+        })) as { uploadUrl?: string } | undefined
+        if (!session?.uploadUrl) throw new StatusException(`Outlook did not take ${file.name}. Try again.`, 502)
+        const uploadUrl = assertUploadUrl(session.uploadUrl)
+        for (let start = 0; start < file.bytes.length; start += UPLOAD_PIECE_BYTES) {
+          const piece = file.bytes.subarray(start, Math.min(start + UPLOAD_PIECE_BYTES, file.bytes.length))
+          // The upload address carries its own permission; Graph refuses a second one.
+          const response = await this.http(uploadUrl, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'Content-Length': String(piece.length),
+              'Content-Range': `bytes ${start}-${start + piece.length - 1}/${file.bytes.length}`,
+            },
+            body: piece,
+            signal: AbortSignal.timeout(120_000),
+          })
+          if (!response.ok) throw new StatusException(`Outlook did not take ${file.name} (${response.status}). Try again.`, 502)
+        }
+      }
+      await this.graphSend(config, `${messageUrl}/send`)
+    } catch (error) {
+      await this.http(assertGraphUrl(messageUrl), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${(await this.accessToken(config)).value}` },
+      }).catch(() => undefined)
+      throw error
+    }
+    const sentAt = new Date().toISOString()
+    if (input.intakeId) {
+      jobIntakeRepository.addMailMessage(orgTenantId, input.intakeId, {
+        internetMessageId: String(draft.internetMessageId || `sent:${draft.id}`),
+        conversationId: draft.conversationId,
+        direction: 'out',
+        sender: config.mailbox.toLowerCase(),
+        subject: input.subject,
+        bodyText: input.text,
+        receivedAt: sentAt,
+        webLink: safeOutlookMessageUrl(draft.webLink),
+      })
+    }
+    return { sentAt, mailbox: config.mailbox }
   }
 
   private async graphSend(config: MailIntakeConfig, url: string, body?: unknown): Promise<unknown> {

@@ -1402,7 +1402,7 @@ export function moneyInKindWord(link: { sector?: string } | undefined): string {
 export { xeroBooksLine } from '../../../shared/connected/xeroBooksLine'
 
 /** What the office hears after "Give them the job" / "Move job". Same words as the phone. */
-export { jobGivenFeedback } from '../../../shared/jobPeople'
+export { jobGivenFeedback, jobRemovedFeedback } from '../../../shared/jobPeople'
 
 /** Words for requests a person raises from Home live with the shared Request catalogue. */
 export { receivedSupplierInvoice, requestKindLabel, requestKindLine, requestStatusWords, resendStatusWords } from '../../lib/requestCatalog'

@@ -50,7 +50,7 @@ import {
 import { ensureDefaultDepartment } from './OrgStarterDepartments'
 import { ensureStarterRoles } from './OrgStarterRoles'
 import { SSIAuthService } from './SSIAuthService'
-import { normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
+import { normalizeContactEmail, normalizeContactPhone, phoneHashCandidates } from './ssi/contactHash'
 import {
   orgSetupProfileService,
   REQUEST_TYPE_NAMES,
@@ -1757,7 +1757,9 @@ export class OrganizationService {
       throw new Error("Enter the person's name so the team knows who they are")
     const holder = await container
       .resolve(SSIAuthService)
-      .provisionInvitedHolder({ phone: normalizedPhone, email }, proposedName || 'Team member')
+      .provisionInvitedHolder({ phone: normalizedPhone, email }, proposedName || 'Team member', {
+        reuseUserId: this.priorInvitee(orgTenantId, proposedName),
+      })
     const membershipRole = OrganizationService.normalizeMembershipRole(role)
     const result = await this.inviteMember(orgTenantId, holder.userId, membershipRole, invitedBy)
     this.rememberMemberPhone(orgTenantId, holder.userId, normalizedPhone, givenName, email)
@@ -1785,6 +1787,51 @@ export class OrganizationService {
       accountCreated: holder.created,
       alerted,
       invite,
+    }
+  }
+
+  /**
+   * The same person's earlier account here: taken off the team, never signed in (no PIN), and named
+   * the same. Inviting them again with a phone or email the office has since changed reuses that
+   * account, so there is one membership and one open invite for them, not an orphan beside a new one.
+   * Two people with that name, or an account that has signed in, are never matched.
+   */
+  private priorInvitee(orgTenantId: string, name: string | undefined): string | undefined {
+    if (!name) return undefined
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT m.user_id AS userId FROM org_memberships m JOIN ssi_users u ON u.id = m.user_id
+          WHERE m.org_tenant_id = ? AND m.status = 'suspended' AND u.pin_hash IS NULL AND u.merged_into IS NULL`,
+      )
+      .all(orgTenantId) as Array<{ userId: string }>
+    const same = rows.filter((row) => {
+      const known = this.personName(orgTenantId, row.userId)
+      return Boolean(known && sameStaffName(name, known))
+    })
+    return same.length === 1 ? same[0].userId : undefined
+  }
+
+  /**
+   * The phone and email saved on a person now: the People record first, then the team contact.
+   * An invite to them, new or resent, carries these.
+   */
+  private savedContactOf(orgTenantId: string, userId: string): { phone?: string; email?: string } {
+    const contact =
+      getContactById(`${orgTenantId}:member:${userId}`, orgTenantId) ||
+      getContactById(`${orgTenantId}:owner:${userId}`, orgTenantId)
+    let people: { phone?: string | null; email?: string | null } | undefined
+    try {
+      people = DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT phone, email FROM employees WHERE tenant_id = ? AND user_id = ? AND status != 'terminated' LIMIT 1`,
+        )
+        .get(orgTenantId, userId) as typeof people
+    } catch {
+      // People & payroll is not set up here.
+    }
+    return {
+      phone: people?.phone?.trim() || contact?.phone?.trim() || undefined,
+      email: people?.email?.trim() || contact?.email?.trim() || undefined,
     }
   }
 
@@ -1927,14 +1974,18 @@ export class OrganizationService {
     if (!member) throw new Error('That person is not on this team')
     if (!this.userNeedsPin(targetUserId)) throw new Error('They have already signed in and chosen a PIN')
     const contact = getContactById(`${orgTenantId}:member:${targetUserId}`, orgTenantId)
-    const phone = contact?.phone ? this.normalizePhone(contact.phone) : undefined
+    // What the office has saved on the person now (People record first), not what the account was opened with.
+    const saved = this.savedContactOf(orgTenantId, targetUserId)
+    const phone = saved.phone ? this.normalizePhone(saved.phone) : undefined
     const email = OrganizationService.cleanEmail(options.email)
     if (options.email?.trim() && !email) throw new Error('Enter a valid email address, or leave it empty')
-    const sendTo = email || OrganizationService.cleanEmail(contact?.email)
+    const sendTo = email || OrganizationService.cleanEmail(saved.email)
     if (!phone && !sendTo) throw new Error('No phone number or email saved for this person')
     if (options.channel === 'email' && !sendTo) throw new Error('No email saved for this person')
     if (options.channel === 'whatsapp' && !phone) throw new Error('No phone number saved for this person')
-    if (email) this.rememberMemberPhone(orgTenantId, targetUserId, phone, undefined, email)
+    // The account, the team contact and the link all carry the same phone and email.
+    container.resolve(SSIAuthService).repointInviteSignIn(targetUserId, { phone, email: sendTo })
+    this.rememberMemberPhone(orgTenantId, targetUserId, phone, undefined, email || sendTo)
     const { memberInviteService } = await import('./MemberInviteService')
     const previous = memberInviteService.openForMember(targetUserId, orgTenantId)
     const consented = Boolean(notificationService.consentedRecipient(orgTenantId, 'invite', { userId: targetUserId }))
@@ -2187,7 +2238,7 @@ export class OrganizationService {
   }
 
   /** The name on the People record, or the team contact when there is no People record. */
-  private personName(orgTenantId: string, userId: string): string | undefined {
+  personName(orgTenantId: string, userId: string): string | undefined {
     try {
       const employee = DatabaseManager.getDatabase()
         .prepare(
@@ -4005,11 +4056,8 @@ export class OrganizationService {
   }
 
   private normalizePhone(phone: string): string {
-    const digits = phone.replace(/\D/g, '')
-    if (digits.startsWith('0') && digits.length === 10) {
-      return `263${digits.slice(1)}`
-    }
-    return digits
+    // One normaliser for the invite and the join page (see ssi/contactHash.ts).
+    return normalizeContactPhone(phone)
   }
 }
 

@@ -29,7 +29,6 @@ import {
   IconFiles,
   IconHistory,
   IconCheck,
-  IconUser,
   IconCash,
   IconWallet,
 } from '@tabler/icons-react'
@@ -57,7 +56,9 @@ import {
 import StageProofModal from './StageProofModal'
 import JobHandoffsPanel, { RequestMaterials, useJobBillingNavigation, useRelatedWorkNavigation } from './JobHandoffsPanel'
 import { handoffLinks } from '../../../shared/relatedWork'
-import JobAuditTrailPanel from './JobAuditTrailPanel'
+import JobAuditTrailPanel, { auditCsvFor, jobPackFiles } from './JobAuditTrailPanel'
+import { invoiceEmailFiles } from '@/lib/evidencePack'
+import { InvoiceEmailSheet } from '../../../shared/operations/InvoiceEmailSheet'
 import JobPriceModal from './JobPriceModal'
 import { OutsideInvoiceSheet } from '../../../shared/operations/OutsideInvoiceSheet'
 import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../../src/config/jobClientInvoice'
@@ -86,7 +87,8 @@ import { ImportedJobDetails } from '../../../shared/operations/ImportedJobDetail
 import { JobOnSite } from '../../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../../shared/operations/JobEmails'
-import { jobPeopleOptions } from '../../../shared/jobPeople'
+import { jobPeopleOptions, jobRemovedFeedback } from '../../../shared/jobPeople'
+import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
 import { friendlyRequestError } from '../../../shared/requestError'
 import { useRouter } from 'next/router'
@@ -248,6 +250,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
   const [editOpen, setEditOpen] = useState(false)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
+  const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
@@ -530,9 +533,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           { headers: { Authorization: `Bearer ${token}` } },
         )
         if (data?.error) throw new Error(String(data.error))
-        feedback.success('The worker no longer has this job. Any issued assignment record has been revoked.', {
-          title: 'Assignment removed',
-        })
+        const line = jobRemovedFeedback(assigneeName, data)
+        feedback[line.tone](line.message, { title: line.title })
         setNextAssignee(null)
         onRefresh()
         return
@@ -670,6 +672,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     job?.status === 'completed' || state?.workflowStage === 'RECONCILED' || state?.workflowStage === 'ACKNOWLEDGED'
   // One history for both tabs: the Progress list shows who really did each step from it.
   const auditTrail = buildJobAuditTrail(job, members)
+  const loadPackFile = operations
+    ? async (file: { intakeId: string; attachmentId: string }) => {
+        const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
+        return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
+      }
+    : undefined
   const whoDid = whoDidStages(auditTrail)
   const mediaByStage = stageMedia(auditTrail)
 
@@ -711,6 +719,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   Out of hours
                 </Badge>
               )}
+              {jobOrderTypeBadge(input) && (
+                <Badge color="credentis" variant="light">
+                  {jobOrderTypeBadge(input)}
+                </Badge>
+              )}
             </Group>
             {work && (
               <Text size="sm" c="dimmed" lineClamp={2}>
@@ -732,8 +745,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     >
       <Stack gap="sm" mb="md" data-tour="job-sheet">
         {isPracticeJob(input) && <PracticeJobBanner />}
-        {job?.status === 'paused' && canReassign && (
+        {job && (
           <JobAssignSection
+            canChange={job.status === 'paused' && canReassign}
             firstAssignment={pauseReason === 'await_assignment' || !assigneeId}
             currentName={assigneeId ? assigneeName || 'Someone on the team' : undefined}
             options={jobPeopleOptions(members)}
@@ -961,14 +975,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             <JobAuditTrailPanel
               trail={auditTrail}
               showSteps={false}
-              loadPackFile={
-                operations
-                  ? async (file) => {
-                      const got = await operations.intakeAttachment(file.intakeId, file.attachmentId)
-                      return `data:${got.mediaType || 'application/octet-stream'};base64,${got.dataBase64}`
-                    }
-                  : undefined
-              }
+              loadPackFile={loadPackFile}
             />
           </Stack>
         </Tabs.Panel>
@@ -1182,9 +1189,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   ) : null,
                   CLIENT_INVOICE:
                     job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state }) ? (
-                      <Button variant="light" radius="xl" mt={6} onClick={() => setInvoiceOpen(true)}>
-                        {state.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
-                      </Button>
+                      <Group gap="xs" mt={6}>
+                        <Button variant="light" radius="xl" onClick={() => setInvoiceOpen(true)}>
+                          {state.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                        </Button>
+                        {jobClientInvoiceOf(state)?.attachmentId && (
+                          <Button variant="light" radius="xl" onClick={() => setInvoiceEmailOpen(true)}>
+                            Email the invoice
+                          </Button>
+                        )}
+                      </Group>
                     ) : null,
                 }}
               />
@@ -1362,20 +1376,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   </Text>
                 </>
               )}
-
-              <Grid>
-                <Grid.Col span={6}>
-                  <Text size="sm" c="dimmed">
-                    Field worker
-                  </Text>
-                  <Group gap="xs">
-                    <IconUser size={16} color="var(--mantine-color-dimmed)" />
-                    <Text size="md">
-                      {!assigneeId ? 'Nobody yet' : assigneeName || `Team member · ${assigneeId.slice(0, 6)}`}
-                    </Text>
-                  </Group>
-                </Grid.Col>
-              </Grid>
             </Card>
           </Stack>
         </Tabs.Panel>
@@ -1623,6 +1623,20 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           api={operations}
           notify={notify}
           onSaved={onRefresh}
+        />
+      )}
+      {job?.id && operations && jobOffice && (
+        <InvoiceEmailSheet
+          opened={invoiceEmailOpen}
+          onClose={() => setInvoiceEmailOpen(false)}
+          surface="portal"
+          runId={String(job.id)}
+          api={operations}
+          makeFiles={() =>
+            invoiceEmailFiles({ ...auditTrail, files: jobPackFiles(auditTrail) }, auditCsvFor(auditTrail), fetch, loadPackFile)
+          }
+          notify={notify}
+          onSent={onRefresh}
         />
       )}
       {job?.id && operations && seesWholeJob && (

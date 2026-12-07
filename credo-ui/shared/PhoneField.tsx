@@ -37,6 +37,7 @@ export function PhoneField({
   error,
   disabled,
   allowEmail = false,
+  defaultCountry,
   surface,
 }: {
   label?: string
@@ -50,11 +51,13 @@ export function PhoneField({
   size?: string
   /** Sign-in fields accept an email as well as a phone number. */
   allowEmail?: boolean
+  /** Country the empty field opens on (ISO code, such as GB). Zimbabwe when not given. */
+  defaultCountry?: string
   surface: 'phone' | 'portal'
 }) {
   const inputId = useId()
   const parsed = splitPhone(value)
-  const [iso, setIso] = useState(parsed.iso)
+  const [iso, setIso] = useState(String(value || '').trim() ? parsed.iso : countryByIso(defaultCountry || parsed.iso).iso)
   const [national, setNational] = useState(parsed.national)
   const [open, setOpen] = useState(false)
   const emitted = useRef(value)

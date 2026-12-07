@@ -38,7 +38,15 @@ import {
   FIELD_BRANCH_OPTIONS,
   FIELD_PRIORITY_OPTIONS,
   FIELD_PROBLEM_TYPES,
+  JOB_ORDER_TYPES,
 } from '../../../shared/operations/jobOptions'
+import {
+  EMPTY_NEW_JOB_FILES,
+  NewJobFilesField,
+  attachNewJobFiles,
+  newJobFilesBody,
+  newJobFilesProblem,
+} from '../../../shared/operations/NewJobFiles'
 
 interface Contact {
   id: string
@@ -81,6 +89,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     vanId: '',
     callOut: false,
     poNumber: '',
+    orderType: 'reactive',
     problemType: '',
     description: '',
     clientName: '',
@@ -100,6 +109,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     receiverId: STAGE_ACTOR,
     requireConcealedWorkPhoto: false,
   })
+  const [jobFiles, setJobFiles] = useState(EMPTY_NEW_JOB_FILES)
 
   useEffect(() => {
     if (!opened || !backend) return
@@ -189,6 +199,11 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       })
       return
     }
+    const filesProblem = newJobFilesProblem(jobFiles)
+    if (filesProblem) {
+      notifications.show({ title: 'Check the files', message: filesProblem, color: 'orange' })
+      return
+    }
     const payoutAmount = Number(form.payoutAmount)
     const headers = { Authorization: `Bearer ${token}` }
     setSaving(true)
@@ -211,6 +226,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         priority: form.priority,
         ...(form.priority === 'urgent' ? { callOut: true } : {}),
         ...(form.problemType ? { problemType: form.problemType } : {}),
+        ...(form.orderType === 'ppm' ? { orderType: 'ppm' } : {}),
+        ...newJobFilesBody(jobFiles),
         ...(form.vanId ? { vanId: form.vanId } : {}),
         ...(form.vehicleReference.trim() ? { vehicleReference: form.vehicleReference.trim() } : {}),
         clientName: form.clientName.trim(),
@@ -230,8 +247,23 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         headers,
       })
       if (res.data?.error) throw new Error(String(res.data.error))
+      const runId = String(res.data?.runId || '')
+      const attached = operations
+        ? await attachNewJobFiles(operations, runId, jobFiles)
+        : jobFiles.files.length
+          ? { added: 0, error: 'Sign in to the organisation again to add files' }
+          : { added: 0 }
       notifications.show({ title: 'Job created', message: 'The worker will see it in their inbox.', color: 'teal' })
-      onCreated(String(res.data?.runId || ''))
+      if (attached.error) {
+        notifications.show({
+          title: 'Files not added',
+          message: `The job was made. ${attached.error}. Add them from the job: Add a photo or file.`,
+          color: 'orange',
+          autoClose: 8000,
+        })
+      }
+      onCreated(runId)
+      setJobFiles(EMPTY_NEW_JOB_FILES)
       setForm((prev) => ({
         ...prev,
         storeNumber: '',
@@ -240,6 +272,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         vanId: '',
         callOut: false,
         poNumber: '',
+        orderType: 'reactive',
         problemType: '',
         description: '',
         clientName: '',
@@ -272,12 +305,22 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
             {setupError}
           </Alert>
         )}
-        <TextInput
-          label="PO No (if provided)"
-          placeholder="e.g. PO-2026-004"
-          value={form.poNumber}
-          onChange={(e) => setForm({ ...form, poNumber: e.currentTarget.value })}
-        />
+        <Group grow align="flex-start">
+          <Select
+            label="Order type"
+            description="PPM is planned preventive maintenance."
+            data={JOB_ORDER_TYPES}
+            value={form.orderType}
+            allowDeselect={false}
+            onChange={(orderType) => setForm({ ...form, orderType: orderType || 'reactive' })}
+          />
+          <TextInput
+            label="PO No (if provided)"
+            placeholder="e.g. PO-2026-004"
+            value={form.poNumber}
+            onChange={(e) => setForm({ ...form, poNumber: e.currentTarget.value })}
+          />
+        </Group>
         <Textarea
           label="Special instructions"
           placeholder="e.g. Fix window leak, Block B"
@@ -429,6 +472,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           value={form.receiverId}
           onChange={(value) => setForm({ ...form, receiverId: value || STAGE_ACTOR })}
         />
+        <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" />
         <Text size="xs" c="dimmed">
           Payment is released after sign-off by the person chosen for it under Who does what.
         </Text>

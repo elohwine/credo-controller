@@ -16,6 +16,7 @@ import type { FailedVisit } from '../../../src/config/failedVisit'
 import { countedFrom } from '../../../src/config/productEdition'
 import { formatMailTime, mailboxClock } from '../../../src/services/integrations/mailClock'
 import type { StageAttachmentInput, StageAttachmentResult } from '../../../src/config/stageAttachment'
+import type { InvoiceEmailDraft, InvoiceEmailInput, InvoiceEmailRecord } from '../../../src/config/jobInvoiceEmail'
 import type {
   FieldImportKind,
   FieldImportOptions,
@@ -174,6 +175,8 @@ export interface JobRegisterRow {
   description: string
   location?: string
   problemType?: string
+  /** `ppm` for planned preventive maintenance. Absent on a reactive job. */
+  orderType?: 'ppm'
   scheduledDate?: string
   /** The booked start time, `HH:MM`. */
   scheduledTime?: string
@@ -1271,6 +1274,15 @@ export function operationsApi(backend: string, token: string | null | undefined)
       body: { provider?: string; number: string; externalId?: string; file: { dataUrl: string; fileName?: string } },
     ) =>
       call<{ number: string }>(`/workflows/runs/${encodeURIComponent(runId)}/client-invoice`, {
+        method: 'POST',
+        body,
+      }),
+    /** Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent. */
+    invoiceEmailDraft: (runId: string) =>
+      call<InvoiceEmailDraft>(`/workflows/runs/${encodeURIComponent(runId)}/invoice-email`),
+    /** The invoice, the PO and the evidence pack from the jobs mailbox. The same `requestId` sends once. */
+    sendInvoiceEmail: (runId: string, body: InvoiceEmailInput) =>
+      call<InvoiceEmailRecord & { alreadySent?: boolean }>(`/workflows/runs/${encodeURIComponent(runId)}/invoice-email`, {
         method: 'POST',
         body,
       }),

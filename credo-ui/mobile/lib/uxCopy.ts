@@ -1371,4 +1371,4 @@ export function describeAuditEvent(details?: ActivityDetails): AuditEventDescrip
 export { xeroBooksLine } from '../../shared/connected/xeroBooksLine'
 
 /** What the office hears after "Give them the job" / "Move job". Same words as the website. */
-export { jobGivenFeedback } from '../../shared/jobPeople'
+export { jobGivenFeedback, jobRemovedFeedback } from '../../shared/jobPeople'

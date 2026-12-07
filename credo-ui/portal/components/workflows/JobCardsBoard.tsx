@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useContext, useRef } from 'react'
+import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import axios from 'axios'
 import { notifications } from '@mantine/notifications'
 import { useRouter } from 'next/router'
@@ -665,7 +666,7 @@ export default function JobCardsBoard() {
         const assigneeId = jobAssigneeId(job)
     return assigneeId
       ? memberNames[assigneeId] || `Team member · ${assigneeId.slice(0, 6)}`
-      : jobInput(job).workerName || 'Nobody yet'
+      : jobInput(job).workerName || 'Not assigned'
     }
     const statusBadge = (job: JobCard) => {
         const state = job.output || {}
@@ -685,6 +686,11 @@ export default function JobCardsBoard() {
         {priority === 'out_of_hours' && !marks[String(job.id)]?.includes('out_of_hours') && (
           <Badge color="indigo" variant="light">
             Out of hours
+          </Badge>
+        )}
+        {jobOrderTypeBadge(jobInput(job)) && (
+          <Badge color="credentis" variant="light">
+            {jobOrderTypeBadge(jobInput(job))}
           </Badge>
         )}
         <JobMarkBadges marks={marks[String(job.id)]?.filter((mark) => !(overdue && mark === 'waiting_week'))} />
@@ -1103,7 +1109,7 @@ export default function JobCardsBoard() {
               const assigneeId = jobAssigneeId(job)
                     const assignee = assigneeId
                         ? memberNames[assigneeId] || `Team member · ${assigneeId.slice(0, 6)}`
-                : 'Nobody yet'
+                : 'Not assigned'
               const overdue = isWaitingOverWeek(job)
 
                     return (
@@ -1151,6 +1157,12 @@ export default function JobCardsBoard() {
                                     </Group>
                                     {statusBadge(job)}
                                 </Group>
+                                <Group gap={6} mb="xs" wrap="nowrap">
+                                  <IconUser size={14} color="var(--mantine-color-dimmed)" />
+                                  <Text size="sm" fw={500} lineClamp={1}>
+                                    {assigneeId ? `Assigned to: ${assignee}` : 'Not assigned'}
+                                  </Text>
+                                </Group>
                                 {fieldJobStep(job) && (
                                   <Text size="sm" fw={500} mb="xs">
                                     {fieldJobStep(job)}
@@ -1173,14 +1185,6 @@ export default function JobCardsBoard() {
                           {location}
                         </Text>
                                     </Group>
-
-                                    <Group gap={6}>
-                                        <IconUser size={14} color="var(--mantine-color-dimmed)" />
-                        <Text size="xs" c="dimmed">
-                          Assigned to: {assignee}
-                        </Text>
-                                    </Group>
-
                                     <Group gap={6}>
                                         <IconCalendar size={14} color="var(--mantine-color-dimmed)" />
                         <Text size="xs" c="dimmed">

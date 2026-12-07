@@ -42,6 +42,8 @@ export interface JobRegisterRow {
   description: string
   location?: string
   problemType?: string
+  /** `ppm` for planned preventive maintenance. Absent on a reactive job. */
+  orderType?: 'ppm'
   scheduledDate?: string
   /** The booked start time, `HH:MM`. */
   scheduledTime?: string
@@ -338,6 +340,7 @@ export class JobRegisterService {
       description: job.description,
       location: job.location,
       problemType: job.problemType,
+      ...(job.orderType ? { orderType: job.orderType } : {}),
       scheduledDate: job.scheduledDate,
       scheduledTime: job.scheduledTime,
       emailSubject: job.emailSubject,

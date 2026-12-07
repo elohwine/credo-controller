@@ -45,9 +45,19 @@ import { MONEY_STEP_ROLES } from './GuideProgressService'
 import { memberInviteService } from './MemberInviteService'
 import { notificationService } from './NotificationService'
 import { personalSessionVersion, requireDeviceLoginApproval } from './PersonalSessionPolicy'
-import { contactHash, contactHashCandidates, emailHashCandidates, normalizeContactEmail, phoneHashCandidates } from './ssi/contactHash'
+import {
+  contactHash,
+  contactHashCandidates,
+  emailHashCandidates,
+  normalizeContactEmail,
+  phoneCountryDigits,
+  normalizeContactPhone,
+  phoneHashCandidates,
+  samePhoneNumber,
+} from './ssi/contactHash'
 import { hashPin, needsRehash, pinProblem, secretKind, secretProblem, verifyPin } from './ssi/pinHash'
 import { PRODUCT_NAME, editionStaffCardSignsIn } from '../config/productEdition'
+import { sameStaffName } from '../config/staffNames'
 
 const logger = rootLogger.child({ module: 'SSIAuthService' })
 
@@ -185,13 +195,20 @@ export class SSIAuthService {
   async provisionInvitedHolder(
     contact: { phone?: string; email?: string },
     displayName: string,
+    /** `reuseUserId`: the same person's earlier account, never signed in, when no contact finds one. */
+    options: { reuseUserId?: string } = {},
   ): Promise<{ userId: string; tenantId: string; created: boolean }> {
     const phone = contact.phone?.trim() || undefined
     // Phone and email both sign in to this one account. The person uses whichever they have.
     const email = normalizeContactEmail(contact.email || '') || undefined
     if (!phone && !email) throw new Error('Enter a phone number or an email address for the invite')
-    const existing = this.accountForInvite(phone, email)
+    const earlier = options.reuseUserId ? this.loadAccount(options.reuseUserId) : undefined
+    const existing =
+      this.accountForInvite(phone, email) ||
+      (earlier && !earlier.pin_hash ? (earlier as { id: string; tenant_id: string }) : undefined)
     if (existing?.id && existing.tenant_id) {
+      // Invited again after the phone or email saved on the person changed: the account follows it.
+      this.repointInviteSignIn(existing.id, { phone, email })
       this.claimFreeSignIn(existing.id, phone, email)
       return { userId: existing.id, tenantId: existing.tenant_id, created: false }
     }
@@ -1263,12 +1280,14 @@ export class SSIAuthService {
    * theirs. The account on more teams is kept (then the one with phone sign-in, then the one they
    * are signed in to). Its teams, People records, phone and email become one sign-in. The other
    * account is kept as a record pointing at it: its sessions and phone keys stop working.
-   * Returns the id of the account that was kept.
+   * `keepCurrent` keeps the account they are joining with (an invite link, where the other
+   * account never signed in). Returns the id of the account that was kept.
    */
   private async joinAccounts(
     currentUserId: string,
     otherUserId: string,
     added: { kind: 'phone' | 'email'; contact: string },
+    options: { keepCurrent?: boolean } = {},
   ): Promise<string> {
     const db = DatabaseManager.getDatabase()
     type Account = { id: string; tenant_id: string; phone_hash: string | null; email_hash: string | null }
@@ -1293,8 +1312,9 @@ export class SSIAuthService {
           .get(account.tenant_id),
       )
     const otherFirst =
-      teams(other.id) > teams(current.id) ||
-      (teams(other.id) === teams(current.id) && phoneSignIn(other) && !phoneSignIn(current))
+      !options.keepCurrent &&
+      (teams(other.id) > teams(current.id) ||
+        (teams(other.id) === teams(current.id) && phoneSignIn(other) && !phoneSignIn(current)))
     const kept = otherFirst ? other : current
     const dropped = otherFirst ? current : other
     const addedHash = contactHash(added.contact)
@@ -1332,6 +1352,8 @@ export class SSIAuthService {
           )
           touchedOrgs.add(row.org_tenant_id)
         }
+        // Both were on this team: the second team contact goes and the staff card follows the kept account.
+        if (mine.status === 'active') touchedOrgs.add(row.org_tenant_id)
         db.prepare(`UPDATE org_memberships SET status = 'merged', updated_at = ? WHERE id = ?`).run(now, row.id)
       }
       // People records and the platform person behind authorisation follow the account, unless
@@ -1443,6 +1465,11 @@ export class SSIAuthService {
     phoneOptional: boolean
     /** They already chose a PIN and are on the team. The link is a success, not a second signup. */
     alreadySignedIn: boolean
+    /**
+     * The country code of the invited number (or, for an email invite, of whoever sent it) and at
+     * most one more digit, so the join page opens its phone field on that country.
+     */
+    phoneCountryDigits?: string
   } {
     const invite = memberInviteService.findOpenByCode(code)
     if (!invite) throw new Error('This invite link has expired or was replaced by a newer one')
@@ -1460,19 +1487,16 @@ export class SSIAuthService {
           pin_change_required?: number
         }
       | undefined
-    const contact = db
-      .prepare(`SELECT phone FROM org_contacts WHERE org_tenant_id = ? AND id IN (?, ?) AND phone IS NOT NULL LIMIT 1`)
-      .get(
-        invite.org_tenant_id,
-        `${invite.org_tenant_id}:member:${invite.user_id}`,
-        `${invite.org_tenant_id}:owner:${invite.user_id}`,
-      ) as { phone: string } | undefined
-    const digits = (contact?.phone || '').replace(/\D/g, '')
+    const invitedPhone = this.teamContactPhone(invite.org_tenant_id, invite.user_id)
+    const digits = (invitedPhone || '').replace(/\D/g, '')
     return {
       orgName: getTenantById(invite.org_tenant_id)?.label || 'Your organisation',
       role: membership?.role || 'member',
       proposedName: invite.proposed_name || undefined,
       phoneHint: digits.length >= 4 ? `•••• ${digits.slice(-4)}` : undefined,
+      phoneCountryDigits:
+        phoneCountryDigits(invitedPhone || '') ||
+        phoneCountryDigits(this.teamContactPhone(invite.org_tenant_id, invite.invited_by) || ''),
       needsPhone: !account?.phone_hash,
       phoneOptional: !account?.phone_hash && Boolean(account?.email_hash),
       alreadySignedIn: Boolean(account?.pin_hash) && Number(account?.pin_change_required || 0) === 0,
@@ -1489,7 +1513,7 @@ export class SSIAuthService {
     phone?: string
     pin: string
     whatsappAlerts?: boolean
-  }): Promise<{ token: string; tenantId: string; name: string; staffCardOfferUri?: string }> {
+  }): Promise<{ token: string; tenantId: string; name: string; phone?: string; staffCardOfferUri?: string }> {
     const { OrganizationService } = await import('./OrganizationService')
     const invite = memberInviteService.findOpenByCode(input.code)
     if (!invite) throw new Error('This invite link has expired or was replaced by a newer one')
@@ -1512,22 +1536,35 @@ export class SSIAuthService {
       | undefined
     if (!user) throw new Error('This invite link has expired or was replaced by a newer one')
     const typed = String(input.phone || '').trim()
-    const phone = typed ? this.normalizePhone(typed) : undefined
+    let phone = typed ? this.normalizePhone(typed) : undefined
     // Invited by email: the email already signs them in, so a phone is theirs to add now or later.
     if (!phone && !(user.email_hash && !user.phone_hash)) throw new Error('Enter your phone number')
+    if (phone && user.phone_hash && !this.contactMatches(user.phone_hash, phone)) {
+      // The join page was left on another country, the number was typed in local form (07…), or the
+      // office changed the phone saved on the person after the account was opened. The number the
+      // invite carries is the one saved on the person now; the typed one only has to be that number.
+      const sent = this.teamPhones(invite.org_tenant_id, user.id)
+        .map((saved) => this.normalizePhone(saved))
+        .find((saved) => samePhoneNumber(saved, phone as string))
+      if (!sent) throw new Error('That is not the phone number this invite was sent to')
+      // A saved number in local form (07…) has no country; the typed one carries it.
+      phone = sent.startsWith('0') ? phone : sent
+    }
     if (!phone) {
       // Email only. Nothing to check.
-    } else if (user.phone_hash) {
-      if (!this.contactMatches(user.phone_hash, phone)) {
-        throw new Error('That is not the phone number this invite was sent to')
-      }
-    } else {
-      // Invited by email: the number they give becomes their sign-in number, unless it is someone else's.
-      const owner = this.findUserByContact(phone) as { id: string } | undefined
+    } else if (!this.contactMatches(user.phone_hash, phone)) {
+      // No sign-in number yet, or the saved number replaced the one the account was opened with:
+      // it becomes their sign-in number, unless it is someone else's.
+      const owner = this.findUserByContact(phone) as
+        | { id: string; pin_hash?: string | null; pin_change_required?: number }
+        | undefined
       if (owner && owner.id !== user.id) {
-        throw new Error(
-          'That phone number already has an account. Sign in with it, or ask whoever invited you to invite that number instead',
-        )
+        if (!(await this.sameInviteeInvitedTwice(owner, invite.org_tenant_id, name))) {
+          throw new Error(
+            'That phone number already has an account. Sign in with it, or ask whoever invited you to invite that number instead',
+          )
+        }
+        await this.joinAccounts(user.id, owner.id, { kind: 'phone', contact: phone }, { keepCurrent: true })
       }
     }
     const now = new Date().toISOString()
@@ -1600,7 +1637,86 @@ export class SSIAuthService {
       .get(user.tenant_id, EMPLOYEE_OFFER_SOURCE_TYPE, `${invite.org_tenant_id}:${user.id}`) as
       | { offer_uri?: string }
       | undefined
-    return { token, tenantId: user.tenant_id, name, staffCardOfferUri: staffCard?.offer_uri || undefined }
+    return { token, tenantId: user.tenant_id, name, phone, staffCardOfferUri: staffCard?.offer_uri || undefined }
+  }
+
+  /**
+   * The phones saved on the person in this organisation, as the office typed them: the People record
+   * first, then the team contact. These are the numbers an invite to them carries.
+   */
+  private teamPhones(orgTenantId: string, userId: string): string[] {
+    const db = DatabaseManager.getDatabase()
+    const found: string[] = []
+    try {
+      const rows = db
+        .prepare(`SELECT phone FROM employees WHERE tenant_id = ? AND user_id = ? AND phone IS NOT NULL`)
+        .all(orgTenantId, userId) as Array<{ phone: string }>
+      found.push(...rows.map((row) => row.phone))
+    } catch {
+      // People & payroll is not set up here. The team contact is enough.
+    }
+    const contact = db
+      .prepare(`SELECT phone FROM org_contacts WHERE org_tenant_id = ? AND id IN (?, ?) AND phone IS NOT NULL LIMIT 1`)
+      .get(orgTenantId, `${orgTenantId}:member:${userId}`, `${orgTenantId}:owner:${userId}`) as
+      | { phone: string }
+      | undefined
+    if (contact?.phone) found.push(contact.phone)
+    return [...new Set(found.map((phone) => phone.trim()).filter(Boolean))]
+  }
+
+  /** The phone the invite to this person carries. */
+  private teamContactPhone(orgTenantId: string, userId: string): string | undefined {
+    return this.teamPhones(orgTenantId, userId)[0]
+  }
+
+  /**
+   * An invited account that has not chosen a PIN signs in with the phone and email saved on the
+   * person now. Called when they are invited again after the office changed them, so the join
+   * check and the account agree. A number or address another account signs in with is left alone,
+   * and so is an account that already has a PIN: its owner signs in with what they know.
+   */
+  repointInviteSignIn(userId: string, contact: { phone?: string; email?: string }): void {
+    const db = DatabaseManager.getDatabase()
+    const row = db.prepare('SELECT pin_hash FROM ssi_users WHERE id = ? AND merged_into IS NULL').get(userId) as
+      | { pin_hash?: string | null }
+      | undefined
+    if (!row || row.pin_hash) return
+    const set = (kind: 'phone' | 'email', value: string) => {
+      if (!value) return
+      const owner = (kind === 'phone' ? this.findUserByContact(value) : this.findUserByContact(undefined, value)) as
+        | { id: string }
+        | undefined
+      if (owner && owner.id !== userId) return
+      db.prepare(`UPDATE ssi_users SET ${kind}_hash = ?, updated_at = ? WHERE id = ?`).run(
+        contactHash(value),
+        new Date().toISOString(),
+        userId,
+      )
+    }
+    set('phone', contact.phone?.trim() ? this.normalizePhone(contact.phone) : '')
+    set('email', normalizeContactEmail(contact.email || ''))
+  }
+
+  /**
+   * Invited by email, the person gives a number another account was invited with. It is the same
+   * person invited twice when that account never chose a PIN or password, is on this organisation's
+   * team, and carries the name they just confirmed. Nobody else can sign in with it yet.
+   */
+  private async sameInviteeInvitedTwice(
+    other: { id: string; pin_hash?: string | null; pin_change_required?: number },
+    orgTenantId: string,
+    name: string,
+  ): Promise<boolean> {
+    if (other.pin_hash && Number(other.pin_change_required || 0) === 0) return false
+    const onTeam = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT 1 FROM org_memberships WHERE user_id = ? AND org_tenant_id = ? AND status IN ('active', 'invited') LIMIT 1`,
+      )
+      .get(other.id, orgTenantId)
+    if (!onTeam) return false
+    const { OrganizationService } = await import('./OrganizationService')
+    const theirName = container.resolve(OrganizationService).personName(orgTenantId, other.id)
+    return Boolean(theirName && sameStaffName(name, theirName))
   }
 
   /**
@@ -2138,11 +2254,7 @@ export class SSIAuthService {
   }
 
   private normalizePhone(phone: string): string {
-    let clean = phone.replace(/\D/g, '')
-    if (clean.startsWith('0') && clean.length === 10) {
-      clean = '263' + clean.slice(1)
-    }
-    return clean
+    return normalizeContactPhone(phone)
   }
 
   /**

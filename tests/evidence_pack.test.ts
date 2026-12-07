@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
 import { crc32 as nodeCrc32 } from 'zlib'
 import yauzl from 'yauzl'
-import { buildEvidencePack, crc32, evidencePhotos, photoFile } from '../credo-ui/mobile/lib/evidencePack'
+import { buildEvidencePack, crc32, evidencePhotos, invoiceEmailFiles, photoFile } from '../credo-ui/mobile/lib/evidencePack'
 import * as portalPack from '../credo-ui/portal/lib/evidencePack'
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 0xff, 0xd9])
@@ -111,6 +111,32 @@ describe('job photo downloads and evidence pack', () => {
     const holdOnly = { reference: 'FR-2', steps: [], holds: [{ label: 'Risk check', photo: pngUri, by: 'Eloh' }] }
     const files = await readZip((await buildEvidencePack(holdOnly, '')).bytes)
     expect(files['photos/01-safety-hold-Risk-check.png']).toEqual(PNG)
+  })
+
+  test('the invoice email sends the invoice and the PO on their own, then the whole pack, and reads an emailed file once', async () => {
+    const pdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.4').toString('base64')}`
+    const withFiles = {
+      ...trail,
+      files: [
+        { name: 'INV-0042.pdf', step: 'Client invoice', src: pdf, attach: true },
+        { name: 'PO 31336455.pdf', step: 'Attachment from the email', intake: { intakeId: 'in-1', attachmentId: 'po' }, attach: true },
+        { name: 'site plan.pdf', step: 'Attachment from the email', intake: { intakeId: 'in-1', attachmentId: 'plan' } },
+      ],
+    }
+    const loads: string[] = []
+    const loadFile = async (file: { attachmentId: string }) => {
+      loads.push(file.attachmentId)
+      return pdf
+    }
+    const made = await invoiceEmailFiles(withFiles, 'audit', fakeFetch, loadFile)
+    expect(made.files.map((file) => file.fileName)).toEqual(['INV-0042.pdf', 'PO-31336455.pdf', 'FR-1-evidence.zip'])
+    expect(made.files.every((file) => file.dataUrl.startsWith('data:') && file.sizeBytes > 0)).toBe(true)
+    expect(loads.filter((id) => id === 'po')).toHaveLength(1)
+    expect(made.missing).toEqual(['Covered work'])
+    const zip = await readZip(Buffer.from(made.files[2].dataUrl.split(',')[1], 'base64'))
+    expect(Object.keys(zip)).toEqual(expect.arrayContaining(['invoice/INV-0042.pdf', 'attachments/PO-31336455.pdf', 'attachments/site-plan.pdf', 'audit.csv']))
+    const portal = await portalPack.invoiceEmailFiles(withFiles, 'audit', fakeFetch, loadFile)
+    expect(portal.files.map((file) => file.fileName)).toEqual(made.files.map((file) => file.fileName))
   })
 
   test('checksums match zlib and the portal copy behaves the same', async () => {
