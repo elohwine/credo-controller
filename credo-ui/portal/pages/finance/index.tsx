@@ -31,6 +31,7 @@ import { ClientBillingDetails } from '@/components/finance/ClientBillingDetails'
 import { ContactPickerSelect, type PickerContact } from '@/components/finance/ContactPickerSelect'
 import { fieldJobBillingExceptions } from '../../../shared/fieldJobOutcomes'
 import { fieldJobStep } from '../../../../src/config/fieldJobCategory'
+import { JOB_INVOICE_REF_LABELS, jobInvoiceRefs, moneyInReferenceLine } from '../../../../src/config/jobClientInvoice'
 import { captureOrganizationSwitchContext, isBoundTaskPath, registerLinkedTaskPath, TASK_CONTEXT_KEY } from '../../../shared/taskContext'
 import { FINANCE_TABLE_HEADERS, FinanceListRows, FinanceViewToggle, financeRowsToCells, useFinanceListView, type FinanceListRow } from '../../../shared/FinanceList'
 import { canExportReports, csvFrom, EXPORT_MIME, exportFileName, saveExport } from '@/lib/exportFile'
@@ -634,6 +635,10 @@ export default function FinanceModulesPage() {
           statusColor: 'teal',
           step: fieldJobStep(run),
           note: input.location,
+          refs: [
+            { label: JOB_INVOICE_REF_LABELS.external, value: jobInvoiceRefs(run.output).external },
+            { label: JOB_INVOICE_REF_LABELS.invoice, value: jobInvoiceRefs(run.output).invoice },
+          ],
           dateLabel: formatTxnTime(run.updatedAt || run.updated_at || run.createdAt || run.created_at) || undefined,
           amountLabel: input.amount ? fmt(Number(input.amount), input.currency || 'USD') : undefined,
           onClick: () => setSelected({ kind: 'field', row: run }),
@@ -657,7 +662,7 @@ export default function FinanceModulesPage() {
         status: financeStatusWord(row.status),
         statusColor: row.status === 'paid' ? 'green' : 'grape',
         dateLabel: formatTxnTime(row.paidAt || row.paid_at || row.createdAt || row.created_at) || undefined,
-        note: row.invoiceRef || row.invoice_ref ? `Reference ${row.invoiceRef || row.invoice_ref}` : undefined,
+        note: moneyInReferenceLine(row),
         amountLabel: fmt(Number(row.amount || 0), row.currency || 'USD'),
         financeLine: row.obligationId
           ? `${moneyInKindWord(row)} · Owed ${fmt(Number(row.balanceDue ?? row.amount ?? 0), row.currency || 'USD')} · Received ${fmt(Number(row.settledAmount || 0), row.currency || 'USD')}${xeroLines[row.obligationId] ? ` · ${xeroLines[row.obligationId]}` : ''}`

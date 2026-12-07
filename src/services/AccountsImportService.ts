@@ -269,18 +269,7 @@ export class AccountsImportService {
     if (!job?.runId) return false
     const run = this.db().prepare(`SELECT output FROM workflow_runs WHERE id = ? AND tenant_id = ?`).get(job.runId, tenantId) as { output?: string } | undefined
     if (parse(run?.output).clientBill?.linkId) return true
-    return Boolean(
-      this.db()
-        .prepare(
-          `SELECT 1 FROM financial_obligations o
-           LEFT JOIN business_transactions t ON t.id = o.business_transaction_id
-           WHERE o.tenant_id = ? AND o.direction = 'receivable' AND o.status != 'cancelled'
-             AND ((o.source_type = 'job_bill' AND o.source_id = ?)
-               OR (t.transaction_type = 'field_job' AND t.source_type = 'workflow_run' AND t.source_id = ?))
-           LIMIT 1`,
-        )
-        .get(tenantId, job.runId, job.runId),
-    )
+    return businessTransactionService.jobReceivableIds(tenantId, job.runId).length > 0
   }
 
   private exists(kind: AccountsImportKind, tenantId: string, number: string, contact: string): boolean {

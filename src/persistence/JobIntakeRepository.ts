@@ -638,7 +638,8 @@ export class JobIntakeRepository {
 
   /**
    * What the office typed onto a job after the email was read. Empty clears a value. A finished job is left
-   * as it was done. Sets `detailsEdited`, so the next mailbox read does not put the email's reading back.
+   * as it was done, except the client and billing fields the client billing section saves (`billing`).
+   * Sets `detailsEdited`, so the next mailbox read does not put the email's reading back.
    */
   public saveJobDetails(
     tenantId: string,
@@ -651,10 +652,17 @@ export class JobIntakeRepository {
       location?: string | null
       description?: string | null
       scheduledDate?: string | null
+      amount?: number | null
+      currency?: string | null
     },
+    options: { billing?: boolean } = {},
   ): void {
     const keys = ['storeNumber', 'poNumber', 'clientName', 'clientPhone', 'location', 'description', 'scheduledDate'] as const
-    if (!keys.some((key) => key in fields)) return
+    const money = ['amount', 'currency'] as const
+    if (![...keys, ...money].some((key) => key in fields)) return
+    if (options.billing && keys.some((key) => key in fields && !['clientName', 'clientPhone'].includes(key))) {
+      throw new Error('Client billing saves only the client and billing fields.')
+    }
     const db = DatabaseManager.getDatabase()
     const intakeRow = db
       .prepare(
@@ -667,8 +675,16 @@ export class JobIntakeRepository {
       .prepare(`SELECT id, status, input FROM workflow_runs WHERE id = ? AND tenant_id = ?`)
       .get(runId, tenantId) as { id: string; status?: string; input?: string } | undefined
     if (!intakeRow && !run) throw new Error('Job not found')
-    if (run && ['completed', 'cancelled', 'reconciled', 'failed'].includes(String(run.status || '').toLowerCase())) {
-      throw new Error('A finished job keeps the details it was done with.')
+    const status = String(run?.status || '').toLowerCase()
+    if (run && (options.billing ? status === 'cancelled' : ['completed', 'cancelled', 'reconciled', 'failed'].includes(status))) {
+      throw new Error(options.billing ? 'This job was cancelled' : 'A finished job keeps the details it was done with.')
+    }
+    if ('amount' in fields && fields.amount !== null && fields.amount !== undefined) {
+      const amount = Number(fields.amount)
+      if (!Number.isFinite(amount) || amount < 0) throw new Error('The amount must be zero or more.')
+    }
+    if (fields.currency && !/^[A-Z]{3}$/.test(String(fields.currency).trim().toUpperCase())) {
+      throw new Error('Currency must be a three-letter code.')
     }
     if (fields.scheduledDate) {
       const day = String(fields.scheduledDate).trim()
@@ -705,6 +721,12 @@ export class JobIntakeRepository {
       if (payload.clientPhone) payload.customerMsisdn = payload.clientPhone
       else delete payload.customerMsisdn
     }
+    if ('amount' in fields && fields.amount !== undefined) {
+      const amount = Math.round(Number(fields.amount) * 100) / 100
+      if (fields.amount === null || !(amount > 0)) delete payload.amount
+      else payload.amount = amount
+    }
+    if (fields.currency) payload.currency = String(fields.currency).trim().toUpperCase()
     payload.detailsEdited = true
     if (intakeRow) {
       db.prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`).run(
@@ -713,13 +735,18 @@ export class JobIntakeRepository {
         tenantId,
       )
     }
-    const carried = [...keys, 'customerMsisdn', 'reference']
+    const carried = [...keys, ...money.filter((key) => fields[key] !== undefined && fields[key] !== ''), 'customerMsisdn', 'reference']
     this.patchRunInput(run?.id, (input) => {
       for (const key of keys) {
         if (!(key in fields)) continue
         if (payload[key] === undefined) delete input[key]
         else input[key] = payload[key]
       }
+      if ('amount' in fields && fields.amount !== undefined) {
+        if (payload.amount === undefined) delete input.amount
+        else input.amount = payload.amount
+      }
+      if (fields.currency) input.currency = payload.currency
       if ('clientPhone' in fields) {
         if (payload.clientPhone) input.customerMsisdn = payload.clientPhone
         else delete input.customerMsisdn

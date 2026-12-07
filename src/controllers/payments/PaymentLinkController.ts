@@ -42,6 +42,9 @@ export interface PaymentLink {
   payerPhone?: string
   payerName?: string
   sourceRunId?: string
+  /** The job this amount is owed for, and the number of its invoice made in the accounts software. */
+  jobReference?: string
+  externalInvoiceRef?: string
   notification?: PaymentLinkDelivery
   deliveryHistory?: PaymentLinkDelivery[]
   transactionId?: string
@@ -308,6 +311,8 @@ export class PaymentLinkController extends Controller {
       payerPhone: row.payer_phone,
       payerName: metadata.payerName,
       sourceRunId: metadata.parentRunId || metadata.workflowRunId,
+      jobReference: metadata.jobReference,
+      externalInvoiceRef: metadata.externalInvoiceRef || (metadata.importedFrom && metadata.jobReference ? row.invoice_ref : undefined),
       notification: metadata.notification,
       deliveryHistory: metadata.deliveryHistory,
       transactionId: row.business_transaction_id,

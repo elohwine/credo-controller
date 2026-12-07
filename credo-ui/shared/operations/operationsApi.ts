@@ -16,6 +16,7 @@ import type { FailedVisit } from '../../../src/config/failedVisit'
 import { countedFrom } from '../../../src/config/productEdition'
 import { formatMailTime, mailboxClock } from '../../../src/services/integrations/mailClock'
 import type { StageAttachmentInput, StageAttachmentResult } from '../../../src/config/stageAttachment'
+import type { ClientBillingInput, JobClientBillingResult } from '../../../src/config/jobClientInvoice'
 import type { InvoiceEmailDraft, InvoiceEmailInput, InvoiceEmailRecord } from '../../../src/config/jobInvoiceEmail'
 import type {
   FieldImportKind,
@@ -1268,12 +1269,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
     /** A photo, PO or receipt added to one step for someone who could not add it. */
     attachToStage: (runId: string, body: StageAttachmentInput) =>
       call<StageAttachmentResult>(`/workflows/runs/${encodeURIComponent(runId)}/attachments`, { method: 'POST', body }),
-    /** The invoice made outside: provider, number and PDF on the job. Does not raise a bill here. */
-    recordClientInvoice: (
-      runId: string,
-      body: { provider?: string; number: string; externalId?: string; file: { dataUrl: string; fileName?: string } },
-    ) =>
-      call<{ number: string }>(`/workflows/runs/${encodeURIComponent(runId)}/client-invoice`, {
+    /**
+     * The job's client billing: the client, the amount and the invoice made outside (provider, external ref, optional
+     * PDF). Lists the invoice under Money in when the job has an amount. Does not send a bill and does not move the job.
+     */
+    recordClientInvoice: (runId: string, body: ClientBillingInput) =>
+      call<JobClientBillingResult>(`/workflows/runs/${encodeURIComponent(runId)}/client-invoice`, {
         method: 'POST',
         body,
       }),

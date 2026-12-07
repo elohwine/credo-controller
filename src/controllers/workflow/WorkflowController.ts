@@ -35,7 +35,7 @@ import {
   resumeFieldsForRun,
 } from '../../services/RunAccessPolicy'
 import { WORKER_FILE_STEPS, seesJobOffice, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
-import { type JobClientInvoice, type OutsideInvoiceInput } from '../../config/jobClientInvoice'
+import { type ClientBillingInput, type JobClientBillingResult } from '../../config/jobClientInvoice'
 import { type InvoiceEmailDraft, type InvoiceEmailInput, type InvoiceEmailRecord } from '../../config/jobInvoiceEmail'
 import {
   workflowAuditService,
@@ -971,16 +971,17 @@ export class WorkflowController extends Controller {
   }
 
   /**
-   * Record the invoice made outside on this job: the provider, the number and the PDF. The office only.
-   * It does not raise a bill here and it does not move the job.
+   * The client billing section of this job: the client, the amount, and the invoice made outside (the provider,
+   * the external invoice ref and, when chosen, the PDF). The office only, at any time before the job is cancelled.
+   * With an amount, the job invoice is a client receivable under Money in; it does not move the job.
    */
   @Post('runs/{runId}/client-invoice')
   @Security('jwt', ['tenant'])
   public recordClientInvoice(
     @Path() runId: string,
-    @Body() body: OutsideInvoiceInput,
+    @Body() body: ClientBillingInput,
     @Request() request: ExRequest,
-  ): JobClientInvoice | { error: string } {
+  ): JobClientBillingResult | { error: string } {
     try {
       const user = (request as any).user || {}
       const callerUserId = String(user.id || '')
@@ -992,7 +993,7 @@ export class WorkflowController extends Controller {
       if (callerUserId !== run.tenantId && !seesJobOffice(membership?.role)) {
         throw new StatusException('Only the office can record the invoice.', 403)
       }
-      return fieldJobSheetService.recordClientInvoice(run.tenantId, runId, body || {}, callerUserId)
+      return fieldJobSheetService.saveClientBilling(run.tenantId, runId, body || {}, callerUserId)
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

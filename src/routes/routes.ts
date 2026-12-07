@@ -3995,6 +3995,7 @@ const models: TsoaRoute.Models = {
             "purpose": {"ref":"StageAttachmentPurpose"},
             "provider": {"dataType":"string"},
             "qrText": {"dataType":"string"},
+            "qrChecked": {"dataType":"boolean"},
             "addedBy": {"dataType":"string","required":true},
             "addedAt": {"dataType":"string","required":true},
         },
@@ -4043,6 +4044,18 @@ const models: TsoaRoute.Models = {
         "type": {"ref":"InvoiceProvider","validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "JobInvoiceMoneyIn": {
+        "dataType": "refObject",
+        "properties": {
+            "obligationId": {"dataType":"string","required":true},
+            "linkId": {"dataType":"string"},
+            "amount": {"dataType":"double","required":true},
+            "currency": {"dataType":"string"},
+            "added": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "JobClientInvoice": {
         "dataType": "refObject",
         "properties": {
@@ -4054,6 +4067,17 @@ const models: TsoaRoute.Models = {
             "filename": {"dataType":"string"},
             "recordedBy": {"dataType":"string","required":true},
             "recordedAt": {"dataType":"string","required":true},
+            "moneyIn": {"ref":"JobInvoiceMoneyIn"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "JobClientBillingResult": {
+        "dataType": "refObject",
+        "properties": {
+            "invoice": {"ref":"JobClientInvoice"},
+            "moneyIn": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["added"]},{"dataType":"enum","enums":["linked"]},{"dataType":"enum","enums":["kept"]},{"dataType":"enum","enums":["needs_amount"]},{"dataType":"enum","enums":["none"]}],"required":true},
+            "message": {"dataType":"string","required":true},
         },
         "additionalProperties": false,
     },
@@ -4067,13 +4091,17 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "OutsideInvoiceInput": {
+    "ClientBillingInput": {
         "dataType": "refObject",
         "properties": {
             "provider": {"dataType":"string"},
             "number": {"dataType":"string"},
             "externalId": {"dataType":"string"},
             "file": {"ref":"OutsideInvoiceFile"},
+            "clientName": {"dataType":"string"},
+            "clientPhone": {"dataType":"string"},
+            "amount": {"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"string"},{"dataType":"enum","enums":[null]}]},
+            "currency": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
@@ -5342,6 +5370,8 @@ const models: TsoaRoute.Models = {
             "payerPhone": {"dataType":"string"},
             "payerName": {"dataType":"string"},
             "sourceRunId": {"dataType":"string"},
+            "jobReference": {"dataType":"string"},
+            "externalInvoiceRef": {"dataType":"string"},
             "notification": {"ref":"PaymentLinkDelivery"},
             "deliveryHistory": {"dataType":"array","array":{"dataType":"refObject","ref":"PaymentLinkDelivery"}},
             "transactionId": {"dataType":"string"},
@@ -6242,7 +6272,7 @@ const models: TsoaRoute.Models = {
             "duplicateOf": {"dataType":"string"},
             "createdAt": {"dataType":"string","required":true},
             "updatedAt": {"dataType":"string","required":true},
-            "attachments": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"createdAt":{"dataType":"string","required":true},"sha256":{"dataType":"string","required":true},"sizeBytes":{"dataType":"double","required":true},"mediaType":{"dataType":"string","required":true},"filename":{"dataType":"string","required":true},"id":{"dataType":"string","required":true}}},"required":true},
+            "attachments": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"qrText":{"dataType":"string"},"createdAt":{"dataType":"string","required":true},"sha256":{"dataType":"string","required":true},"sizeBytes":{"dataType":"double","required":true},"mediaType":{"dataType":"string","required":true},"filename":{"dataType":"string","required":true},"id":{"dataType":"string","required":true}}},"required":true},
         },
         "additionalProperties": false,
     },
@@ -19683,7 +19713,7 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsWorkflowController_recordClientInvoice: Record<string, TsoaRoute.ParameterSchema> = {
                 runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
-                body: {"in":"body","name":"body","required":true,"ref":"OutsideInvoiceInput"},
+                body: {"in":"body","name":"body","required":true,"ref":"ClientBillingInput"},
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
         };
         app.post('/workflows/runs/:runId/client-invoice',

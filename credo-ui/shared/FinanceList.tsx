@@ -10,6 +10,15 @@ import { DataTable, useClientList, useListState, type DataColumn } from './DataT
  * and the table sortable, and a row opens the same detail either way.
  */
 
+export interface FinanceListRef {
+  label: string
+  value?: string
+}
+
+export function financeRefsLine(refs?: FinanceListRef[]): string {
+  return (refs || []).map((ref) => `${ref.label}: ${ref.value || '—'}`).join(' · ')
+}
+
 export interface FinanceListRow {
   id: string
   title: string
@@ -25,6 +34,8 @@ export interface FinanceListRow {
   /** Sorts the Date column; read from `dateLabel` when not given. */
   dateValue?: string
   note?: string
+  /** Named references of the item (a job's External invoice ref and Invoice ref): a column each in the table, a line in the card. Empty shows as a dash, not hidden. */
+  refs?: FinanceListRef[]
   /** Transaction/obligation/settlement line shared by card, table and CSV views. */
   financeLine?: string
   amountLabel?: string
@@ -43,7 +54,7 @@ export const FINANCE_TABLE_HEADERS = (noteLabel: string, dateTitle = 'Date') => 
 
 /** Plain cells for a CSV export: same columns, same order as the table. */
 export function financeRowsToCells(rows: FinanceListRow[]): unknown[][] {
-  return rows.map((row) => [row.title, row.flowLabel, row.step ? `${row.status} · ${row.step}` : row.status, row.dateLabel || '', [row.note, row.financeLine].filter(Boolean).join(' · '), row.amountLabel || ''])
+  return rows.map((row) => [row.title, row.flowLabel, row.step ? `${row.status} · ${row.step}` : row.status, row.dateLabel || '', [row.note, financeRefsLine(row.refs), row.financeLine].filter(Boolean).join(' · '), row.amountLabel || ''])
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -74,6 +85,14 @@ export const FINANCE_SORTS: Record<string, SortValue<FinanceListRow>> = {
   amount: (row) => row.amountValue ?? financeAmountValue(row.amountLabel),
 }
 
+/** Sorts a reference column by its value; the key is `ref:<label>`. */
+function sortsFor(refLabels: string[]): Record<string, SortValue<FinanceListRow>> {
+  if (!refLabels.length) return FINANCE_SORTS
+  const sorts = { ...FINANCE_SORTS }
+  for (const label of refLabels) sorts[`ref:${label}`] = (row) => row.refs?.find((ref) => ref.label === label)?.value || ''
+  return sorts
+}
+
 export function FinanceListCard({
   title,
   flowLabel,
@@ -84,6 +103,7 @@ export function FinanceListCard({
   flag,
   dateLabel,
   note,
+  refs,
   financeLine,
   amountLabel,
   trailing,
@@ -103,6 +123,7 @@ export function FinanceListCard({
           </Group>
           {step && <Text size="xs" fw={500} mt={4}>{step}</Text>}
           {note && <Text size="xs" c="dimmed" mt={2} lineClamp={2}>{note}</Text>}
+          {refs && refs.length > 0 && <Text size="xs" mt={2} lineClamp={2} data-job-refs>{financeRefsLine(refs)}</Text>}
           {financeLine && <Text size="xs" c="dimmed" mt={2} lineClamp={2}>{financeLine}</Text>}
           {extra}
         </Box>
@@ -125,7 +146,14 @@ const BADGE_MIN = 112
  */
 const badgeStyles = { root: { maxWidth: 'none' }, label: { overflow: 'visible' } } as const
 
-function financeColumns(noteLabel: string, dateTitle: string, withStep = false): Array<DataColumn<FinanceListRow>> {
+function financeColumns(noteLabel: string, dateTitle: string, withStep = false, refLabels: string[] = []): Array<DataColumn<FinanceListRow>> {
+  const refColumns: Array<DataColumn<FinanceListRow>> = refLabels.map((label) => ({
+    key: `ref:${label}`,
+    title: label,
+    sortable: true,
+    minWidth: 130,
+    render: (row) => <Text size="xs">{row.refs?.find((ref) => ref.label === label)?.value || '—'}</Text>,
+  }))
   const stepColumn: Array<DataColumn<FinanceListRow>> = withStep
     ? [{ key: 'step', title: 'Step', sortable: true, minWidth: 150, render: (row) => <Text size="xs">{row.step || '—'}</Text> }]
     : []
@@ -153,6 +181,7 @@ function financeColumns(noteLabel: string, dateTitle: string, withStep = false):
       ),
     },
     ...stepColumn,
+    ...refColumns,
     { key: 'date', title: dateTitle, sortable: true, firstDir: 'desc', nowrap: true, render: (row) => <Text size="xs" c="dimmed">{row.dateLabel || '—'}</Text> },
     {
       key: 'note',
@@ -198,11 +227,12 @@ export function FinanceListRows({
   compact?: boolean
 }) {
   const state = useListState({ pageSize: 25 })
-  const { items, paging } = useClientList(rows, FINANCE_SORTS, state)
+  const refLabels = Array.from(new Set(rows.flatMap((row) => (row.refs || []).map((ref) => ref.label))))
+  const { items, paging } = useClientList(rows, sortsFor(refLabels), state)
   return (
     <DataTable
       rows={items}
-      columns={financeColumns(noteLabel, dateTitle, rows.some((row) => Boolean(row.step)))}
+      columns={financeColumns(noteLabel, dateTitle, rows.some((row) => Boolean(row.step)), refLabels)}
       rowKey={(row) => row.id}
       view={view}
       renderCard={({ id: _id, ...row }) => <FinanceListCard {...row} />}

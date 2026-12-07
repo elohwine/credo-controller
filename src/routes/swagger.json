@@ -10509,6 +10509,14 @@
 					"phoneOptional": {
 						"type": "boolean",
 						"description": "Invited by email only: the email signs them in, so the phone can be added later."
+					},
+					"alreadySignedIn": {
+						"type": "boolean",
+						"description": "They already chose a PIN and are on the team. The link is a success, not a second signup."
+					},
+					"phoneCountryDigits": {
+						"type": "string",
+						"description": "Country code of the invited number (or of the inviter, for an email invite) plus at most one digit."
 					}
 				},
 				"required": [
@@ -11450,6 +11458,10 @@
 						"type": "string",
 						"description": "`data:` URL. A photo shows inline; a PDF opens as a file."
 					},
+					"fileOmitted": {
+						"type": "boolean",
+						"description": "Set on the job list when `fileUri` was left out for size; the job read on its own carries it."
+					},
 					"fileName": {
 						"type": "string"
 					},
@@ -11469,6 +11481,14 @@
 					"provider": {
 						"type": "string",
 						"description": "The provider that made an `outside_invoice` (Xero, and any other later)."
+					},
+					"qrText": {
+						"type": "string",
+						"description": "The QR code printed on a purchase order PDF, read once when it was added."
+					},
+					"qrChecked": {
+						"type": "boolean",
+						"description": "The PDF was looked at for its code, with or without one."
 					},
 					"addedBy": {
 						"type": "string"
@@ -11572,6 +11592,33 @@
 				"$ref": "#/components/schemas/InvoiceProvider",
 				"description": "Exclude from T those types that are assignable to U"
 			},
+			"JobInvoiceMoneyIn": {
+				"properties": {
+					"obligationId": {
+						"type": "string"
+					},
+					"linkId": {
+						"type": "string"
+					},
+					"amount": {
+						"type": "number",
+						"format": "double"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"added": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"obligationId",
+					"amount",
+					"added"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"JobClientInvoice": {
 				"properties": {
 					"source": {
@@ -11596,7 +11643,7 @@
 					},
 					"attachmentId": {
 						"type": "string",
-						"description": "The PDF on the job. A record written by a live link has none yet."
+						"description": "The PDF on the job. A record written by a live link, or typed without its PDF yet, has none."
 					},
 					"filename": {
 						"type": "string"
@@ -11606,6 +11653,10 @@
 					},
 					"recordedAt": {
 						"type": "string"
+					},
+					"moneyIn": {
+						"$ref": "#/components/schemas/JobInvoiceMoneyIn",
+						"description": "The amount the client owes for it under Money in. `added` when recording it put the job there."
 					}
 				},
 				"required": [
@@ -11614,6 +11665,33 @@
 					"number",
 					"recordedBy",
 					"recordedAt"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"JobClientBillingResult": {
+				"properties": {
+					"invoice": {
+						"$ref": "#/components/schemas/JobClientInvoice"
+					},
+					"moneyIn": {
+						"type": "string",
+						"enum": [
+							"added",
+							"linked",
+							"kept",
+							"needs_amount",
+							"none"
+						],
+						"description": "`added`: now under Money in. `linked`/`kept`: the job already was; the ref is noted on it."
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"moneyIn",
+					"message"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -11633,7 +11711,8 @@
 				"type": "object",
 				"additionalProperties": false
 			},
-			"OutsideInvoiceInput": {
+			"ClientBillingInput": {
+				"description": "The client billing section of a job: the client, the amount and the invoice made outside. Every field is optional.",
 				"properties": {
 					"provider": {
 						"type": "string"
@@ -11646,8 +11725,195 @@
 					},
 					"file": {
 						"$ref": "#/components/schemas/OutsideInvoiceFile"
+					},
+					"clientName": {
+						"type": "string"
+					},
+					"clientPhone": {
+						"type": "string"
+					},
+					"amount": {
+						"anyOf": [
+							{
+								"type": "number",
+								"format": "double"
+							},
+							{
+								"type": "string"
+							}
+						],
+						"nullable": true
+					},
+					"currency": {
+						"type": "string"
 					}
 				},
+				"type": "object",
+				"additionalProperties": false
+			},
+			"InvoiceEmailRecord": {
+				"properties": {
+					"requestId": {
+						"type": "string"
+					},
+					"at": {
+						"type": "string"
+					},
+					"by": {
+						"type": "string"
+					},
+					"to": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"cc": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"subject": {
+						"type": "string"
+					},
+					"files": {
+						"items": {
+							"properties": {
+								"sizeBytes": {
+									"type": "number",
+									"format": "double"
+								},
+								"name": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"sizeBytes",
+								"name"
+							],
+							"type": "object"
+						},
+						"type": "array"
+					},
+					"mailbox": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"requestId",
+					"at",
+					"by",
+					"to",
+					"subject",
+					"files",
+					"mailbox"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"InvoiceEmailDraft": {
+				"properties": {
+					"ready": {
+						"type": "boolean",
+						"description": "The jobs mailbox can send now."
+					},
+					"problem": {
+						"type": "string",
+						"description": "Why it cannot, in plain words."
+					},
+					"mailbox": {
+						"type": "string"
+					},
+					"to": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"subject": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"sent": {
+						"items": {
+							"$ref": "#/components/schemas/InvoiceEmailRecord"
+						},
+						"type": "array",
+						"description": "Emails already sent from this job, newest last."
+					}
+				},
+				"required": [
+					"ready",
+					"to",
+					"subject",
+					"text",
+					"sent"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"InvoiceEmailFile": {
+				"description": "The invoicing email the office sends from a job: the client invoice, the purchase order and the\nevidence pack (every photo, the job's documents and the emails' files), from the jobs mailbox.\nRead by the server, the website and the phone.",
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"fileName": {
+						"type": "string",
+						"description": "The same as `name`; either is read."
+					},
+					"dataUrl": {
+						"type": "string",
+						"description": "`data:` URL."
+					}
+				},
+				"required": [
+					"dataUrl"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"InvoiceEmailInput": {
+				"properties": {
+					"requestId": {
+						"type": "string",
+						"description": "Made once when the sheet opens. Sending again with it does not send a second email."
+					},
+					"to": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"cc": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"subject": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"files": {
+						"items": {
+							"$ref": "#/components/schemas/InvoiceEmailFile"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"requestId",
+					"to",
+					"subject",
+					"text",
+					"files"
+				],
 				"type": "object",
 				"additionalProperties": false
 			},
@@ -14930,6 +15196,13 @@
 					"sourceRunId": {
 						"type": "string"
 					},
+					"jobReference": {
+						"type": "string",
+						"description": "The job this amount is owed for, and the number of its invoice made in the accounts software."
+					},
+					"externalInvoiceRef": {
+						"type": "string"
+					},
 					"notification": {
 						"$ref": "#/components/schemas/PaymentLinkDelivery"
 					},
@@ -18166,6 +18439,10 @@
 					"attachments": {
 						"items": {
 							"properties": {
+								"qrText": {
+									"type": "string",
+									"description": "The QR code printed on a PDF, read once when it arrived."
+								},
 								"createdAt": {
 									"type": "string"
 								},
@@ -19079,6 +19356,14 @@
 					},
 					"problemType": {
 						"type": "string"
+					},
+					"orderType": {
+						"type": "string",
+						"enum": [
+							"ppm"
+						],
+						"nullable": false,
+						"description": "`ppm` for planned preventive maintenance. Absent on a reactive job."
 					},
 					"amount": {
 						"type": "number",
@@ -20593,6 +20878,14 @@
 					},
 					"problemType": {
 						"type": "string"
+					},
+					"orderType": {
+						"type": "string",
+						"enum": [
+							"ppm"
+						],
+						"nullable": false,
+						"description": "`ppm` for planned preventive maintenance. Absent on a reactive job."
 					},
 					"scheduledDate": {
 						"type": "string"
@@ -36899,6 +37192,9 @@
 										"staffCardOfferUri": {
 											"type": "string"
 										},
+										"phone": {
+											"type": "string"
+										},
 										"name": {
 											"type": "string"
 										},
@@ -38074,6 +38370,9 @@
 												"unchanged": {
 													"type": "boolean"
 												},
+												"unassigned": {
+													"type": "boolean"
+												},
 												"assignmentRecord": {
 													"type": "string"
 												},
@@ -38087,9 +38386,6 @@
 													"type": "string"
 												}
 											},
-											"required": [
-												"assigneeId"
-											],
 											"type": "object"
 										},
 										{
@@ -38850,7 +39146,7 @@
 								"schema": {
 									"anyOf": [
 										{
-											"$ref": "#/components/schemas/JobClientInvoice"
+											"$ref": "#/components/schemas/JobClientBillingResult"
 										},
 										{
 											"properties": {
@@ -38869,7 +39165,7 @@
 						}
 					}
 				},
-				"description": "Record the invoice made outside on this job: the provider, the number and the PDF. The office only.\nIt does not raise a bill here and it does not move the job.",
+				"description": "The client billing section of this job: the client, the amount, and the invoice made outside (the provider,\nthe external invoice ref and, when chosen, the PDF). The office only, at any time before the job is cancelled.\nWith an amount, the job invoice is a client receivable under Money in; it does not move the job.",
 				"tags": [
 					"Workflow Engine"
 				],
@@ -38895,7 +39191,133 @@
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/OutsideInvoiceInput"
+								"$ref": "#/components/schemas/ClientBillingInput"
+							}
+						}
+					}
+				}
+			}
+		},
+		"/workflows/runs/{runId}/invoice-email": {
+			"get": {
+				"operationId": "InvoiceEmailDraft",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/InvoiceEmailDraft"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			},
+			"post": {
+				"operationId": "SendInvoiceEmail",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"allOf": [
+												{
+													"$ref": "#/components/schemas/InvoiceEmailRecord"
+												},
+												{
+													"properties": {
+														"alreadySent": {
+															"type": "boolean"
+														}
+													},
+													"type": "object"
+												}
+											]
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Email the invoice, the purchase order and the evidence pack from the jobs mailbox. The office only.\nThe same `requestId` sends once.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/InvoiceEmailInput"
 							}
 						}
 					}

@@ -4,9 +4,11 @@
  *
  * The office records it, or an invoice read from the provider (live link or exported file) that
  * matches the job writes it. Both fill this one record, and it says which provider made the invoice
- * and whether it was read from there (`connected`, no PDF yet) or typed here (`manual`). The timeline, the evidence pack and the job list read it.
- * It does not create a bill here. Providers come from "Who keeps what" (`connectedCapabilities`),
- * so a new provider appears here without a change to this file.
+ * and whether it was read from there (`connected`, no PDF yet) or typed here (`manual`, the PDF optional). The timeline,
+ * the evidence pack and the job list read it. The office may record it at any time, also before sign-off.
+ * With an amount it is a client receivable under Money in with the job and this number (never a supplier bill); it
+ * is not sent to the client and not sent back to the accounts software. Providers come from "Who keeps what"
+ * (`connectedCapabilities`), so a new provider appears here without a change to this file.
  */
 
 import {
@@ -29,11 +31,21 @@ export interface JobClientInvoice {
   number: string
   /** The provider's own id for the invoice, when it is known. */
   externalId?: string
-  /** The PDF on the job. A record written by a live link has none yet. */
+  /** The PDF on the job. A record written by a live link, or typed without its PDF yet, has none. */
   attachmentId?: string
   filename?: string
   recordedBy: string
   recordedAt: string
+  /** The amount the client owes for it under Money in. `added` when recording it put the job there. */
+  moneyIn?: JobInvoiceMoneyIn
+}
+
+export interface JobInvoiceMoneyIn {
+  obligationId: string
+  linkId?: string
+  amount: number
+  currency?: string
+  added: boolean
 }
 
 export interface OutsideInvoiceFile {
@@ -47,6 +59,60 @@ export interface OutsideInvoiceInput {
   externalId?: string
   file?: OutsideInvoiceFile
 }
+
+/** The client billing section of a job: the client, the amount and the invoice made outside. Every field is optional. */
+export interface ClientBillingInput extends OutsideInvoiceInput {
+  clientName?: string
+  clientPhone?: string
+  amount?: number | string | null
+  currency?: string
+}
+
+export interface JobClientBillingResult {
+  invoice?: JobClientInvoice
+  /** `added`: now under Money in. `linked`/`kept`: the job already was; the ref is noted on it. */
+  moneyIn: 'added' | 'linked' | 'kept' | 'needs_amount' | 'none'
+  message: string
+}
+
+export const JOB_INVOICE_REF_LABELS = {
+  external: 'External invoice ref',
+  invoice: 'Invoice ref',
+} as const
+
+/**
+ * External invoice ref: the number of the invoice made outside (the customer's or the Xero invoice).
+ * Invoice ref: the receipt raised here for the job, kept for a later sync to the accounts software.
+ * Either is an empty string when there is none yet.
+ */
+export function jobInvoiceRefs(state: unknown): { external: string; invoice: string } {
+  const current = (state || {}) as { reconciliation?: { receiptId?: string }; clientBill?: { receiptId?: string } }
+  return {
+    external: jobClientInvoiceOf(state)?.number || '',
+    invoice: String(current.reconciliation?.receiptId || current.clientBill?.receiptId || '').trim(),
+  }
+}
+
+/** The line under a Money in row: the job and the external invoice ref when it has them, else its reference. */
+export function moneyInReferenceLine(link: {
+  invoiceRef?: string
+  invoice_ref?: string
+  jobReference?: string
+  externalInvoiceRef?: string
+}): string | undefined {
+  const reference = String(link.invoiceRef || link.invoice_ref || '').trim()
+  const job = String(link.jobReference || '').trim()
+  const external = String(link.externalInvoiceRef || '').trim()
+  const parts = [
+    job ? `Job ${job}` : '',
+    external ? `${JOB_INVOICE_REF_LABELS.external} ${external}` : '',
+    reference && reference !== external && reference !== job ? `Reference ${reference}` : '',
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : undefined
+}
+
+export const JOB_BILLING_EMPTY_WORDS =
+  'No client or billing details on this job yet. Add them now or later; the work carries on without them.'
 
 /** Providers this organisation can keep customer invoices with, other than this platform. */
 export function invoiceProviders(): InvoiceProvider[] {
@@ -95,18 +161,18 @@ export function outsideInvoiceRecordWords(provider?: string): string {
 }
 
 export function outsideInvoiceAfterSignOffWords(provider?: string): string {
-  return `The invoice is the one in ${invoiceProviderWords(provider)}. Record it once the job is signed off.`
+  return `The invoice is the one in ${invoiceProviderWords(provider)}. The office can record it now or after sign-off, under Client billing.`
 }
 
 export function outsideInvoiceAfterReportWords(provider?: string): string {
-  return `The invoice is the one in ${invoiceProviderWords(provider)}. Record it once the attendance report is in.`
+  return `The invoice is the one in ${invoiceProviderWords(provider)}. The office can record it now or once the attendance report is in, under Client billing.`
 }
 
 export function jobClientInvoiceOf(state: unknown): JobClientInvoice | undefined {
   const invoice = (state as { clientInvoice?: JobClientInvoice } | null | undefined)?.clientInvoice
   if (!invoice || !isConnectedProvider(invoice.provider) || (invoice.provider as string) === 'native') return undefined
   const number = String(invoice.number || '').trim()
-  if (!number || (invoice.source !== 'connected' && !invoice.attachmentId)) return undefined
+  if (!number) return undefined
   return invoice
 }
 
@@ -142,9 +208,8 @@ export function officeMayRecordClientInvoice(run: { status?: string; input?: unk
   if (!editionInvoicesKeptOutside() || invoiceProviders().length === 0) return false
   if (['cancelled', 'failed'].includes(String(run.status || '').toLowerCase())) return false
   const state = run.output || {}
-  if (jobClientInvoiceOf(state)) return true
-  if (!jobSignedOff(state, run.status)) return false
-  return !storeOrderWaitingForReport(run.input, state)
+  const stage = String((state as { workflowStage?: string }).workflowStage || '').toUpperCase()
+  return !['CANCELLED', 'REVOKED'].includes(stage)
 }
 
 export function checkedInvoiceNumber(value: unknown): string {
@@ -152,7 +217,7 @@ export function checkedInvoiceNumber(value: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
   if (!/^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,39}$/.test(number)) {
-    throw new Error('Enter the invoice number.')
+    throw new Error('Enter the external invoice ref (the invoice number).')
   }
   return number
 }

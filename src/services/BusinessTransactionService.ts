@@ -366,6 +366,22 @@ export class BusinessTransactionService {
     return id
   }
 
+  /** What a field job is owed under Money in: its own bill, or any amount owed on the job's money record. */
+  public jobReceivableIds(tenantId: string, runId: string): string[] {
+    return (
+      DatabaseManager.getDatabase()
+        .prepare(
+          `SELECT o.id FROM financial_obligations o
+           LEFT JOIN business_transactions t ON t.id = o.business_transaction_id
+           WHERE o.tenant_id = ? AND o.direction = 'receivable' AND o.status != 'cancelled'
+             AND ((o.source_type = 'job_bill' AND o.source_id = ?)
+               OR (t.transaction_type = 'field_job' AND t.source_type = 'workflow_run' AND t.source_id = ?))
+           ORDER BY o.created_at`,
+        )
+        .all(tenantId, runId, runId) as Array<{ id: string }>
+    ).map((row) => row.id)
+  }
+
   public ensureObligation(input: {
     transactionId: string
     tenantId: string

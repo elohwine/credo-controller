@@ -60,8 +60,15 @@ import JobAuditTrailPanel, { auditCsvFor, jobPackFiles } from './JobAuditTrailPa
 import { invoiceEmailFiles } from '@/lib/evidencePack'
 import { InvoiceEmailSheet } from '../../../shared/operations/InvoiceEmailSheet'
 import JobPriceModal from './JobPriceModal'
+import { JobBillingSection } from '../../../shared/operations/JobBillingSection'
 import { OutsideInvoiceSheet } from '../../../shared/operations/OutsideInvoiceSheet'
-import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../../src/config/jobClientInvoice'
+import {
+  JOB_INVOICE_REF_LABELS,
+  jobClientInvoiceOf,
+  jobInvoiceRefs,
+  officeMayRecordClientInvoice,
+  outsideInvoiceWaitFor,
+} from '../../../../src/config/jobClientInvoice'
 import WorkerJobSteps from './WorkerJobSteps'
 import {
   buildJobAuditTrail,
@@ -993,9 +1000,18 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 )}
               </Card>
             )}
+            {jobOffice && job?.id && (
+              <Card withBorder radius="md">
+                <JobBillingSection
+                  job={{ input, state }}
+                  surface="portal"
+                  onEdit={operations && String(job?.status || '').toLowerCase() !== 'cancelled' ? () => setInvoiceOpen(true) : undefined}
+                />
+              </Card>
+            )}
             {jobOffice && state.clientBill && state.clientBill.kind !== 'quote' && (
               <Card withBorder radius="md">
-                <Text fw={600}>Client billing</Text>
+                <Text fw={600}>Bill sent to the client</Text>
                 <Text size="sm">
                   {state.clientBill.status === 'paid'
                     ? state.clientBill.settlement
@@ -1189,17 +1205,27 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   ) : null,
                   CLIENT_INVOICE:
                     job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state }) ? (
-                      <Group gap="xs" mt={6}>
-                        <Button variant="light" radius="xl" onClick={() => setInvoiceOpen(true)}>
-                          {state.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
-                        </Button>
-                        {jobClientInvoiceOf(state)?.attachmentId && (
-                          <Button variant="light" radius="xl" onClick={() => setInvoiceEmailOpen(true)}>
-                            Email the invoice
-                          </Button>
+                      <Stack gap={4} mt={6}>
+                        {jobInvoiceRefs(state).external && (
+                          <Text size="xs">
+                            {JOB_INVOICE_REF_LABELS.external}: {jobInvoiceRefs(state).external}
+                          </Text>
                         )}
-                      </Group>
+                        {jobClientInvoiceOf(state)?.attachmentId && (
+                          <Group gap="xs">
+                            <Button variant="light" radius="xl" onClick={() => setInvoiceEmailOpen(true)}>
+                              Email the invoice
+                            </Button>
+                          </Group>
+                        )}
+                      </Stack>
                     ) : null,
+                }}
+                stageEdit={{
+                  CLIENT_INVOICE:
+                    job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state })
+                      ? () => setInvoiceOpen(true)
+                      : undefined,
                 }}
               />
             </Card>
@@ -1623,6 +1649,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           api={operations}
           notify={notify}
           onSaved={onRefresh}
+          job={{ input, state }}
         />
       )}
       {job?.id && operations && jobOffice && (

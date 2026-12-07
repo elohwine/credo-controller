@@ -59,6 +59,20 @@ function resolveValue(context: WorkflowActionContext, ref: unknown): unknown {
   return ref
 }
 
+function invoiceUnderMoneyIn(context: WorkflowActionContext): string | undefined {
+  const inState = context.state?.clientInvoice
+  if (inState?.moneyIn?.added && inState.number) return String(inState.number)
+  const row = DatabaseManager.getDatabase()
+    .prepare(
+      `SELECT json_extract(metadata, '$.externalInvoiceRef') AS ref FROM financial_obligations
+        WHERE tenant_id = ? AND direction = 'receivable' AND source_type = 'job_bill' AND source_id = ?
+          AND status != 'cancelled' AND json_extract(metadata, '$.recordedOnJob') = 1
+        LIMIT 1`,
+    )
+    .get(context.tenantId, context.runId) as { ref?: string } | undefined
+  return row?.ref ? String(row.ref) : undefined
+}
+
 export function createWorkflowStartAction(getExecutor: () => Executor) {
   return async function workflowStart(context: WorkflowActionContext, config: any = {}): Promise<void> {
     const workflowRef = String(
@@ -78,6 +92,15 @@ export function createWorkflowStartAction(getExecutor: () => Executor) {
     const onNotReady: 'pause' | 'skip' | 'fail' = config.onNotReady || 'pause'
 
     context.state.startedWorkflows = context.state.startedWorkflows || {}
+
+    // The office already put the job's outside invoice under Money in (client billing): no second amount owed.
+    if (key === CLIENT_BILL_KEY && !context.state.startedWorkflows[key]?.runId) {
+      const kept = invoiceUnderMoneyIn(context)
+      if (kept) {
+        context.state.startedWorkflows[key] = { workflow: workflowRef, status: 'not_needed', reason: `Invoice ${kept} is already under Money in` }
+        return
+      }
+    }
 
     // `when`: only start the next procedure when this job actually needs it.
     if (config.when) {

@@ -271,7 +271,15 @@ import { JobActivityLog } from '../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
 import { OutsideInvoiceSheet } from '../../shared/operations/OutsideInvoiceSheet'
-import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../src/config/jobClientInvoice'
+import {
+  JOB_INVOICE_REF_LABELS,
+  jobClientInvoiceOf,
+  jobInvoiceRefs,
+  moneyInReferenceLine,
+  officeMayRecordClientInvoice,
+  outsideInvoiceWaitFor,
+} from '../../../src/config/jobClientInvoice'
+import { JobBillingSection } from '../../shared/operations/JobBillingSection'
 import { StageEditSheet } from '../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
@@ -311,6 +319,9 @@ interface PaymentLink {
   amount: number
   currency: string
   invoiceRef?: string
+  /** The job this amount is owed for, and the number of its invoice made in the accounts software. */
+  jobReference?: string
+  externalInvoiceRef?: string
   status: 'active' | 'paid' | 'expired' | 'cancelled'
   expiry?: string
   shortlinkCode?: string
@@ -860,17 +871,27 @@ function JobEvidenceTabs({
                   ) : null,
                   CLIENT_INVOICE:
                     run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run) ? (
-                      <Group gap="xs" mt={6}>
-                        <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceOpen(true)}>
-                          {run.output?.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
-                        </Button>
-                        {jobClientInvoiceOf(run.output)?.attachmentId && (
-                          <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceEmailOpen(true)}>
-                            Email the invoice
-                          </Button>
+                      <Stack gap={4} mt={6}>
+                        {jobInvoiceRefs(run.output).external && (
+                          <Text size="xs">
+                            {JOB_INVOICE_REF_LABELS.external}: {jobInvoiceRefs(run.output).external}
+                          </Text>
                         )}
-                      </Group>
+                        {jobClientInvoiceOf(run.output)?.attachmentId && (
+                          <Group gap="xs">
+                            <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceEmailOpen(true)}>
+                              Email the invoice
+                            </Button>
+                          </Group>
+                        )}
+                      </Stack>
                     ) : null,
+                }}
+                stageEdit={{
+                  CLIENT_INVOICE:
+                    !detailsOnly && run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run)
+                      ? () => setInvoiceOpen(true)
+                      : undefined,
                 }}
               />
             </Card>
@@ -899,6 +920,19 @@ function JobEvidenceTabs({
                 fallback={emails.fallback}
                 notify={notify}
               />
+            )}
+            {!detailsOnly && canNote && run?.id && (
+              <Card withBorder radius="md">
+                <JobBillingSection
+                  job={{ input: jobInput, state: run.output }}
+                  surface="phone"
+                  onEdit={
+                    operations && notify && String(run.status || '').toLowerCase() !== 'cancelled'
+                      ? () => setInvoiceOpen(true)
+                      : undefined
+                  }
+                />
+              </Card>
             )}
             {details}
           </Stack>
@@ -1163,6 +1197,7 @@ function JobEvidenceTabs({
           api={operations}
           notify={notify}
           onSaved={() => void onRefresh()}
+          job={{ input: jobInput, state: run.output }}
         />
       )}
       {canNote && operations && notify && run?.id && (
@@ -5394,7 +5429,7 @@ export default function FinancePage() {
       status: financeStatusWord(link.status),
       statusColor: statusColor[link.status] || 'gray',
       dateLabel: formatTxnTime(link.createdAt) || undefined,
-      note: link.invoiceRef ? `Reference ${link.invoiceRef}` : undefined,
+      note: moneyInReferenceLine(link),
       amountLabel: fmt(link.amount, link.currency),
       extra,
       trailing: (
@@ -5783,6 +5818,10 @@ export default function FinancePage() {
         return received ? `Received ${received}` : undefined
       })(),
       note: jobSpecialInstructions(input) || undefined,
+      refs: [
+        { label: JOB_INVOICE_REF_LABELS.external, value: jobInvoiceRefs(run.output).external },
+        { label: JOB_INVOICE_REF_LABELS.invoice, value: jobInvoiceRefs(run.output).invoice },
+      ],
       financeLine: [input.storeNumber ? `Store ${input.storeNumber}` : '', input.location].filter(Boolean).join(' · ') || undefined,
       amountLabel: input.amount ? fmt(Number(input.amount), input.currency || 'USD') : undefined,
       trailing: (

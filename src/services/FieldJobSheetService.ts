@@ -48,17 +48,33 @@ import {
   invoiceKeptLine,
   invoiceProviderLabel,
   jobClientInvoiceOf,
+  officeMayRecordClientInvoice,
+  type ClientBillingInput,
   type InvoiceProvider,
+  type JobClientBillingResult,
   type JobClientInvoice,
+  type JobInvoiceMoneyIn,
   type OutsideInvoiceInput,
 } from '../config/jobClientInvoice'
 import { isConnectedProvider } from '../config/connectedCapabilities'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
 
+import { businessTransactionService } from './BusinessTransactionService'
+import { paymentLinkService } from './PaymentLinkService'
 import { ReconciliationService } from './ReconciliationService'
 import { workEventService } from './WorkEventService'
 import { jobEventReference } from './WorkflowAuditService'
+
+function parseJson(value: unknown): Record<string, any> {
+  if (!value || typeof value !== 'string') return {}
+  try {
+    const parsed = JSON.parse(value)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
 
 function clean(value: unknown, max = 200): string {
   return String(value ?? '')
@@ -445,7 +461,8 @@ export class FieldJobSheetService {
   /**
    * Record the client invoice made outside on the client invoice step. The office keeps invoicing in its
    * accounts software (Xero, or another provider set up for client invoices). This stores which provider made
-   * it, the number and the PDF. It does not raise a bill here and it does not move the job.
+   * it, the number and, when chosen, the PDF (a PDF already on the job stays when none is chosen). It does not
+   * move the job and may be recorded before sign-off. Money in is `saveClientBilling`.
    * An invoice read from the provider writes the same record with source `connected` (`linkConnectedClientInvoice`).
    */
   public recordClientInvoice(orgTenantId: string, runId: string, body: OutsideInvoiceInput, by: string): JobClientInvoice {
@@ -454,43 +471,47 @@ export class FieldJobSheetService {
     const label = invoiceProviderLabel(provider)
     const number = checkedInvoiceNumber(body?.number)
     const externalId = checkedInvoiceId(body?.externalId)
-    const match = /^data:(application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(body?.file?.dataUrl || ''))
-    if (!match) throw new Error(`Choose the invoice PDF from ${label}.`)
-    const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
-    if (bytes.length === 0) throw new Error('The invoice PDF is empty. Choose it again.')
-    if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('The invoice PDF must be 8 MB or smaller.')
-    const sha256 = createHash('sha256').update(bytes).digest('hex')
     const previous = jobClientInvoiceOf(state)
-    const filename = clean(body?.file?.fileName, 160) || `${number}.pdf`
     const recordedAt = new Date().toISOString()
-    const attachment: StageAttachment = {
-      id: randomUUID(),
-      stage: 'CLIENT_INVOICE',
-      kind: 'document',
-      fileUri: `data:application/pdf;base64,${bytes.toString('base64')}`,
-      fileName: filename,
-      mimeType: 'application/pdf',
-      sha256,
-      notes: invoiceKeptLine(provider, number),
-      purpose: 'outside_invoice',
-      provider,
-      addedBy: by,
-      addedAt: recordedAt,
+    let attachment: StageAttachment | undefined
+    if (body?.file?.dataUrl) {
+      const match = /^data:(application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(body.file.dataUrl))
+      if (!match) throw new Error(`Choose the invoice PDF from ${label}.`)
+      const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
+      if (bytes.length === 0) throw new Error('The invoice PDF is empty. Choose it again.')
+      if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('The invoice PDF must be 8 MB or smaller.')
+      attachment = {
+        id: randomUUID(),
+        stage: 'CLIENT_INVOICE',
+        kind: 'document',
+        fileUri: `data:application/pdf;base64,${bytes.toString('base64')}`,
+        fileName: clean(body.file.fileName, 160) || `${number}.pdf`,
+        mimeType: 'application/pdf',
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        notes: invoiceKeptLine(provider, number),
+        purpose: 'outside_invoice',
+        provider,
+        addedBy: by,
+        addedAt: recordedAt,
+      }
     }
+    const keptFile = !attachment && previous?.attachmentId ? { attachmentId: previous.attachmentId, filename: previous.filename } : undefined
     const invoice: JobClientInvoice = {
       source: 'manual',
       provider,
       number,
       ...(externalId ? { externalId } : {}),
-      attachmentId: attachment.id,
-      filename,
+      ...(attachment ? { attachmentId: attachment.id, filename: attachment.fileName } : keptFile || {}),
       recordedBy: by,
       recordedAt,
+      ...(previous?.moneyIn ? { moneyIn: previous.moneyIn } : {}),
     }
-    state.stageAttachments = [
-      ...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'),
-      attachment,
-    ]
+    if (attachment) {
+      state.stageAttachments = [
+        ...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'),
+        attachment,
+      ]
+    }
     const was = previous?.number
     this.saveClientInvoice(orgTenantId, runId, { state, input }, invoice, {
       by,
@@ -569,6 +590,165 @@ export class FieldJobSheetService {
       detail: `${label} has invoice ${number} for this job. Invoice ${previous.number} recorded here is kept.`,
     })
     return 'kept'
+  }
+
+  /**
+   * The client billing section of a job, on the job and behind Edit on its Client invoice step: the client and the
+   * amount (the same fields as the new job form), and the invoice made outside. Allowed at any time before the job
+   * is cancelled, also before sign-off. Fields left out are kept as they are.
+   *
+   * With an external invoice ref and an amount, the job invoice is a client receivable under Money in, on the job's
+   * own money record, as an invoice brought in from the accounts software is (`AccountsImportService.addInvoice`):
+   *  - The job is not owed anything yet: one amount owed and a pay link that is never sent, named with the job and
+   *    the invoice number. It is marked as coming from the accounts software, so it is not sent back there.
+   *  - The job already has its bill here, or its invoice was already put there: that one carries the ref; no
+   *    second amount owed is added. A supplier bill for the job's materials stays under Money out.
+   */
+  public saveClientBilling(orgTenantId: string, runId: string, body: ClientBillingInput, by: string): JobClientBillingResult {
+    const { run } = this.openRun(runId, orgTenantId)
+    const wantsInvoice = Boolean(String(body?.number ?? '').trim() || body?.file?.dataUrl)
+    const amountGiven = body?.amount !== undefined && body?.amount !== null && String(body.amount).trim() !== ''
+    const clientGiven = body?.clientName !== undefined || body?.clientPhone !== undefined
+    if (!wantsInvoice && !clientGiven && !amountGiven) checkedInvoiceNumber(body?.number)
+    if (wantsInvoice && !officeMayRecordClientInvoice(run)) {
+      throw new Error('This organisation sends its own bill from here, so there is no outside invoice to record.')
+    }
+    if (wantsInvoice) {
+      checkedInvoiceNumber(body?.number)
+      checkedInvoiceProvider(body?.provider)
+    }
+    const owed = businessTransactionService.jobReceivableIds(orgTenantId, runId)
+    const amount = amountGiven ? Number(body.amount) : undefined
+    if (amount !== undefined && (!Number.isFinite(amount) || amount < 0)) throw new Error('The amount must be zero or more.')
+    const details: Parameters<typeof jobIntakeRepository.saveJobDetails>[2] = {}
+    if (body?.clientName !== undefined) details.clientName = body.clientName
+    if (body?.clientPhone !== undefined) details.clientPhone = body.clientPhone
+    if (amount !== undefined && owed.length === 0) details.amount = amount
+    if (body?.currency && owed.length === 0) details.currency = String(body.currency)
+    if (Object.keys(details).length) jobIntakeRepository.saveJobDetails(orgTenantId, runId, details, { billing: true })
+
+    let invoice: JobClientInvoice | undefined
+    if (wantsInvoice) invoice = this.recordClientInvoice(orgTenantId, runId, body, by)
+    else invoice = jobClientInvoiceOf(this.openRun(runId, orgTenantId).state)
+    if (!invoice) return { moneyIn: 'none', message: clientGiven || amountGiven ? 'Saved on this job.' : 'Nothing to save.' }
+    return this.putInvoiceUnderMoneyIn(orgTenantId, runId, invoice, by, details.amount ?? undefined)
+  }
+
+  private putInvoiceUnderMoneyIn(
+    orgTenantId: string,
+    runId: string,
+    invoice: JobClientInvoice,
+    by: string,
+    typedAmount?: number,
+  ): JobClientBillingResult {
+    const { state, input } = this.openRun(runId, orgTenantId)
+    const reference = String(input.reference || input.poNumber || runId)
+    const db = this.db
+    const tag = (obligationIds: string[]) => {
+      for (const obligationId of obligationIds) {
+        const ob = db.prepare(`SELECT metadata FROM financial_obligations WHERE id = ?`).get(obligationId) as { metadata?: string } | undefined
+        const meta = { ...parseJson(ob?.metadata), externalInvoiceRef: invoice.number, jobReference: reference }
+        db.prepare(`UPDATE financial_obligations SET metadata = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(meta), new Date().toISOString(), obligationId)
+        const links = db.prepare(`SELECT id, metadata FROM payment_links WHERE obligation_id = ?`).all(obligationId) as Array<{ id: string; metadata?: string }>
+        for (const link of links) {
+          const linkMeta = { ...parseJson(link.metadata), externalInvoiceRef: invoice.number, jobReference: reference }
+          db.prepare(`UPDATE payment_links SET metadata = ? WHERE id = ?`).run(JSON.stringify(linkMeta), link.id)
+        }
+      }
+    }
+    const kept = invoice.moneyIn
+    if (kept?.added) {
+      db.transaction(() => {
+        tag([kept.obligationId])
+        if (kept.linkId) {
+          db.prepare(`UPDATE payment_links SET invoice_ref = ?, description = ? WHERE id = ? AND status != 'paid'`).run(
+            invoice.number,
+            `Invoice ${invoice.number} for job ${reference}`,
+            kept.linkId,
+          )
+        }
+        db.prepare(`UPDATE financial_obligations SET description = ? WHERE id = ? AND status = 'open'`).run(
+          `Invoice ${invoice.number} for job ${reference}`,
+          kept.obligationId,
+        )
+      })()
+      return { invoice, moneyIn: 'kept', message: `Under Money in for job ${reference} as invoice ${invoice.number}.` }
+    }
+    const owed = businessTransactionService.jobReceivableIds(orgTenantId, runId)
+    if (owed.length > 0) {
+      db.transaction(() => tag(owed))()
+      return {
+        invoice,
+        moneyIn: 'linked',
+        message: `The job is already under Money in. Invoice ${invoice.number} is noted on it; no second amount is added.`,
+      }
+    }
+    const priced = Number(typedAmount ?? state.jobPrice?.amount ?? input.amount)
+    if (!Number.isFinite(priced) || priced <= 0) {
+      return { invoice, moneyIn: 'needs_amount', message: 'Saved. Add the amount to invoice the client to list it under Money in.' }
+    }
+    const amount = Math.round(priced * 100) / 100
+    const currency = String((typedAmount !== undefined && input.currency) || state.jobPrice?.currency || input.currency || '').trim().toUpperCase() || undefined
+    const description = `Invoice ${invoice.number} for job ${reference}`
+    const clientName = String(input.clientName || '').trim() || undefined
+    const phone = String(input.customerMsisdn || input.clientPhone || '').trim() || undefined
+    const merchantName = (db.prepare(`SELECT name FROM organizations WHERE tenant_id = ? LIMIT 1`).get(orgTenantId) as { name?: string } | undefined)?.name
+    const moneyIn = db.transaction(() => {
+      const transactionId = businessTransactionService.ensureTransaction({
+        tenantId: orgTenantId,
+        transactionType: 'field_job',
+        sourceType: 'workflow_run',
+        sourceId: runId,
+        title: `Job ${reference}`,
+        reference,
+      })
+      const obligationId = businessTransactionService.ensureObligation({
+        transactionId,
+        tenantId: orgTenantId,
+        direction: 'receivable',
+        sourceType: 'job_bill',
+        sourceId: runId,
+        description,
+        amount,
+        currency,
+        counterpartyName: clientName,
+        // `importedFrom` keeps ConnectedSendingRules from sending an invoice that is already in the accounts software.
+        metadata: { invoiceRef: invoice.number, externalInvoiceRef: invoice.number, jobReference: reference, importedFrom: invoice.provider, recordedOnJob: true },
+      })
+      const link = paymentLinkService.create({
+        merchantId: orgTenantId,
+        merchantName,
+        description,
+        amount,
+        currency,
+        invoiceRef: invoice.number,
+        payerPhone: phone,
+        ttlHours: 24 * 120,
+        metadata: { kind: 'invoice', payerName: clientName, reference, jobReference: reference, externalInvoiceRef: invoice.number, parentRunId: runId, keptIn: invoice.provider },
+        transactionId,
+        obligationId,
+      })
+      const record: JobInvoiceMoneyIn = { obligationId, linkId: link.id, amount, currency: link.currency || currency, added: true }
+      const fresh = this.openRun(runId, orgTenantId).state
+      fresh.clientInvoice = { ...(fresh.clientInvoice || invoice), moneyIn: record }
+      this.saveState(runId, fresh)
+      return record
+    })()
+    workEventService.record({
+      orgTenantId,
+      caseId: runId,
+      caseKind: 'field_job',
+      activity: 'job.step_edited',
+      actorId: by,
+      source: 'credo',
+      outsideId: `CLIENT_INVOICE:money-in:${moneyIn.obligationId}`,
+      detail: `Invoice ${invoice.number} under Money in`,
+    })
+    return {
+      invoice: { ...invoice, moneyIn },
+      moneyIn: 'added',
+      message: `Under Money in for job ${reference} as invoice ${invoice.number}. Nothing is sent to the client.`,
+    }
   }
 
   private saveClientInvoice(

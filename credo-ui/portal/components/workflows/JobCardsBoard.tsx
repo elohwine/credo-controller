@@ -44,6 +44,7 @@ import {
   IconMail,
   IconInbox,
 } from '@tabler/icons-react'
+import { JOB_INVOICE_REF_LABELS, jobInvoiceRefs } from '../../../../src/config/jobClientInvoice'
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceLabel, fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { formatUkTime } from '../../../../src/services/integrations/mailClock'
 import { StatTile } from '../../../shared/StatTile'
@@ -130,6 +131,8 @@ const JOB_SORTS: Record<string, SortValue<JobCard>> = {
     source: (job) => fieldJobSourceLabel(fieldJobSourceOf(fieldJobInput(job))),
     status: (job) => fieldJobCategory(job),
     step: (job) => fieldJobStep(job) || '',
+    externalRef: (job) => jobInvoiceRefs(job.output).external,
+    invoiceRef: (job) => jobInvoiceRefs(job.output).invoice,
 }
 
 interface JobCard {
@@ -851,6 +854,20 @@ export default function JobCardsBoard() {
           render: (job) => <Text size="sm">{fieldJobStep(job) || '—'}</Text>,
         },
         {
+          key: 'externalRef',
+          title: JOB_INVOICE_REF_LABELS.external,
+          sortable: true,
+          nowrap: true,
+          render: (job) => <Text size="sm">{jobInvoiceRefs(job.output).external || '—'}</Text>,
+        },
+        {
+          key: 'invoiceRef',
+          title: JOB_INVOICE_REF_LABELS.invoice,
+          sortable: true,
+          nowrap: true,
+          render: (job) => <Text size="sm">{jobInvoiceRefs(job.output).invoice || '—'}</Text>,
+        },
+        {
       key: 'action',
       title: 'Action',
       render: (job) => (
@@ -1191,6 +1208,11 @@ export default function JobCardsBoard() {
                           Time slot: {input.scheduledDate || 'Not set'}
                         </Text>
                                     </Group>
+                                    <Text size="xs" data-job-refs>
+                                      {JOB_INVOICE_REF_LABELS.external}: {jobInvoiceRefs(job.output).external || '—'}
+                                      {' · '}
+                                      {JOB_INVOICE_REF_LABELS.invoice}: {jobInvoiceRefs(job.output).invoice || '—'}
+                                    </Text>
                                 </Stack>
 
                                 <Group grow>

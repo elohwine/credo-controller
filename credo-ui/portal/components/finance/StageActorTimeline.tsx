@@ -97,6 +97,7 @@ export function StageActorTimeline({
   previewIntakeFile,
   onAddPhoto,
   onEditStep,
+  stageEdit,
   photoSteps,
   title = 'Progress',
   caption,
@@ -133,6 +134,11 @@ export function StageActorTimeline({
   onAddPhoto?: (stageKey: string) => void
   /** Correct a step that does not take photos. The change and the reason are required. */
   onEditStep?: (stageKey: string) => void
+  /**
+   * Edit that opens its own sheet for one step, whatever that step's status: the Client invoice step opens Client
+   * billing (client, invoice PDF, external invoice ref). Wins over `onEditStep` for that step.
+   */
+  stageEdit?: Record<string, (() => void) | undefined>
   /** Stage keys that show the add button. */
   photoSteps?: string[]
 }) {
@@ -175,7 +181,9 @@ export function StageActorTimeline({
           const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('(assigned field worker)')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
+          const ownEdit = stageEdit?.[stage.key]
           const canEdit = Boolean(
+            ownEdit ||
             onEditStep &&
               photoSteps &&
               !photoSteps.includes(stage.key) &&
@@ -255,7 +263,7 @@ export function StageActorTimeline({
                 </Group>
               )}
               {canEdit && (
-                <Button variant="default" radius="xl" mt={6} onClick={() => onEditStep?.(stage.key)}>
+                <Button variant="default" radius="xl" mt={6} onClick={() => (ownEdit ? ownEdit() : onEditStep?.(stage.key))}>
                   Edit
                 </Button>
               )}

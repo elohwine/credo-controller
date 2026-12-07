@@ -19,7 +19,16 @@ import { orgBrandService } from '../OrgBrandService'
 import { outboxService } from '../OutboxService'
 import { paymentLinkService } from '../PaymentLinkService'
 import { ReconciliationService } from '../ReconciliationService'
-import { clientInvoiceStepLine, jobClientInvoiceOf } from '../../config/jobClientInvoice'
+import {
+  JOB_INVOICE_REF_LABELS,
+  clientInvoiceStepLine,
+  jobClientInvoiceOf,
+  jobInvoiceRefs,
+  moneyInReferenceLine,
+  officeMayRecordClientInvoice,
+} from '../../config/jobClientInvoice'
+import { connectedSendingRules } from '../connected/ConnectedSendingRules'
+import { FieldJobSheetService } from '../FieldJobSheetService'
 import { clientInvoiceOutcome } from '../../../credo-ui/shared/fieldJobOutcomes'
 
 const ORG = 'org-sgk'
@@ -440,5 +449,120 @@ describe('a Xero invoice for a job run here lands on that job', () => {
     })
     expect(connectedPullService.sweep(Date.parse('2026-12-07T00:00:00Z'))).toBe(1)
     expect(queued.map((entry) => entry.payload)).toContainEqual({ tenantId: ORG, provider: 'xero' })
+  })
+})
+
+describe('client billing saved on a job: the outside invoice is a receivable, never a supplier bill', () => {
+  let db: Database.Database
+  const sheets = new FieldJobSheetService()
+  const posting = new LedgerPostingService()
+  const recorded = '2026-12-07T09:00:00.000Z'
+  const pdf = { dataUrl: `data:application/pdf;base64,${Buffer.from('%PDF-1.4 invoice').toString('base64')}`, fileName: 'INV-0042.pdf' }
+  const run = (id: string, input: Record<string, unknown>, output: Record<string, unknown> = {}, status = 'paused') =>
+    db
+      .prepare(`INSERT INTO workflow_runs (id, workflow_id, tenant_id, status, input, output, created_at) VALUES (?, 'tpl-fept-field-execution-org', ?, ?, ?, ?, ?)`)
+      .run(id, ORG, status, JSON.stringify(input), JSON.stringify({ workflowInput: input, ...output }), recorded)
+  const stateOf = (id: string) => JSON.parse((db.prepare(`SELECT output FROM workflow_runs WHERE id = ?`).get(id) as any).output)
+  const inputOf = (id: string) => JSON.parse((db.prepare(`SELECT input FROM workflow_runs WHERE id = ?`).get(id) as any).input)
+  const owed = (id: string) => db.prepare(`SELECT * FROM financial_obligations WHERE direction = 'receivable' AND source_type = 'job_bill' AND source_id = ?`).all(id) as any[]
+  const balanceOf = (key: string) => {
+    const account = ledgerService.listAccounts(ORG).find((entry) => entry.systemKey === key)!
+    return ledgerService.trialBalance(ORG).rows.find((row) => row.accountId === account.id)?.balance || 0
+  }
+
+  beforeEach(() => {
+    db = financeDb()
+    db.exec(readFileSync(join(process.cwd(), 'migrations/173_external_connections.sql'), 'utf-8'))
+    db.exec(readFileSync(join(process.cwd(), 'migrations/174_connected_sending.sql'), 'utf-8'))
+    db.exec(readFileSync(join(process.cwd(), 'migrations/175_work_events.sql'), 'utf-8'))
+    db.exec(`CREATE TABLE job_intakes (id TEXT PRIMARY KEY, tenant_id TEXT, workflow_run_id TEXT, payload_json TEXT, updated_at TEXT);`)
+    db.exec(`ALTER TABLE payment_links ADD COLUMN description TEXT`)
+    jest.spyOn(DatabaseManager, 'getDatabase').mockReturnValue(db as any)
+    jest.spyOn(orgBrandService, 'currency').mockReturnValue('GBP')
+    jest.spyOn(ReconciliationService.prototype, 'recordEvent').mockImplementation(() => undefined as any)
+    jest.spyOn(paymentLinkService, 'create').mockImplementation((input: any) => {
+      const id = `link-${input.invoiceRef}`
+      db.prepare(
+        `INSERT INTO payment_links (id, merchant_id, amount, currency, sector, status, metadata, obligation_id, business_transaction_id, invoice_ref, created_at)
+         VALUES (?, ?, ?, ?, 'general', 'active', ?, ?, ?, ?, ?)`,
+      ).run(id, input.merchantId, input.amount, input.currency, JSON.stringify(input.metadata), input.obligationId, input.transactionId, input.invoiceRef, recorded)
+      return { id, currency: input.currency || 'GBP' } as any
+    })
+    ledgerService.importOpeningBalances(ORG, TRIAL_BALANCE, '2026-10-31')
+    // Created with no client and no billing details, and not signed off.
+    run('run-bare', { reference: 'SGK-5001', poNumber: '45005001' }, { workflowStage: 'IN_PROGRESS' })
+    run('run-billed', { reference: 'SGK-5002', poNumber: '45005002', amount: 300, currency: 'GBP', clientName: 'Greendale Spar' }, { workflowStage: 'IN_PROGRESS' })
+    const jobTx = businessTransactionService.ensureTransaction({ tenantId: ORG, transactionType: 'field_job', sourceType: 'workflow_run', sourceId: 'run-billed', title: 'Job SGK-5002', reference: 'SGK-5002' })
+    businessTransactionService.ensureObligation({ transactionId: jobTx, tenantId: ORG, direction: 'receivable', sourceType: 'job_bill', sourceId: 'run-billed', description: 'Job SGK-5002', amount: 300, currency: 'GBP' })
+  })
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it('keeps the client and the external invoice ref on a job with no client, before sign-off, without the PDF', () => {
+    const result = sheets.saveClientBilling(ORG, 'run-bare', { clientName: 'Greendale Spar', clientPhone: '+263771234567', number: 'INV-0042' }, 'user-boss')
+    expect(result).toMatchObject({ moneyIn: 'needs_amount', invoice: { source: 'manual', provider: 'xero', number: 'INV-0042' } })
+    expect(result.invoice?.attachmentId).toBeUndefined()
+    expect(inputOf('run-bare')).toMatchObject({ clientName: 'Greendale Spar', clientPhone: '+263771234567' })
+    expect(stateOf('run-bare').workflowInput).toMatchObject({ clientName: 'Greendale Spar' })
+    expect(jobInvoiceRefs(stateOf('run-bare'))).toEqual({ external: 'INV-0042', invoice: '' })
+    // No amount yet: no money record is invented.
+    expect(owed('run-bare')).toHaveLength(0)
+    // The PDF can follow later and the worker's steps are untouched.
+    sheets.saveClientBilling(ORG, 'run-bare', { number: 'INV-0042', file: pdf }, 'user-boss')
+    expect(stateOf('run-bare').stageAttachments.filter((file: any) => file.purpose === 'outside_invoice')).toHaveLength(1)
+    expect(stateOf('run-bare').workflowStage).toBe('IN_PROGRESS')
+  })
+
+  it('puts the job invoice under Money in with the job and the external ref, and under no supplier bill', () => {
+    const result = sheets.saveClientBilling(ORG, 'run-bare', { clientName: 'Greendale Spar', amount: 1200, currency: 'GBP', number: 'INV-0042', file: pdf }, 'user-boss')
+    expect(result.moneyIn).toBe('added')
+    expect(result.message).toContain('Money in')
+    const [ob] = owed('run-bare')
+    expect(ob).toMatchObject({ direction: 'receivable', original_amount: 1200, balance_due: 1200, counterparty_name: 'Greendale Spar' })
+    expect(JSON.parse(ob.metadata)).toMatchObject({ externalInvoiceRef: 'INV-0042', jobReference: 'SGK-5001', importedFrom: 'xero' })
+    const tx = db.prepare(`SELECT * FROM business_transactions WHERE id = ?`).get(ob.business_transaction_id) as any
+    expect(tx).toMatchObject({ transaction_type: 'field_job', source_type: 'workflow_run', source_id: 'run-bare' })
+    const link = db.prepare(`SELECT * FROM payment_links WHERE obligation_id = ?`).get(ob.id) as any
+    expect(link.invoice_ref).toBe('INV-0042')
+    expect(JSON.parse(link.metadata)).toMatchObject({ kind: 'invoice', parentRunId: 'run-bare', jobReference: 'SGK-5001', externalInvoiceRef: 'INV-0042' })
+    expect(moneyInReferenceLine({ invoiceRef: link.invoice_ref, jobReference: 'SGK-5001', externalInvoiceRef: 'INV-0042' })).toBe('Job SGK-5001 · External invoice ref INV-0042')
+    expect(moneyInReferenceLine({ invoiceRef: 'R-1' })).toBe('Reference R-1')
+    // It is not a supplier bill and it is not sent back to the accounts software.
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM ap_invoices`).get()).toEqual({ n: 0 })
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM financial_obligations WHERE direction = 'payable'`).get()).toEqual({ n: 0 })
+    expect(connectedSendingRules.cameFromOutside(ob)).toBe(true)
+    expect(stateOf('run-bare').clientInvoice.moneyIn).toMatchObject({ added: true, amount: 1200, obligationId: ob.id })
+
+    posting.backfill(ORG)
+    // Opening debtors 1,500, the job's own 300 bill and this 1,200 invoice; the creditors are the opening 400 only.
+    expect(balanceOf('debtors')).toBe(3000)
+    expect(balanceOf('creditors')).toBe(-400)
+
+    // Saving the same invoice again, or with a new number, adds no second amount owed.
+    sheets.saveClientBilling(ORG, 'run-bare', { number: 'INV-0042', amount: 1200 }, 'user-boss')
+    const renumbered = sheets.saveClientBilling(ORG, 'run-bare', { number: 'INV-0043' }, 'user-boss')
+    expect(renumbered.moneyIn).toBe('kept')
+    expect(owed('run-bare')).toHaveLength(1)
+    expect((db.prepare(`SELECT invoice_ref FROM payment_links WHERE obligation_id = ?`).get(ob.id) as any).invoice_ref).toBe('INV-0043')
+  })
+
+  it('notes the ref on the bill the job already has, and adds no second amount', () => {
+    const result = sheets.saveClientBilling(ORG, 'run-billed', { number: 'INV-0777', amount: 999 }, 'user-boss')
+    expect(result.moneyIn).toBe('linked')
+    const rows = owed('run-billed')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].original_amount).toBe(300)
+    expect(JSON.parse(rows[0].metadata)).toMatchObject({ externalInvoiceRef: 'INV-0777', jobReference: 'SGK-5002' })
+    expect(inputOf('run-billed').amount).toBe(300)
+  })
+
+  it('asks for something to save, and only the office on a job still open may record', () => {
+    expect(() => sheets.saveClientBilling(ORG, 'run-bare', {}, 'user-boss')).toThrow('external invoice ref')
+    expect(() => sheets.saveClientBilling(ORG, 'run-bare', { number: 'INV-1', amount: -4 }, 'user-boss')).toThrow('zero or more')
+    expect(officeMayRecordClientInvoice({ status: 'paused', input: {}, output: { workflowStage: 'IN_PROGRESS' } })).toBe(true)
+    expect(officeMayRecordClientInvoice({ status: 'cancelled', input: {}, output: {} })).toBe(false)
+    expect(JOB_INVOICE_REF_LABELS).toEqual({ external: 'External invoice ref', invoice: 'Invoice ref' })
+    // The Invoice ref is the receipt raised here, empty until there is one.
+    expect(jobInvoiceRefs({ clientInvoice: { source: 'manual', provider: 'xero', number: 'INV-9', recordedBy: 'u', recordedAt: 'x' }, reconciliation: { receiptId: 'RCPT-0001' } })).toEqual({ external: 'INV-9', invoice: 'RCPT-0001' })
   })
 })
