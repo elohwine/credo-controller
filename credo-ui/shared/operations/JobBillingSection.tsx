@@ -2,9 +2,11 @@ import { Badge, Button, Group, Stack, Text } from '@mantine/core'
 
 import {
   JOB_BILLING_EMPTY_WORDS,
+  JOB_EMAIL_INVOICE_LABEL,
   JOB_INVOICE_REF_LABELS,
   invoiceProviderLabel,
   jobClientInvoiceOf,
+  jobInvoiceEmailReadiness,
   jobInvoiceRefs,
 } from '../../../src/config/jobClientInvoice'
 import { jobAlreadyUnderMoneyIn, type ClientBillingJob } from './OutsideInvoiceSheet'
@@ -26,11 +28,14 @@ export function JobBillingSection({
   job,
   surface,
   onEdit,
+  onEmail,
 }: {
   job: ClientBillingJob
   surface: 'portal' | 'phone'
   /** Opens the client billing sheet. Absent for someone who may not change it. */
   onEdit?: () => void
+  /** Opens the invoicing email sheet (the existing InvoiceEmailSheet). Absent for someone who may not send it. */
+  onEmail?: () => void
 }) {
   const input = job.input || {}
   const state = job.state || {}
@@ -39,6 +44,7 @@ export function JobBillingSection({
   const clientName = String(input.clientName || input.payerName || '').trim()
   const clientPhone = String(input.customerMsisdn || input.clientPhone || input.payerPhone || '').trim()
   const amount = money(state.jobPrice?.amount ?? input.amount, state.jobPrice?.currency ?? input.currency)
+  const emailing = jobInvoiceEmailReadiness(state)
   const nothing = !clientName && !clientPhone && !amount && !invoice && !refs.invoice
   const row = (label: string, value: string, key?: string) => (
     <Group key={label} justify="space-between" wrap="nowrap" align="flex-start" gap="sm" data-job-field={key}>
@@ -80,6 +86,24 @@ export function JobBillingSection({
         <Button variant="light" radius="xl" mih={surface === 'phone' ? 48 : undefined} onClick={onEdit}>
           {nothing ? 'Add client billing' : 'Edit client billing'}
         </Button>
+      )}
+      {onEmail && (
+        <Stack gap={4} data-job-invoice-email>
+          <Button
+            radius="xl"
+            mih={surface === 'phone' ? 48 : undefined}
+            disabled={!emailing.ready}
+            onClick={onEmail}
+            data-invoice-email-button
+          >
+            {JOB_EMAIL_INVOICE_LABEL}
+          </Button>
+          <Text size="xs" c="dimmed">
+            {emailing.ready
+              ? 'Sends the invoice with every photo, the job\u2019s documents and the original purchase order.'
+              : emailing.words}
+          </Text>
+        </Stack>
       )}
     </Stack>
   )

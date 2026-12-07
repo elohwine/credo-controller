@@ -940,6 +940,7 @@ function JobEvidenceTabs({
                       ? () => setInvoiceOpen(true)
                       : undefined
                   }
+                  onEmail={operations && notify ? () => setInvoiceEmailOpen(true) : undefined}
                 />
               </Card>
             )}

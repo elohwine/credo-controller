@@ -114,6 +114,22 @@ export function moneyInReferenceLine(link: {
 export const JOB_BILLING_EMPTY_WORDS =
   'No client or billing details on this job yet. Add them now or later; the work carries on without them.'
 
+/** The control on the job's Client billing section that opens the invoicing email sheet. */
+export const JOB_EMAIL_INVOICE_LABEL = 'Email the invoice'
+export const JOB_EMAIL_INVOICE_MISSING_WORDS =
+  'No invoice on this job yet. Add the invoice PDF or its External invoice ref under Edit client billing, then email it.'
+
+/**
+ * Whether the invoice can be emailed from this job: the invoice PDF or an invoice number was recorded.
+ * When it cannot, `words` says what is missing; the button stays on screen either way.
+ */
+export function jobInvoiceEmailReadiness(state: unknown): { ready: boolean; words: string } {
+  const invoice = jobClientInvoiceOf(state)
+  const refs = jobInvoiceRefs(state)
+  const ready = Boolean(invoice?.attachmentId || invoice?.filename || refs.external || refs.invoice)
+  return { ready, words: ready ? '' : JOB_EMAIL_INVOICE_MISSING_WORDS }
+}
+
 /** Providers this organisation can keep customer invoices with, other than this platform. */
 export function invoiceProviders(): InvoiceProvider[] {
   const info = CONNECTED_CAPABILITY_INFO.find((entry) => entry.capability === 'customer_invoicing')

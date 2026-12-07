@@ -940,6 +940,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   job={{ input, state }}
                   surface="portal"
                   onEdit={operations && String(job?.status || '').toLowerCase() !== 'cancelled' ? () => setInvoiceOpen(true) : undefined}
+                  onEmail={operations ? () => setInvoiceEmailOpen(true) : undefined}
                 />
               </Card>
             )}
