@@ -1078,6 +1078,10 @@ function PersonPanel({
     pay.staffNumber.trim().toUpperCase() !== (employee?.staffNumber || '').trim().toUpperCase()
   const onTheApp = Boolean(employee?.userId && member?.status === 'active')
   const cardNote = 'Saved. A new staff card with these details is on its way to their app inbox.'
+  const phoneChanged = pay.phone.replace(/\D/g, '') !== (employee?.phone || '').replace(/\D/g, '')
+  // An invite already sent keeps the phone and email it went to; the next one uses what is saved now.
+  const inviteWaiting = Boolean(member?.invitePending)
+  const inviteKeepsOldNote = 'Saved. The invite already sent still works. Send it again to use the new details.'
   const saveContact = () => {
     const { firstName, lastName } = splitName(pay.name)
     return saveSection(
@@ -1088,7 +1092,11 @@ function PersonPanel({
         phone: pay.phone.trim() || undefined,
         email: pay.email.trim() || undefined,
       },
-      onTheApp && (nameChanged || emailChanged) ? cardNote : 'Saved',
+      inviteWaiting && (phoneChanged || emailChanged)
+        ? inviteKeepsOldNote
+        : onTheApp && (nameChanged || emailChanged)
+          ? cardNote
+          : 'Saved',
     )
   }
   const saveWork = () =>
@@ -1434,9 +1442,11 @@ function PersonPanel({
               surface={surface}
               label="Phone number"
               description={
-                employee.userId
-                  ? 'Their number on the team. How they sign in is changed by them, in Settings on their app.'
-                  : undefined
+                inviteWaiting
+                  ? 'Their number on the team. An invite already sent still works with the number it went to; send it again to use this one.'
+                  : employee.userId
+                    ? 'Their number on the team. How they sign in is changed by them, in Settings on their app.'
+                    : undefined
               }
               value={pay.phone}
               disabled={!editDetails}
@@ -1447,9 +1457,11 @@ function PersonPanel({
               type="email"
               label="Email"
               description={
-                employee.userId && editDetails
-                  ? 'On their staff card. Saving a new name, email or staff number sends them a new card.'
-                  : undefined
+                inviteWaiting && editDetails
+                  ? 'An invite already sent still works with the email it went to; send it again to use this one.'
+                  : employee.userId && editDetails
+                    ? 'On their staff card. Saving a new name, email or staff number sends them a new card.'
+                    : undefined
               }
               value={pay.email}
               readOnly={!editDetails}

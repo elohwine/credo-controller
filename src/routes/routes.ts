@@ -3659,6 +3659,8 @@ const models: TsoaRoute.Models = {
             "phoneHint": {"dataType":"string"},
             "needsPhone": {"dataType":"boolean"},
             "phoneOptional": {"dataType":"boolean"},
+            "alreadySignedIn": {"dataType":"boolean"},
+            "phoneCountryDigits": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
@@ -3985,12 +3987,14 @@ const models: TsoaRoute.Models = {
             "stage": {"dataType":"string","required":true},
             "kind": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["photo"]},{"dataType":"enum","enums":["document"]}],"required":true},
             "fileUri": {"dataType":"string","required":true},
+            "fileOmitted": {"dataType":"boolean"},
             "fileName": {"dataType":"string"},
             "mimeType": {"dataType":"string","required":true},
             "sha256": {"dataType":"string","required":true},
             "notes": {"dataType":"string"},
             "purpose": {"ref":"StageAttachmentPurpose"},
             "provider": {"dataType":"string"},
+            "qrText": {"dataType":"string"},
             "addedBy": {"dataType":"string","required":true},
             "addedAt": {"dataType":"string","required":true},
         },
@@ -4070,6 +4074,58 @@ const models: TsoaRoute.Models = {
             "number": {"dataType":"string"},
             "externalId": {"dataType":"string"},
             "file": {"ref":"OutsideInvoiceFile"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "InvoiceEmailRecord": {
+        "dataType": "refObject",
+        "properties": {
+            "requestId": {"dataType":"string","required":true},
+            "at": {"dataType":"string","required":true},
+            "by": {"dataType":"string","required":true},
+            "to": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "cc": {"dataType":"array","array":{"dataType":"string"}},
+            "subject": {"dataType":"string","required":true},
+            "files": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"sizeBytes":{"dataType":"double","required":true},"name":{"dataType":"string","required":true}}},"required":true},
+            "mailbox": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "InvoiceEmailDraft": {
+        "dataType": "refObject",
+        "properties": {
+            "ready": {"dataType":"boolean","required":true},
+            "problem": {"dataType":"string"},
+            "mailbox": {"dataType":"string"},
+            "to": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "subject": {"dataType":"string","required":true},
+            "text": {"dataType":"string","required":true},
+            "sent": {"dataType":"array","array":{"dataType":"refObject","ref":"InvoiceEmailRecord"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "InvoiceEmailFile": {
+        "dataType": "refObject",
+        "properties": {
+            "name": {"dataType":"string"},
+            "fileName": {"dataType":"string"},
+            "dataUrl": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "InvoiceEmailInput": {
+        "dataType": "refObject",
+        "properties": {
+            "requestId": {"dataType":"string","required":true},
+            "to": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "cc": {"dataType":"array","array":{"dataType":"string"}},
+            "subject": {"dataType":"string","required":true},
+            "text": {"dataType":"string","required":true},
+            "files": {"dataType":"array","array":{"dataType":"refObject","ref":"InvoiceEmailFile"},"required":true},
         },
         "additionalProperties": false,
     },
@@ -6413,6 +6469,7 @@ const models: TsoaRoute.Models = {
             "source": {"ref":"FieldJobSource","required":true},
             "clientName": {"dataType":"string"},
             "problemType": {"dataType":"string"},
+            "orderType": {"dataType":"enum","enums":["ppm"]},
             "amount": {"dataType":"double"},
             "currency": {"dataType":"string"},
             "createdAt": {"dataType":"string","required":true},
@@ -6905,6 +6962,7 @@ const models: TsoaRoute.Models = {
             "description": {"dataType":"string","required":true},
             "location": {"dataType":"string"},
             "problemType": {"dataType":"string"},
+            "orderType": {"dataType":"enum","enums":["ppm"]},
             "scheduledDate": {"dataType":"string"},
             "scheduledTime": {"dataType":"string"},
             "emailSubject": {"dataType":"string"},
@@ -19650,6 +19708,81 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'recordClientInvoice',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWorkflowController_invoiceEmailDraft: Record<string, TsoaRoute.ParameterSchema> = {
+                runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.get('/workflows/runs/:runId/invoice-email',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController)),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController.prototype.invoiceEmailDraft)),
+
+            async function WorkflowController_invoiceEmailDraft(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWorkflowController_invoiceEmailDraft, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WorkflowController>(WorkflowController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'invoiceEmailDraft',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWorkflowController_sendInvoiceEmail: Record<string, TsoaRoute.ParameterSchema> = {
+                runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"ref":"InvoiceEmailInput"},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/workflows/runs/:runId/invoice-email',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController)),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController.prototype.sendInvoiceEmail)),
+
+            async function WorkflowController_sendInvoiceEmail(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWorkflowController_sendInvoiceEmail, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WorkflowController>(WorkflowController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'sendInvoiceEmail',
                 controller,
                 response,
                 next,
