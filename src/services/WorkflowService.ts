@@ -301,7 +301,18 @@ export class WorkflowService {
     )
   }
 
-  public async reassignRun(runId: string, assigneeUserId: string, actedByUserId?: string) {
+  public async reassignRun(
+    runId: string,
+    assigneeUserId: string,
+    actedByUserId?: string,
+  ): Promise<{
+    assigneeId: string
+    workflowStage?: string
+    pauseReason?: string
+    assignmentRecord?: string
+    /** True when the person already had the job: nothing moved. */
+    unchanged?: boolean
+  }> {
     const before = workflowRunRepository.findRunById(runId)
     const previousAssigneeId =
       String((before?.output as any)?.assignment?.assigneeId || (before?.input as any)?.assigneeId || '').trim() || undefined
@@ -313,11 +324,15 @@ export class WorkflowService {
       return assigned
     }
     const moved = FieldExecutionActions.reassignRun(runId, assigneeUserId, actedByUserId)
-    await this.vanFollowsWorker(runId, before?.tenantId, assigneeUserId, previousAssigneeId)
+    if (!moved.unchanged) await this.vanFollowsWorker(runId, before?.tenantId, assigneeUserId, previousAssigneeId)
+    // Choosing the person who already has the job still retries their record, so a transfer that
+    // failed last time is finished now. When that too has nothing to do, say nothing changed.
     const { workflowVcOfferDispatcher } = await import('./workflow/WorkflowVcOfferDispatcher')
     try {
       const record = await workflowVcOfferDispatcher.transferJobAssignmentRecord(runId)
-      return { ...moved, assignmentRecord: record.outcome }
+      const { unchanged: _sameWorker, ...result } = moved
+      const unchanged = Boolean(_sameWorker) && record.outcome !== 'transferred'
+      return { ...result, assignmentRecord: record.outcome, ...(unchanged ? { unchanged: true } : {}) }
     } catch (error) {
       this.logger.error({ err: error, runId, assigneeUserId }, 'Job reassigned but assignment record transfer failed')
       throw new StatusException(
@@ -358,6 +373,27 @@ export class WorkflowService {
     )
     const after = workflowRunRepository.findRunById(runId)
     const output = (after?.output || result.output || {}) as Record<string, any>
+    if (result.status === 'failed') {
+      // A step failed, so the person did not get the job the way the screen expects. Never answer as if
+      // they did: the office would see nothing happen and keep clicking.
+      const reason = String(result.error || 'the job could not be given out')
+      if (!output.assignment?.assigneeId) {
+        // The assign step itself failed. executeRun put the run back at that step but without its
+        // wait and with the chosen person already on the input; give it back the state it had, so the
+        // job stays on the list as waiting for someone to be chosen and can be given out again.
+        workflowRunRepository.updateRun(runId, {
+          status: 'paused',
+          input: run.input,
+          output: run.output,
+          currentStep: prepared.assignStep,
+        })
+        throw new StatusException(`The job could not be given out: ${reason}`, 409)
+      }
+      throw new StatusException(
+        `The job was given out but then stopped: ${reason}. It is under Needs attention on the Jobs list.`,
+        409,
+      )
+    }
     return {
       assigneeId: prepared.assigneeId,
       workflowStage: output.workflowStage,

@@ -841,6 +841,18 @@ const STEP_REQUIRED_BY_PAUSE: Record<string, string> = {
   await_payout_release: 'Release worker payout',
 }
 
+/** Pauses where the job waits on the worker who holds it. */
+const WORKER_PAUSES = new Set([
+  'await_worker_start',
+  'await_arrival',
+  'await_site_inspection',
+  'await_risk_assessment',
+  'await_evidence_before',
+  'await_evidence_concealed',
+  'await_evidence_after',
+  'await_evidence_receipt',
+])
+
 // ── A field job's price (booked jobs arrive without one) ───────────────────────────────────
 // Keep this block identical in credo-ui/mobile/lib/uxCopy.ts and
 // credo-ui/portal/components/finance/financeStages.ts.
@@ -987,8 +999,15 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
   const stage = String(input.workflowStage || '')
     .trim()
     .toUpperCase()
+  // assign_field_worker is the step held by the worker who does the job. Only a job still waiting
+  // for someone to pick a worker asks to choose; the worker is told their own step.
+  if (key === 'assign_field_worker') {
+    const pause = String(input.pauseReason || '').trim().toLowerCase()
+    if (pause === 'await_assignment') return STEP_REQUIRED_BY_PAUSE[pause]
+    return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || 'Start the job'
+  }
   // A job already given to a worker is waiting for them to begin, not for someone to pick a worker.
-  if (stage === 'ASSIGNED' && (!key || key === 'assign_field_worker' || key === 'start_job')) return 'Start the job'
+  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return 'Start the job'
   // A purchase shares the sign-off step key with a job; for a purchase it means the goods arrived.
   if (key === 'acknowledge_execution' && String(input.module || '').toLowerCase() === 'requisitions') return 'Confirm delivery'
   if (key) {
@@ -1379,6 +1398,9 @@ export function moneyInKindWord(link: { sector?: string } | undefined): string {
 
 /** "In Xero as INV-0042 · Paid", or nothing when the record was not sent. Same words as the phone. */
 export { xeroBooksLine } from '../../../shared/connected/xeroBooksLine'
+
+/** What the office hears after "Give them the job" / "Move job". Same words as the phone. */
+export { jobGivenFeedback } from '../../../shared/jobPeople'
 
 /** Words for requests a person raises from Home live with the shared Request catalogue. */
 export { receivedSupplierInvoice, requestKindLabel, requestKindLine, requestStatusWords, resendStatusWords } from '../../lib/requestCatalog'

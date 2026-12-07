@@ -8,6 +8,7 @@ import { Agent } from '@credo-ts/core'
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import { container } from 'tsyringe'
 
+import { WorkflowController } from '../src/controllers/workflow/WorkflowController'
 import { DatabaseManager } from '../src/persistence/DatabaseManager'
 import { notificationService } from '../src/services/NotificationService'
 import { OrganizationService } from '../src/services/OrganizationService'
@@ -17,6 +18,7 @@ import { contactHash, normalizeContactPhone } from '../src/services/ssi/contactH
 import { ActionRegistry } from '../src/services/workflow/ActionRegistry'
 import { FieldExecutionActions } from '../src/services/workflow/actions/FieldExecutionActions'
 import { ensureExecutableWorkflow } from '../src/services/workflow/materialize'
+import { workflowVcOfferDispatcher } from '../src/services/workflow/WorkflowVcOfferDispatcher'
 import {
   addMember,
   addRole,
@@ -149,6 +151,92 @@ describe('booked field job', () => {
     expect(() => FieldExecutionActions.prepareFirstAssignment(runId, workerUserId, org.ownerUserId)).toThrow(
       /already has someone/,
     )
+
+    // Choosing the same person again is not a silent success: the answer says nothing changed,
+    // so the screen can tell the office the worker already has the job.
+    // Their record is already in their wallet, so the retry of its transfer has nothing to do.
+    const transfer = jest
+      .spyOn(workflowVcOfferDispatcher, 'transferJobAssignmentRecord')
+      .mockResolvedValueOnce({ outcome: 'already_current' })
+    const again = await workflowService.reassignRun(runId, workerUserId, org.ownerUserId)
+    transfer.mockRestore()
+    expect(again).toMatchObject({ assigneeId: workerUserId, unchanged: true, pauseReason: 'await_arrival' })
+    expect(run(runId).state.reassignments).toHaveLength(1)
+  })
+
+  test('a first assignment whose assign step fails is an error, and the job goes back to waiting for someone', async () => {
+    const started = await workflowService.executeWorkflow(
+      'field_execution_fept',
+      {
+        reference: 'BK-TEST-3',
+        description: 'Blocked drain',
+        location: 'Borrowdale',
+        clientName: 'Rudo',
+        amount: 0,
+        currency: 'USD',
+        awaitAssignment: true,
+        bookedVia: 'app',
+      },
+      org.orgTenantId,
+      { triggerType: 'manual', triggerRef: 'workflow-request:test-3' },
+    )
+    const runId = String((started as any).runId || (started as any).id)
+    expect(run(runId).state.pauseReason).toBe('await_assignment')
+
+    const realAssign = ActionRegistry.get('field.assign')
+    if (!realAssign) throw new Error('field.assign is not registered')
+    ActionRegistry.register('field.assign', async () => {
+      throw new Error('the worker inbox is unavailable')
+    })
+    try {
+      await expect(workflowService.reassignRun(runId, workerUserId, org.ownerUserId)).rejects.toThrow(
+        /could not be given out: the worker inbox is unavailable/,
+      )
+    } finally {
+      ActionRegistry.register('field.assign', realAssign)
+    }
+
+    // Nothing pretends the job was given out, and it can still be given out.
+    let current = run(runId)
+    expect(current.status).toBe('paused')
+    expect(current.state.pauseReason).toBe('await_assignment')
+    expect(current.state.assignment).toBeUndefined()
+    expect(current.input.assigneeId).toBeUndefined()
+    expect(FieldExecutionActions.isAwaitingAssignment(runId)).toBe(true)
+
+    const moved = await workflowService.reassignRun(runId, workerUserId, org.ownerUserId)
+    expect(moved).toMatchObject({ assigneeId: workerUserId, pauseReason: 'await_arrival' })
+    expect(moved.unchanged).toBeUndefined()
+    current = run(runId)
+    expect(current.state.workflowStage).toBe('ASSIGNED')
+    expect(current.state.assignment?.assigneeId).toBe(workerUserId)
+  })
+
+  test('only an owner or admin may give out or move a job; a worker or dispatcher is refused with 403', async () => {
+    const dispatcherUserId = `dispatcher-${Date.now()}`
+    addMember({ orgTenantId: org.orgTenantId, organizationId: org.organizationId, userId: dispatcherUserId, role: 'dispatcher' })
+    const started = await workflowService.executeWorkflow(
+      'field_execution_fept',
+      { reference: 'BK-TEST-4', description: 'Leaking roof', amount: 0, currency: 'USD', awaitAssignment: true },
+      org.orgTenantId,
+      { triggerType: 'manual', triggerRef: 'workflow-request:test-4' },
+    )
+    const runId = String((started as any).runId || (started as any).id)
+    const asUser = (id: string) => ({ user: { id, tenantId: org.orgTenantId } }) as any
+
+    for (const caller of [workerUserId, dispatcherUserId]) {
+      const controller = new WorkflowController()
+      const refused = await controller.reassignRun(runId, { assigneeUserId: workerUserId }, asUser(caller))
+      expect(controller.getStatus()).toBe(403)
+      expect(refused).toEqual({ error: 'Only an owner or admin can give out or move a job.' })
+    }
+    expect(run(runId).state.pauseReason).toBe('await_assignment')
+    expect(run(runId).state.assignment).toBeUndefined()
+
+    const controller = new WorkflowController()
+    const given = await controller.reassignRun(runId, { assigneeUserId: workerUserId }, asUser(org.ownerUserId))
+    expect(controller.getStatus()).toBeUndefined()
+    expect(given).toMatchObject({ assigneeId: workerUserId, pauseReason: 'await_arrival' })
   })
 
   test('a booking customer whose phone belongs to a team member is not put on the job', async () => {

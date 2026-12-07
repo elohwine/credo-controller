@@ -38071,6 +38071,9 @@
 									"anyOf": [
 										{
 											"properties": {
+												"unchanged": {
+													"type": "boolean"
+												},
 												"assignmentRecord": {
 													"type": "string"
 												},
@@ -38106,7 +38109,7 @@
 						}
 					}
 				},
-				"description": "Move a waiting job to another available member without advancing the stage.",
+				"description": "Move a waiting job to another available member without advancing the stage.\nA job nobody has yet is given to them through its assign step instead.\n`unchanged` is true when the person already had the job, so the screen can say so.",
 				"tags": [
 					"Workflow Engine"
 				],

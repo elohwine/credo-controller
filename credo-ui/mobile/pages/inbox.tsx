@@ -284,6 +284,8 @@ function normalizeRunId(value: unknown): string | null {
   return runId;
 }
 
+const UUID_ONLY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** What the message is about: the work itself, then where, then the offer sentence. A stage name is not enough. */
 function jobAboutLine(work: unknown, place: unknown, fallback: unknown): string {
   const job = String(work || '').trim();
@@ -1653,18 +1655,24 @@ export default function InboxPage() {
       });
 
       const runStageById = new Map<string, string>();
+      const runPauseById = new Map<string, string>();
       for (const run of fieldRuns) {
         const runId = normalizeRunId(run.id || run.runId);
         if (!runId) continue;
         const runStage = String(run.output?.workflowStage || '').toUpperCase();
         if (runStage) runStageById.set(runId, runStage);
+        runPauseById.set(runId, String(run.output?.pauseReason || ''));
       }
 
       const runHeaderCandidates = [walletHeaders, orgHeaders].filter(Boolean) as Array<Record<string, string>>;
       if (runHeaderCandidates.length > 0) {
         const workflowRunIds = Array.from(new Set(
           offers
-            .map((o: any) => normalizeRunId(o.workflowRunId || o.claims?.workflowRunId))
+            .map((o: any) => normalizeRunId(
+              o.workflowRunId
+                || o.claims?.workflowRunId
+                || (o.sourceType === 'workflow_stage_action' && UUID_ONLY.test(String(o.sourceId || '')) ? o.sourceId : null),
+            ))
             .filter((id: any): id is string => typeof id === 'string' && id.length > 0)
         )) as string[];
 
@@ -1677,6 +1685,7 @@ export default function InboxPage() {
                 if (stage) {
                   runStageById.set(runId, stage);
                 }
+                runPauseById.set(runId, String(runRes.data?.output?.pauseReason || ''));
                 break;
               } catch {
                 // Try next auth context.
@@ -1794,7 +1803,8 @@ export default function InboxPage() {
           if (isFieldStage && stageRunId) {
             // Field stage cards open the assigned job instead of the generic approve/reject form.
             const stage = String(runStageById.get(stageRunId) || claim.workflowStage || 'ASSIGNED').toUpperCase();
-            const stageActionLabel = stepRequiredLabel({ stageAction, workflowStage: stage }) || null;
+            const stagePause = runPauseById.has(stageRunId) ? String(runPauseById.get(stageRunId)) : String(claim.pauseReason || '');
+            const stageActionLabel = stepRequiredLabel({ stageAction, workflowStage: stage, pauseReason: stagePause }) || null;
             return {
               id: o.id ?? o.offerId,
               title: o.title || requestCopy.title,
@@ -1815,6 +1825,7 @@ export default function InboxPage() {
               holdId: claim.holdId ? String(claim.holdId) : undefined,
               holdFixBy: claim.holdFixBy ? String(claim.holdFixBy) : undefined,
               workflowStage: stage,
+              pauseReason: stagePause || undefined,
               workflowRequestType: requestType,
               amount: Number.isFinite(Number(claim.amount)) ? Number(claim.amount) : undefined,
               currency: String(claim.currency || 'USD').trim() || 'USD',

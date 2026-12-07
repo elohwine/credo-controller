@@ -48,6 +48,7 @@ import {
   feptStages,
   handoffWaitingLine,
   holdCountWords,
+  jobGivenFeedback,
   jobPriceState,
   plainStepName,
   safetyHoldStateWords,
@@ -86,6 +87,8 @@ import { JobOnSite } from '../../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../../shared/operations/JobActivityLog'
 import { JobEmails } from '../../../shared/operations/JobEmails'
 import { jobPeopleOptions } from '../../../shared/jobPeople'
+import { JobAssignSection } from '../../../shared/operations/JobAssignSection'
+import { friendlyRequestError } from '../../../shared/requestError'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
 import { JobLinksEditor } from '../../../shared/operations/JobLinksEditor'
@@ -161,6 +164,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [submitting, setSubmitting] = useState(false)
   const [reassigning, setReassigning] = useState(false)
   const [nextAssignee, setNextAssignee] = useState<string | null>(null)
+  const [reassignError, setReassignError] = useState<string | null>(null)
   const [members, setMembers] = useState<TeamMember[]>([])
   const [membersLoading, setMembersLoading] = useState(false)
   const [membersError, setMembersError] = useState<string | null>(null)
@@ -514,23 +518,30 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const handleReassign = async () => {
     if (!job?.id || !nextAssignee) return
     setReassigning(true)
+    setReassignError(null)
     try {
       const credoBackend = backend
       const token = getOrgScopedToken() || getPreferredTenantToken()
       if (!token) throw new Error('Switch to the organization before reassigning this job')
-      if (!members.some((member) => member.userId === nextAssignee)) {
+      const chosen = members.find((member) => member.userId === nextAssignee)
+      if (!chosen) {
         throw new Error('Choose an active member who has completed their invitation.')
       }
-      await axios.post(
+      const { data } = await axios.post(
         `${credoBackend}/workflows/runs/${job.id}/reassign`,
         {
           assigneeUserId: nextAssignee,
         },
         { headers: { Authorization: `Bearer ${token}` } },
       )
+      if (data?.error) throw new Error(String(data.error))
+      // Always say what happened: given out, moved, or already theirs. Silence looks like a failure.
+      const line = jobGivenFeedback(chosen, data, pauseReason === 'await_assignment')
+      feedback[line.tone](line.message, { title: line.title })
+      setNextAssignee(null)
       onRefresh()
     } catch (err: any) {
-      feedback.fromError(err, { title: 'Could not move this job', fallback: 'Try again.' })
+      setReassignError(friendlyRequestError(err, 'Try again.'))
     } finally {
       setReassigning(false)
     }
@@ -708,6 +719,24 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     >
       <Stack gap="sm" mb="md">
         {isPracticeJob(input) && <PracticeJobBanner />}
+        {job?.status === 'paused' && canReassign && (
+          <JobAssignSection
+            firstAssignment={pauseReason === 'await_assignment'}
+            currentName={assigneeId ? assigneeName || 'Someone on the team' : undefined}
+            options={jobPeopleOptions(members)}
+            value={nextAssignee}
+            onChange={(value) => {
+              setNextAssignee(value)
+              setReassignError(null)
+            }}
+            onSubmit={handleReassign}
+            loading={reassigning}
+            disabled={membersLoading}
+            error={reassignError}
+            loadError={membersError}
+            onRetryLoad={() => setMembersRetry((value) => value + 1)}
+          />
+        )}
         {job?.status === 'paused' && (childWait || waitingFor[pauseReason]) && (
           <Text fw={600}>Next step</Text>
         )}
@@ -1332,42 +1361,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                       {!assigneeId ? 'Nobody yet' : assigneeName || `Team member · ${assigneeId.slice(0, 6)}`}
                     </Text>
                   </Group>
-                  {job?.status === 'paused' && canReassign && (
-                    <Stack gap="xs" mt="sm">
-                      <Select
-                        label={
-                          pauseReason === 'await_assignment'
-                            ? 'Choose who does this job'
-                            : 'Move this job to someone else'
-                        }
-                        placeholder="Choose a member"
-                        description="Only active members who completed their invitation are listed. Their van goes on the job unless you picked another."
-                        disabled={membersLoading || Boolean(membersError)}
-                        value={nextAssignee}
-                        onChange={setNextAssignee}
-                        data={jobPeopleOptions(members)}
-                        searchable
-                        nothingFoundMessage="No enrolled members found"
-                      />
-                      {membersError && (
-                        <Alert color="red">
-                          <Text size="sm">{membersError}</Text>
-                          <Button variant="light" size="xs" onClick={() => setMembersRetry((value) => value + 1)}>
-                            Retry loading team
-                          </Button>
-                        </Alert>
-                      )}
-                      <Button
-                        size="xs"
-                        variant="light"
-                        loading={reassigning}
-                        disabled={!nextAssignee || membersLoading || Boolean(membersError)}
-                        onClick={handleReassign}
-                      >
-                        {pauseReason === 'await_assignment' ? 'Give them the job' : 'Move job'}
-                      </Button>
-                    </Stack>
-                  )}
                 </Grid.Col>
               </Grid>
             </Card>

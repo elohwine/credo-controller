@@ -224,6 +224,7 @@ import {
   handoffWaitingLine,
   holdCountWords,
   isSchoolFeeRun,
+  jobGivenFeedback,
   moneyInKindWord,
   requisitionEventTitle,
   requisitionNextStep,
@@ -247,6 +248,7 @@ import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/oper
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
 import { FIELD_BRANCH_OPTIONS, FIELD_PRIORITY_OPTIONS, FIELD_PROBLEM_TYPES } from '../../shared/operations/jobOptions'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
+import { JobAssignSection } from '../../shared/operations/JobAssignSection'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
@@ -1333,6 +1335,7 @@ function DetailTimelineList({
 }
 
 function WorkflowDetailBody({
+  top,
   statusCard,
   sections,
   auditItems,
@@ -1340,6 +1343,8 @@ function WorkflowDetailBody({
   auditLoading = false,
   showHistory = true,
 }: {
+  /** Shown above everything else, e.g. who does a job, for the people who choose it. */
+  top?: React.ReactNode
   statusCard: React.ReactNode
   sections: WorkflowDetailSection[]
   auditItems: DetailTimelineItem[]
@@ -1350,6 +1355,7 @@ function WorkflowDetailBody({
 }) {
   return (
     <Stack gap="md" pb="lg">
+      {top}
       {statusCard}
       {sections.map((section) => (
         <DetailSectionCard key={section.title} title={section.title}>
@@ -2103,6 +2109,7 @@ export default function FinancePage() {
   const [orgMembers, setOrgMembers] = useState<OrgMemberLite[]>([])
   const [ownerUserId, setOwnerUserId] = useState<string | null>(null)
   const [fieldReassignAssigneeId, setFieldReassignAssigneeId] = useState<string>('')
+  const [fieldReassignError, setFieldReassignError] = useState<string | null>(null)
   // Pre-work checkpoints: site inspection, field worker risk assessment, arrival proof.
   const [checkpointRun, setCheckpointRun] = useState<any | null>(null)
   // Jobs currently waiting on related work (a purchase or quote); their step buttons are disabled.
@@ -4956,22 +4963,29 @@ export default function FinancePage() {
     }
 
     setFeptActionLoading(true)
+    setFieldReassignError(null)
     try {
-      const onTeam = resolveAssigneeSelection(
-        selectedJobMember(assigneeId || fieldReassignAssigneeId || '', orgMembers),
-        null,
-      )
-      const nextUserId = onTeam.assigneeUserId || onTeam.assigneeId
+      // The picker marks members with "member:"; selectedJobMember reads that and returns the bare id.
+      const nextUserId = selectedJobMember(assigneeId || fieldReassignAssigneeId || '', orgMembers)
       if (!nextUserId) {
         throw new Error('Choose a team member or a saved contact with a phone number.')
       }
-      await api.post(
+      const { data } = await api.post(
         `/workflows/runs/${encodeURIComponent(runId)}/reassign`,
         { assigneeUserId: nextUserId },
         { headers: { Authorization: `Bearer ${token}` } },
       )
+      if (data?.error) throw new Error(String(data.error))
 
-      feedback.success('The job now belongs to the selected team member.', { title: 'Job moved' })
+      // Always say what happened: given out, moved, or already theirs. Silence looks like a failure.
+      const firstAssignment = String(selectedFieldRun?.output?.pauseReason || '') === 'await_assignment'
+      const line = jobGivenFeedback(
+        orgMembers.find((member) => member.userId === nextUserId),
+        data,
+        firstAssignment,
+      )
+      feedback[line.tone](line.message, { title: line.title })
+      setFieldReassignAssigneeId('')
       await fetchFieldRuns()
 
       try {
@@ -4983,7 +4997,7 @@ export default function FinancePage() {
         // Keep existing drawer state if refresh fails.
       }
     } catch (err: any) {
-      feedback.fromError(err, { title: 'Reassign Failed' })
+      setFieldReassignError(friendlyRequestError(err, 'Try again.'))
     } finally {
       setFeptActionLoading(false)
     }
@@ -9037,7 +9051,7 @@ export default function FinancePage() {
             const assigneeLabel = memberNames[assigneeId] || ''
             const genericAssignee = !assigneeLabel || /^(organization owner|team member)$/i.test(assigneeLabel)
             const waitingWho =
-              !actingAsOrg && isWorker ? 'You' : genericAssignee ? 'The person assigned' : assigneeLabel
+              !actingAsOrg && isWorker ? 'You' : assigneeLabel || 'The person assigned'
             const childWait = handoffWaitingLine(run?.output?.handoffs)
             const pauseLine =
               (stepsHeld && childWait?.line) ||
@@ -9050,6 +9064,24 @@ export default function FinancePage() {
             )
             return (
               <WorkflowDetailBody
+                top={
+                  canReassign ? (
+                    <JobAssignSection
+                      phone
+                      firstAssignment={pauseReason === 'await_assignment'}
+                      currentName={assigneeId ? assigneeLabel || 'Someone on the team' : undefined}
+                      options={reassignOptions}
+                      value={fieldReassignAssigneeId || null}
+                      onChange={(val) => {
+                        setFieldReassignAssigneeId(val || '')
+                        setFieldReassignError(null)
+                      }}
+                      onSubmit={() => handleReassignFieldTask(run.id, fieldReassignAssigneeId)}
+                      loading={feptActionLoading}
+                      error={fieldReassignError}
+                    />
+                  ) : undefined
+                }
                 statusCard={
                   <DetailStatusCard
                     status={stageLabel}
@@ -9525,7 +9557,7 @@ export default function FinancePage() {
                               <Group gap={6} wrap="nowrap">
                                 <IconUser size={16} />
                                 <Text size="sm">
-                                  {!assigneeId ? 'Nobody yet' : genericAssignee ? 'The person assigned' : assigneeLabel}
+                                  {!assigneeId ? 'Nobody yet' : assigneeLabel || 'The person assigned'}
                                 </Text>
                               </Group>
                             </Box>
@@ -9606,36 +9638,6 @@ export default function FinancePage() {
                                   </Text>
                                 )}
                               </Box>
-                            )}
-                            {canReassign && (
-                              <Stack gap="sm">
-                                <Select
-                                  label={
-                                    pauseReason === 'await_assignment'
-                                      ? 'Choose who does this job'
-                                      : 'Move this job to someone else'
-                                  }
-                                  value={fieldReassignAssigneeId}
-                                  onChange={(val) => setFieldReassignAssigneeId(val || '')}
-                                  data={reassignOptions}
-                                  placeholder="Choose a team member"
-                                  description={
-                                    pauseReason === 'await_assignment'
-                                      ? 'The job card goes to the person you choose, with the van they drive unless you picked another van.'
-                                      : 'The job card moves to them with the van they drive; the current step stays where it is.'
-                                  }
-                                />
-                                <Button
-                                  fullWidth
-                                  variant="outline"
-                                  color="grape"
-                                  leftSection={<IconUsers size={16} />}
-                                  loading={feptActionLoading}
-                                  onClick={() => handleReassignFieldTask(run.id, fieldReassignAssigneeId)}
-                                >
-                                  {pauseReason === 'await_assignment' ? 'Give them the job' : 'Move job'}
-                                </Button>
-                              </Stack>
                             )}
                           </Stack>
                         }

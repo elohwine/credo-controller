@@ -582,6 +582,8 @@ export class WorkflowController extends Controller {
 
   /**
    * Move a waiting job to another available member without advancing the stage.
+   * A job nobody has yet is given to them through its assign step instead.
+   * `unchanged` is true when the person already had the job, so the screen can say so.
    */
   @Post('runs/{runId}/reassign')
   @Security('jwt', ['tenant'])
@@ -590,7 +592,8 @@ export class WorkflowController extends Controller {
     @Body() body: { assigneeUserId: string },
     @Request() request: ExRequest,
   ): Promise<
-    { assigneeId: string; workflowStage?: string; pauseReason?: string; assignmentRecord?: string } | { error: string }
+    | { assigneeId: string; workflowStage?: string; pauseReason?: string; assignmentRecord?: string; unchanged?: boolean }
+    | { error: string }
   > {
     try {
       const actedByUserId = (request as any).user?.id
@@ -610,11 +613,13 @@ export class WorkflowController extends Controller {
       const role = String(membership?.role || '').toLowerCase()
       if (!['owner', 'admin'].includes(role)) {
         this.setStatus(403)
-        return { error: 'Only an organization owner or admin can reassign a job.' }
+        return { error: 'Only an owner or admin can give out or move a job.' }
       }
       const moved = await workflowService.reassignRun(runId, body?.assigneeUserId, actedByUserId)
-      const to = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
-      jobAuditLogService.recordAction(run.tenantId, runId, 'reassigned', actedByUserId, to ? `To ${to}` : undefined)
+      if (!moved.unchanged) {
+        const to = jobAuditLogService.memberName(run.tenantId, body?.assigneeUserId)
+        jobAuditLogService.recordAction(run.tenantId, runId, 'reassigned', actedByUserId, to ? `To ${to}` : undefined)
+      }
       return moved
     } catch (error: any) {
       this.setStatus(error instanceof StatusException ? error.status : 400)

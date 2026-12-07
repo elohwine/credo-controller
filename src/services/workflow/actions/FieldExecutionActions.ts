@@ -2301,7 +2301,7 @@ export class FieldExecutionActions {
     runId: string,
     assigneeUserId: string,
     actedByUserId?: string,
-  ): { assigneeId: string; workflowStage?: string; pauseReason?: string } {
+  ): { assigneeId: string; workflowStage?: string; pauseReason?: string; unchanged?: boolean } {
     const run = workflowRunRepository.findRunById(runId)
     if (!run) throw new Error(`Run not found: ${runId}`)
     // Every FEPT checkpoint (inspection, risk assessment, start, arrival, before/after/receipt,
@@ -2341,7 +2341,14 @@ export class FieldExecutionActions {
 
     const previous = state.assignment?.assigneeId
     if (previous === member.userId) {
-      return { assigneeId: member.userId, workflowStage: state.workflowStage, pauseReason: state.pauseReason }
+      // The job already belongs to this person. Say so, so the screen can tell the office instead of
+      // looking as if nothing happened.
+      return {
+        assigneeId: member.userId,
+        workflowStage: state.workflowStage,
+        pauseReason: state.pauseReason,
+        unchanged: true,
+      }
     }
     const now = new Date().toISOString()
     state.assignment = {
@@ -2421,6 +2428,11 @@ export class FieldExecutionActions {
       title: `Job ${input.reference || input.poNumber || runId}`,
       body: 'This field job was reassigned to you.',
       amount: typeof input.amount === 'number' ? input.amount : undefined,
+      extraMetadata: {
+        workflowRunId: runId,
+        workflowStage: state.workflowStage || '',
+        pauseReason: state.pauseReason || '',
+      },
     })
 
     // A hold the organisation already sorted out: the new worker is told to redo the check now.

@@ -129,12 +129,41 @@ export function enrolledJobMembers<T extends OrgMemberNameSource>(members: T[]):
   )
 }
 
+/**
+ * The team member a picker chose, as their user id. Pickers that mark members with a `member:`
+ * prefix (the phone's Move job) are read the same way as those that hold the bare id.
+ */
 export function selectedJobMember(selection: string, members: OrgMemberNameSource[]): string | undefined {
   if (!selection || selection === STAGE_ACTOR_CHOICE) return undefined
-  if (!enrolledJobMembers(members).some((member) => member.userId === selection)) {
+  const userId = selection.startsWith('member:') ? selection.slice('member:'.length).trim() : selection
+  if (!enrolledJobMembers(members).some((member) => member.userId === userId)) {
     throw new Error('Choose an active member who has completed their invitation.')
   }
-  return selection
+  return userId
+}
+
+/**
+ * What both apps say after "Give them the job" or "Move job". The server answers `unchanged`
+ * when that person already had the job; the office must hear that rather than see nothing happen.
+ */
+export function jobGivenFeedback(
+  member: OrgMemberNameSource | undefined,
+  result: { unchanged?: boolean } | undefined,
+  firstAssignment: boolean,
+): { tone: 'success' | 'info'; title: string; message: string } {
+  const who = member ? orgMemberName(member) : 'The person you chose'
+  if (result?.unchanged) {
+    return {
+      tone: 'info',
+      title: 'No change',
+      message: `${who} already has this job. If they cannot see it, check they sign in with the phone number on their team record.`,
+    }
+  }
+  return {
+    tone: 'success',
+    title: firstAssignment ? 'Job given out' : 'Job moved',
+    message: `${who} now has this job. Their job card is in their Inbox.`,
+  }
 }
 
 /** A person's name for pickers: their name, else their phone, never a raw id when avoidable. */

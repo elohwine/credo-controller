@@ -567,6 +567,7 @@ function mapStageCardToRow(card: StageCardApiRow): RequestRow | null {
       ownerOrgTenantId,
       workflowType: 'field_execution_fept',
       workflowStage: String(claims.workflowStage || ''),
+      pauseReason: String(claims.pauseReason || ''),
       stageAction,
       requiredAction: stageAction,
       workflowRunId,
@@ -1611,6 +1612,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         stageAction: String(context.stageAction || ''),
         requiredAction: routing.requiredAction,
         workflowStage: String(context.workflowStage || ''),
+        pauseReason: String(context.pauseReason || ''),
       }) || stagesForInboxRow(row).stages.find((stage) => stage.status === 'active')?.label
     )
   }
@@ -2784,6 +2786,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   stageAction: String((context as any).stageAction || ''),
                   requiredAction: routing.requiredAction,
                   workflowStage: String((context as any).workflowStage || ''),
+                  pauseReason: String((context as any).pauseReason || ''),
                   module: isLegacyWorkflowItem ? 'approvals' : undefined,
                   workflowRequestId: legacyWorkflowRequestId || undefined,
                 })
