@@ -807,17 +807,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           </Alert>
         )}
         {job?.status === 'paused' &&
-          (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
-            <AttendanceReportStep
-              report={attendanceReport}
-              surface="portal"
-              canTick={Boolean(currentUserId) && assigneeId === currentUserId}
-              busy={attendanceBusy}
-              doneByName={workerName}
-              onTick={(done) => void handleAttendanceTick(done)}
-            />
-          )}
-        {job?.status === 'paused' &&
           Boolean(currentUserId) &&
           assigneeId === currentUserId &&
           (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
@@ -1142,6 +1131,22 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
+                  // The body of the worker's close step: the purchase order code as an image, Open the form here, and the
+                  // worker's own tick. It is on the step itself, whatever else the page shows.
+                  ACKNOWLEDGED:
+                    job?.status === 'paused' &&
+                    (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') ? (
+                      <Box mt={8}>
+                        <AttendanceReportStep
+                          report={attendanceReport}
+                          surface="portal"
+                          canTick={Boolean(currentUserId) && assigneeId === currentUserId}
+                          busy={attendanceBusy}
+                          doneByName={workerName}
+                          onTick={(done) => void handleAttendanceTick(done)}
+                        />
+                      </Box>
+                    ) : null,
                   RECEIPTS: job?.id ? (
                     <RequestMaterials
                       runId={String(job.id)}

@@ -640,8 +640,14 @@ function JobEvidenceTabs({
   notify,
   emails,
   canNote,
+  closeStep,
 }: {
   run: any
+  /**
+   * The body of the worker's close step (the purchase order code as an image, Open the form here, the worker's tick).
+   * It sits on the step itself in the timeline, the same place as on the website.
+   */
+  closeStep?: React.ReactNode
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
   actors?: JobActorStage[]
   assigneeName?: string
@@ -864,6 +870,7 @@ function JobEvidenceTabs({
                 previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
+                  ACKNOWLEDGED: closeStep ? <Box mt={8}>{closeStep}</Box> : null,
                   RECEIPTS: run?.id ? (
                     <RequestMaterials
                       runId={String(run.id)}
@@ -9569,16 +9576,6 @@ export default function FinancePage() {
                                 No materials bought – carry on
                               </Button>
                             )}
-                            {(pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
-                              <AttendanceReportStep
-                                report={attendance}
-                                surface="phone"
-                                canTick={isWorker}
-                                busy={attendanceBusy}
-                                doneByName={namedPeople.find((person) => person.userId === assigneeId)?.displayName}
-                                onTick={(done) => void handleAttendanceTick(String(run.id), done)}
-                              />
-                            )}
                             {isWorker &&
                               (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
                                 <>
@@ -9680,6 +9677,18 @@ export default function FinancePage() {
                     content: (
                       <JobEvidenceTabs
                         run={run}
+                        closeStep={
+                          pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement' ? (
+                            <AttendanceReportStep
+                              report={attendance}
+                              surface="phone"
+                              canTick={isWorker}
+                              busy={attendanceBusy}
+                              doneByName={namedPeople.find((person) => person.userId === assigneeId)?.displayName}
+                              onTick={(done) => void handleAttendanceTick(String(run.id), done)}
+                            />
+                          ) : undefined
+                        }
                         orgMembers={namedPeople}
                         actors={fieldStageActors as JobActorStage[]}
                         assigneeName={genericAssignee ? undefined : assigneeLabel}
