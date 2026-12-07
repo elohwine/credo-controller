@@ -11,6 +11,8 @@ export interface StageAttachment {
   kind: 'photo' | 'document'
   /** `data:` URL. A photo shows inline; a PDF opens as a file. */
   fileUri: string
+  /** Set on the job list when `fileUri` was left out for size; the job read on its own carries it. */
+  fileOmitted?: boolean
   fileName?: string
   mimeType: string
   sha256: string
@@ -140,4 +142,51 @@ export function stageAttachmentsOf(state: unknown): StageAttachment[] {
     (item): item is StageAttachment =>
       Boolean(item) && typeof item.stage === 'string' && typeof item.fileUri === 'string' && typeof item.id === 'string',
   )
+}
+
+/**
+ * Largest file the job list carries inline. One 4.5 MB photo made a 50-job list 3.6 MB and the
+ * Jobs screen never finished loading; bigger files come with the job when it is opened.
+ */
+export const STAGE_ATTACHMENT_LIST_INLINE_MAX = 256 * 1024
+
+/** The job's state for the job list: files over the limit keep their details but not their body. */
+export function withoutLargeStageFiles<T>(state: T): T {
+  const list = (state as { stageAttachments?: unknown } | null | undefined)?.stageAttachments
+  if (!Array.isArray(list) || !list.some(isLargeInlineFile)) return state
+  return {
+    ...state,
+    stageAttachments: list.map((item) => (isLargeInlineFile(item) ? { ...item, fileUri: '', fileOmitted: true } : item)),
+  }
+}
+
+function isLargeInlineFile(item: unknown): boolean {
+  const uri = (item as { fileUri?: unknown } | null)?.fileUri
+  return typeof uri === 'string' && uri.length > STAGE_ATTACHMENT_LIST_INLINE_MAX
+}
+
+/** True when a job came from the list with a file left out, so the screen should read the job on its own. */
+export function hasOmittedStageFiles(state: unknown): boolean {
+  return stageAttachmentsOf(state).some((file) => file.fileOmitted)
+}
+
+/** A refreshed list row for the open job, keeping the files already read for it. */
+export function keepLoadedStageFiles<T extends { output?: unknown }>(fresh: T, current: { output?: unknown } | null | undefined): T {
+  if (!hasOmittedStageFiles(fresh.output)) return fresh
+  const loaded = new Map(
+    stageAttachmentsOf(current?.output)
+      .filter((file) => !file.fileOmitted && file.fileUri)
+      .map((file) => [file.id, file.fileUri]),
+  )
+  const output = fresh.output as { stageAttachments: StageAttachment[] }
+  if (!output.stageAttachments.some((file) => file?.fileOmitted && loaded.has(file.id))) return fresh
+  return {
+    ...fresh,
+    output: {
+      ...output,
+      stageAttachments: output.stageAttachments.map((file) =>
+        file?.fileOmitted && loaded.has(file.id) ? { ...file, fileUri: loaded.get(file.id)!, fileOmitted: undefined } : file,
+      ),
+    },
+  }
 }

@@ -260,6 +260,8 @@ import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor
 import { StageEditSheet } from '../../shared/operations/StageEditSheet'
 import {
   canAddFilesForOthers,
+  hasOmittedStageFiles,
+  keepLoadedStageFiles,
   PHOTO_FILE_STEPS,
   seesJobOffice,
   workerMayAddFiles,
@@ -2840,8 +2842,29 @@ export default function FinancePage() {
         run?.output?.completedStages,
         (Array.isArray(run?.output?.handoffs) ? run.output.handoffs : []).map((h: any) => `${h?.id}:${h?.status}`),
       ])
-    if (signature(fresh) !== signature(selectedFieldRun)) setSelectedFieldRun(fresh)
+    if (signature(fresh) !== signature(selectedFieldRun)) setSelectedFieldRun(keepLoadedStageFiles(fresh, selectedFieldRun))
   }, [fieldRuns, selectedFieldRun])
+  // The list leaves out large step files; the open job reads itself once to show them.
+  const selectedRunNeedsFiles =
+    selectedFieldRun?.id && hasOmittedStageFiles(selectedFieldRun.output) ? String(selectedFieldRun.id) : ''
+  useEffect(() => {
+    if (!selectedRunNeedsFiles) return
+    const token = getPreferredToken()
+    if (!token) return
+    let cancelled = false
+    api
+      .get(`/workflows/runs/${encodeURIComponent(selectedRunNeedsFiles)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      .then((res) => {
+        if (cancelled || !res.data?.id) return
+        setSelectedFieldRun((current: any) => (current && String(current.id) === selectedRunNeedsFiles ? res.data : current))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [selectedRunNeedsFiles])
   const fetchFieldRuns = useCallback(async () => {
     if (!fieldRunsEnabled) return
     await queryClient.refetchQueries({ queryKey: fieldRunsKey, exact: true }).catch(() => undefined)

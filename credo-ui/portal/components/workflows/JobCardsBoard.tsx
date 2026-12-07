@@ -85,6 +85,7 @@ import { DataTable, useClientList, useListState, type DataColumn } from '../../.
 import { inDateRange, ListFilters } from '../../../shared/ListFilters'
 import { enrolledJobMembers } from '../../../shared/jobPeople'
 import type { SortValue } from '../../../../src/config/listPage'
+import { hasOmittedStageFiles, keepLoadedStageFiles } from '../../../../src/config/stageAttachment'
 
 const PAGE = 50
 const JOBS_REFRESH_MS = 60_000
@@ -446,7 +447,7 @@ export default function JobCardsBoard() {
             setSelectedJob((current) => {
         if (!current) return current
         const fresh = feJobs.find((job: any) => String(job.id) === String(current.id))
-        return fresh || current
+        return fresh ? keepLoadedStageFiles(fresh, current) : current
       })
         } catch (err) {
       if (stale() || quiet) return
@@ -516,6 +517,32 @@ export default function JobCardsBoard() {
       notify('That job could not be opened. Refresh the list and try again.', 'error')
     }
         }
+
+    // The list leaves out large step files; the open job reads itself once to show them.
+    const selectedNeedsFiles = selectedJob && hasOmittedStageFiles(selectedJob.output) ? String(selectedJob.id) : ''
+    useEffect(() => {
+    if (!selectedNeedsFiles) return
+    const token = (selectedJob as any)?.authToken || localStorage.getItem('credoOrgToken') || getPreferredTenantToken()
+    if (!token) return
+    let cancelled = false
+    axios
+      .get(`${env.NEXT_PUBLIC_VC_REPO}/workflows/runs/${encodeURIComponent(selectedNeedsFiles)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      .then((res) => {
+        if (cancelled || !res.data?.id) return
+        setSelectedJob((current) =>
+          current && String(current.id) === selectedNeedsFiles
+            ? { ...current, ...res.data, authToken: (current as any).authToken, authContext: (current as any).authContext }
+            : current,
+        )
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNeedsFiles, env.NEXT_PUBLIC_VC_REPO])
 
     // `/finance/job-cards?runId=…` opens that job. If it is older than the loaded board, fetch it.
     useEffect(() => {

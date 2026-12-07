@@ -1,3 +1,12 @@
+## 2026-12-07 — The Jobs list loads again when a step carries a large file
+
+What broke: at 13:57 a 4.5 MB phone photo was added to one step of a job. Step files are kept inside the job, and `GET /workflows/runs` sent every job whole, so the 50-job list went from about 0.6 MB to 5.7 MB (3.6 MB compressed). The download stalled or was dropped, and the Jobs screen stayed on "Loading jobs…" on the website and the phone. The server answered 200 in about 0.2 s every time; nothing in the database was wrong and nothing in it was changed.
+
+- The job list now leaves out the body of any step file over 256 KB (`STAGE_ATTACHMENT_LIST_INLINE_MAX`, `withoutLargeStageFiles` in `src/config/stageAttachment.ts`). The file keeps its name, step, type, purpose and code; it is marked `fileOmitted`. Opening one job (`GET /workflows/runs/{runId}`) still returns every file.
+- Both apps read the open job once by itself when it has a file left out (`hasOmittedStageFiles`), and keep a file already read when the list refreshes (`keepLoadedStageFiles`): `JobCardsBoard.tsx` on the website, `pages/finance.tsx` on the phone.
+- Reaches every caller of the run list: field jobs, and the school-fee, purchase and payroll screens that read the same list. Only field jobs carry step files, so the other lists are byte-for-byte the same. The single-job read and the audit trail are unchanged; the evidence pack and the invoice email are built from the open job, which now reads itself in full.
+- Tests: `tests/job_list_large_files.test.ts`, plus the chain tests.
+
 ## 2026-12-07 — Field jobs: one "Job started" step, after the checks, on the server, the website and the phone
 
 Field jobs only (`field_execution_fept`). Purchases, school fees, counter sales, collection plans and payroll do not use this list and are unchanged.
