@@ -4,6 +4,7 @@ import type { ImportedJobDetails } from '../config/fieldDataImport'
 
 import { intakeDedupeKey, operationsRegisterService } from '../services/OperationsRegisterService'
 import { JOB_FILE_LIMITS, jobFileType } from '../services/integrations/jobEmailContent'
+import { isPdfFile, readPdfQr } from '../services/integrations/poQrReader'
 import { mailSubjectBare } from '../services/integrations/jobEmailParser'
 
 import { normalizeStoreNumber } from './ContactRepository'
@@ -97,6 +98,8 @@ export interface JobIntakeRecord {
     sizeBytes: number
     sha256: string
     createdAt: string
+    /** The QR code printed on a PDF, read once when it arrived. */
+    qrText?: string
   }>
 }
 
@@ -194,7 +197,63 @@ export class JobIntakeRepository {
       return id
     })
 
-    return this.getForTenant(insert(), tenantId)!
+    const intakeId = insert()
+    if (decodedAttachments.length > 0) this.queuePoCodes(tenantId, intakeId)
+    return this.getForTenant(intakeId, tenantId)!
+  }
+
+  /** Reads the code on each PDF that has not been looked at, off the request path. */
+  private queuePoCodes(tenantId: string, intakeId: string): void {
+    setImmediate(() => {
+      void this.rememberPoCodes(tenantId, intakeId).catch(() => undefined)
+    })
+  }
+
+  /**
+   * Reads the QR code printed on each PDF of an intake that has not been looked at yet, saves it on
+   * the file, and on the job's file list. A file is looked at once; the screens show what was saved.
+   */
+  public async rememberPoCodes(tenantId: string, intakeId: string): Promise<number> {
+    const db = DatabaseManager.getDatabase()
+    const rows = db
+      .prepare(
+        `SELECT id, filename, media_type AS mediaType FROM job_intake_attachments
+         WHERE intake_id = ? AND tenant_id = ? AND qr_checked = 0`,
+      )
+      .all(intakeId, tenantId) as Array<{ id: string; filename: string; mediaType: string }>
+    const found: Record<string, string> = {}
+    for (const row of rows) {
+      if (!isPdfFile(row.mediaType, row.filename)) {
+        db.prepare(`UPDATE job_intake_attachments SET qr_checked = 1 WHERE id = ?`).run(row.id)
+        continue
+      }
+      const content = db.prepare(`SELECT content FROM job_intake_attachments WHERE id = ?`).get(row.id) as
+        | { content: Buffer }
+        | undefined
+      const text = content ? await readPdfQr(Buffer.from(content.content)) : undefined
+      if (text === null) continue
+      db.prepare(`UPDATE job_intake_attachments SET qr_text = ?, qr_checked = 1 WHERE id = ?`).run(text || null, row.id)
+      if (text) found[row.id] = text
+    }
+    if (Object.keys(found).length === 0) return 0
+    const intake = this.getForTenant(intakeId, tenantId)
+    this.patchRunInput(intake?.workflowRunId, (input) => {
+      const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : intake?.attachments || []
+      input.sourceAttachments = files.map((file: Record<string, any>) =>
+        file && found[file.id] ? { ...file, qrText: found[file.id] } : file,
+      )
+    })
+    return Object.keys(found).length
+  }
+
+  /** Intakes with a file not yet looked at for its code, oldest first. For the sweep after an update. */
+  public intakesWithUncheckedFiles(limit = 200): Array<{ tenantId: string; intakeId: string }> {
+    return DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT DISTINCT tenant_id AS tenantId, intake_id AS intakeId FROM job_intake_attachments
+         WHERE qr_checked = 0 ORDER BY created_at LIMIT ?`,
+      )
+      .all(limit) as Array<{ tenantId: string; intakeId: string }>
   }
 
   public listForTenant(tenantId: string, status?: JobIntakeStatus): JobIntakeRecord[] {
@@ -453,6 +512,7 @@ export class JobIntakeRepository {
       const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : current.attachments
       input.sourceAttachments = [...files, ...added]
     })
+    this.queuePoCodes(tenantId, intakeId)
     return added.length
   }
 
@@ -751,10 +811,11 @@ export class JobIntakeRepository {
     const attachments = DatabaseManager.getDatabase()
       .prepare(
         `SELECT id, filename, media_type AS mediaType, size_bytes AS sizeBytes, sha256,
-                created_at AS createdAt
+                created_at AS createdAt, qr_text AS qrText
          FROM job_intake_attachments WHERE intake_id = ? AND tenant_id = ? ORDER BY created_at`,
       )
-      .all(row.id, row.tenantId) as JobIntakeRecord['attachments']
+      .all(row.id, row.tenantId) as Array<JobIntakeRecord['attachments'][number] & { qrText?: string | null }>
+    for (const file of attachments) if (!file.qrText) delete file.qrText
     return {
       id: row.id,
       tenantId: row.tenantId,

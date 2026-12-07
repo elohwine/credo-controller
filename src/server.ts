@@ -247,6 +247,13 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     agent?.config?.logger?.warn?.(`Ledger backfill failed: ${msg}`)
   }
 
+  // Purchase orders received before their QR code was read on arrival. In the background: a large
+  // mailbox must not hold up the start.
+  void import('./services/FieldJobSheetService')
+    .then(({ fieldJobSheetService }) => fieldJobSheetService.rememberPoCodes())
+    .then((read) => agent?.config?.logger?.info?.(`Purchase order codes read: ${JSON.stringify(read)}`))
+    .catch((e) => agent?.config?.logger?.warn?.(`Purchase order codes failed: ${e instanceof Error ? e.message : String(e)}`))
+
   // Initialize shortlink service for verification QRs
   try {
     ShortlinkService.initialize()

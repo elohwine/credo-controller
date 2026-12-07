@@ -241,6 +241,7 @@ export class DatabaseManager {
       { version: 177, file: '177_request_files.sql', name: 'request_files' },
       { version: 178, file: '178_sign_in_secret_and_contact_change.sql', name: 'sign_in_secret_and_contact_change' },
       { version: 179, file: '179_joined_accounts.sql', name: 'joined_accounts' },
+      { version: 180, file: '180_po_qr_code.sql', name: 'po_qr_code' },
     ]
 
     for (const migration of migrationFiles) {

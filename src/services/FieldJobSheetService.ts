@@ -16,6 +16,7 @@ import { createHash, randomUUID } from 'crypto'
 
 import { jobIntakeRepository } from '../persistence/JobIntakeRepository'
 import { readPoDocument } from './integrations/poDocumentReader'
+import { readPdfQr } from './integrations/poQrReader'
 
 import {
   DEFAULT_JOB_SHEET,
@@ -160,6 +161,44 @@ export class FieldJobSheetService {
     return { problemType: type, items: tidy }
   }
 
+  /**
+   * Purchase orders that arrived before their code was read on arrival: the emailed PDFs and the
+   * ones the office added to a step. Each file is looked at once and the code saved with it.
+   */
+  public async rememberPoCodes(): Promise<{ emailed: number; added: number }> {
+    let emailed = 0
+    for (const { tenantId, intakeId } of jobIntakeRepository.intakesWithUncheckedFiles()) {
+      emailed += await jobIntakeRepository.rememberPoCodes(tenantId, intakeId).catch(() => 0)
+    }
+    let added = 0
+    const runs = this.db
+      .prepare(`SELECT id FROM workflow_runs WHERE output LIKE '%"purpose":"po"%' AND output LIKE '%application/pdf%'`)
+      .all() as Array<{ id: string }>
+    for (const { id } of runs) {
+      const before = workflowRunRepository.findRunById(id)
+      const waiting = stageAttachmentsOf(before?.output).filter(
+        (file) => file.purpose === 'po' && file.mimeType === 'application/pdf' && !file.qrChecked,
+      )
+      if (waiting.length === 0) continue
+      const read: Record<string, string> = {}
+      for (const file of waiting) {
+        const text = await readPdfQr(Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'))
+        if (text !== null) read[file.id] = text || ''
+      }
+      if (Object.keys(read).length === 0) continue
+      const run = workflowRunRepository.findRunById(id)
+      if (!run?.output || typeof run.output !== 'object') continue
+      const state = { ...(run.output as Record<string, any>) }
+      state.stageAttachments = stageAttachmentsOf(state).map((file) => {
+        if (!(file.id in read)) return file
+        if (read[file.id]) added += 1
+        return { ...file, qrChecked: true, ...(read[file.id] ? { qrText: read[file.id] } : {}) }
+      })
+      this.saveState(id, state)
+    }
+    return { emailed, added }
+  }
+
   // ─── On a job ──────────────────────────────────────────────────────────
 
   private openRun(runId: string, orgTenantId: string) {
@@ -298,6 +337,16 @@ export class FieldJobSheetService {
         addedBy: by,
         addedAt,
       })
+    }
+
+    if (purpose === 'po') {
+      for (const file of fresh) {
+        if (file.mimeType !== 'application/pdf') continue
+        const text = await readPdfQr(Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'))
+        if (text === null) continue
+        file.qrChecked = true
+        if (text) file.qrText = text
+      }
     }
 
     if (purpose === 'po' && !input.detailsEdited) {

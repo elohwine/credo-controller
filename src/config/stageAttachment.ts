@@ -23,6 +23,8 @@ export interface StageAttachment {
   provider?: string
   /** The QR code printed on a purchase order PDF, read once when it was added. */
   qrText?: string
+  /** The PDF was looked at for its code, with or without one. */
+  qrChecked?: boolean
   addedBy: string
   addedAt: string
 }
