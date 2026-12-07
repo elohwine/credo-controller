@@ -361,7 +361,9 @@ export function TourHost({
         }}
         classNames={{ tooltip: 'credentis-tour-tooltip', closeButton: 'credentis-tour-close' }}
         styles={{
-          tooltip: { borderRadius: 'var(--mantine-radius-lg)', background: 'var(--mantine-color-body)', color: 'var(--mantine-color-text)' },
+          // The dimming must not take the page's touches. A guide on a job was swallowing scroll, zoom and tab taps.
+          overlay: { pointerEvents: 'none' },
+          tooltip: { borderRadius: 'var(--mantine-radius-lg)', background: 'var(--mantine-color-body)', color: 'var(--mantine-color-text)', pointerEvents: 'auto' },
           title: { fontSize: 16, fontWeight: 500 },
           body: { fontSize: 14, lineHeight: 1.5 },
           stepCounter: { fontSize: 13, color: 'var(--mantine-color-dimmed)', whiteSpace: 'nowrap' },

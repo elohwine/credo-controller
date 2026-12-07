@@ -7,6 +7,8 @@ import { Notifications } from '@mantine/notifications'
 import { MilestoneHost } from '@/components/feedback/Milestone'
 import { FileViewerHost } from '../../shared/FileViewer'
 import { registerNativeFileOpener } from '@/lib/openWith'
+import { setNativeFileSaver } from '../../shared/fileData'
+import { shareFromPhone } from '@/lib/exportFile'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { AppUpdateSheet } from '@/components/AppUpdateSheet'
 import { registerAndroidPush } from '@/lib/androidPush'
@@ -238,6 +240,13 @@ export default function App({ Component, pageProps, router }: AppProps) {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
   useEffect(() => registerNativeFileOpener(), [])
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined
+    return setNativeFileSaver((file) => {
+      const name = file.filename.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80) || 'file'
+      return shareFromPhone(name, file.dataBase64, { base64: true, dialogTitle: 'Save a copy' })
+    })
+  }, [])
   useEffect(() => {
     if (!mounted || !Capacitor.isNativePlatform()) return
     const frame = window.requestAnimationFrame(() => {

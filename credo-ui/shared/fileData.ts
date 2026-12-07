@@ -11,6 +11,8 @@ export interface ShownFile {
   filename: string
   mediaType: string
   dataBase64: string
+  /** Set when the file could not be fetched: the viewer says so instead of showing nothing. */
+  problem?: string
 }
 
 /** A picked file (photo, PDF) ready to send. */
@@ -55,8 +57,15 @@ export function withTimeout<T>(work: Promise<T>, ms: number, message: string): P
   })
 }
 
-export const FILE_FETCH_TIMEOUT_MS = 120_000
+/** A download that has not finished by then says so; the Open button never waits longer. */
+export const FILE_FETCH_TIMEOUT_MS = 45_000
 export const FILE_TOO_SLOW = 'The file took too long to arrive. Check the connection and try again.'
+/** Handing a file to another app or the share sheet is near-instant; past this it has failed. */
+export const OPEN_WITH_TIMEOUT_MS = 20_000
+export const OPEN_WITH_TOO_SLOW = 'The other app did not open. Try again, or save a copy.'
+/** The install on this phone predates the opener. Save a copy still works. */
+export const UPDATE_APP_TO_OPEN = 'Update the app to open files in another app'
+export const FILE_COULD_NOT_OPEN = 'The file could not be opened. Try again.'
 
 /** Fetches a file for Open, giving up with a plain sentence when the connection stalls. */
 export function fetchFileForOpen<T>(work: Promise<T>): Promise<T> {
@@ -76,16 +85,38 @@ export function setInAppFileViewer(viewer: (file: ShownFile) => void): () => voi
   }
 }
 
-/** Shows a PDF or picture in the app's own viewer. False when there is none, or the file is another type. */
+let nativeFileOpener: ((file: ShownFile) => Promise<void>) | null = null
+let nativeFileSaver: ((file: ShownFile) => Promise<void>) | null = null
+
+/** Inside the Android app: a browser download or a new tab would show nothing there. */
+function onPhone(): boolean {
+  return Boolean(nativeFileOpener || nativeFileSaver)
+}
+
+/**
+ * Shows a file in the app's own viewer. False when there is none, or (on the website) the file is a
+ * type a browser cannot show. On the phone every file lands in the viewer: one it cannot draw gets
+ * the "cannot show here" sheet with Open with another app and Save a copy, never a silent nothing.
+ */
 export function showFileInApp(file: ShownFile): boolean {
-  if (!inAppViewer || !opensInBrowser(String(file.mediaType || '').toLowerCase())) return false
+  if (!inAppViewer) return false
+  if (!onPhone() && !opensInBrowser(String(file.mediaType || '').toLowerCase())) return false
   inAppViewer(file)
   return true
 }
 
-let nativeFileOpener: ((file: ShownFile) => Promise<void>) | null = null
+/** The viewer's "cannot show" sheet for a file that never arrived, so an Open never ends in silence. */
+export function showFileProblem(filename: string, problem: string): boolean {
+  if (!inAppViewer) return false
+  inAppViewer({ filename: filename || 'File', mediaType: 'application/octet-stream', dataBase64: '', problem })
+  return true
+}
 
-/** The phone app registers this so "Open with another app" can hand the file to Android. The website never does. */
+/**
+ * The phone app registers this so "Open with another app" can hand the file to Android. The website
+ * never does, and an older install without the native opener does not either (`canOpenWithAnotherApp`
+ * is then false and the viewer says to update the app).
+ */
 export function setNativeFileOpener(opener: (file: ShownFile) => Promise<void>): () => void {
   nativeFileOpener = opener
   return () => {
@@ -93,17 +124,42 @@ export function setNativeFileOpener(opener: (file: ShownFile) => Promise<void>):
   }
 }
 
-/** Hands a file to another app on the phone. Saves a copy when the phone opener is not there. */
-export async function openWithAnotherApp(file: ShownFile): Promise<void> {
-  if (!nativeFileOpener) {
-    saveBase64File(file)
-    return
+/** The phone app registers this so "Save a copy" goes through the share sheet (Files, Drive, WhatsApp…). */
+export function setNativeFileSaver(saver: (file: ShownFile) => Promise<void>): () => void {
+  nativeFileSaver = saver
+  return () => {
+    if (nativeFileSaver === saver) nativeFileSaver = null
   }
-  await nativeFileOpener(file)
 }
 
-/** Saves a file to the device, bypassing the in-app viewer. */
-export function saveBase64File(file: ShownFile): void {
+/** True when this install can hand a file to another app. */
+export function canOpenWithAnotherApp(): boolean {
+  return Boolean(nativeFileOpener)
+}
+
+/** True inside the Android app (any version): Save a copy means the share sheet, not a browser download. */
+export function savesThroughPhone(): boolean {
+  return onPhone()
+}
+
+/**
+ * Hands a file to another app on the phone. Rejects with a plain sentence when the opener is not
+ * there (older install) or does not answer, so the button can say so instead of spinning.
+ */
+export async function openWithAnotherApp(file: ShownFile): Promise<void> {
+  if (!nativeFileOpener) throw new Error(UPDATE_APP_TO_OPEN)
+  await withTimeout(nativeFileOpener(file), OPEN_WITH_TIMEOUT_MS, OPEN_WITH_TOO_SLOW)
+}
+
+/**
+ * Saves a file to the device, bypassing the in-app viewer. On the phone it is the share sheet, which
+ * stays open as long as the person wants, so there is no timeout; the promise settles when it closes.
+ */
+export async function saveBase64File(file: ShownFile): Promise<void> {
+  if (nativeFileSaver) {
+    await nativeFileSaver(file)
+    return
+  }
   const url = blobUrl(file)
   const link = document.createElement('a')
   link.href = url
@@ -113,24 +169,36 @@ export function saveBase64File(file: ShownFile): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-/**
- * Opens a file the API sent back. A PDF or picture opens in the app. On the phone, a file the app
- * cannot show is handed to another app. On the website it opens in a new tab, or is saved.
- */
-export function openBase64File(file: ShownFile): void {
-  if (showFileInApp(file)) return
-  if (nativeFileOpener) {
-    void openWithAnotherApp(file)
-    return
-  }
+/** Opens a file in a new browser tab (the website's way out when the viewer cannot draw it). */
+export function openInNewTab(file: ShownFile): void {
   const url = blobUrl(file)
   const link = document.createElement('a')
   link.href = url
   link.rel = 'noopener'
-  if (opensInBrowser(file.mediaType)) link.target = '_blank'
-  else link.download = file.filename
+  link.target = '_blank'
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/**
+ * Opens a file the API sent back. A PDF or picture opens in the app. On the phone, every other file
+ * lands in the viewer's "cannot show here" sheet, which offers another app or a saved copy. On the
+ * website it opens in a new tab, or is saved.
+ */
+export function openBase64File(file: ShownFile): void {
+  if (showFileInApp(file)) return
+  if (onPhone()) {
+    // No viewer mounted (a bare page): the share sheet is the only thing that shows anything.
+    void (nativeFileOpener ? openWithAnotherApp(file) : saveBase64File(file)).catch(() => {
+      /* nothing on screen can report it here; the viewer-mounted pages do */
+    })
+    return
+  }
+  if (opensInBrowser(file.mediaType)) {
+    openInNewTab(file)
+    return
+  }
+  void saveBase64File(file)
 }
 
 function base64FromBlob(blob: Blob): Promise<string> {
@@ -146,19 +214,22 @@ function base64FromBlob(blob: Blob): Promise<string> {
 export function openDataUrlFile(href: string, filename = 'file'): void {
   const match = /^data:([^;,]+)?;base64,(.*)$/s.exec(String(href || ''))
   if (!match) {
-    if (nativeFileOpener && typeof window !== 'undefined') {
-      void fetch(href)
-        .then(async (response) => {
-          if (!response.ok) throw new Error('The file could not be opened')
+    if (onPhone() && typeof window !== 'undefined') {
+      // A new tab would hand the address to Google. Fetch it here; a file that does not arrive says so.
+      void fetchFileForOpen(
+        fetch(href).then(async (response) => {
+          if (!response.ok) throw new Error(FILE_COULD_NOT_OPEN)
           const blob = await response.blob()
-          openBase64File({
+          return {
             filename,
             mediaType: (blob.type || 'application/octet-stream').split(';')[0].toLowerCase(),
             dataBase64: await base64FromBlob(blob),
-          })
-        })
-        .catch(() => {
-          /* A remote file the phone cannot read stays unopened. A new tab would hand it to Google. */
+          }
+        }),
+      )
+        .then((file) => openBase64File(file))
+        .catch((error: unknown) => {
+          showFileProblem(filename, (error as Error)?.message || FILE_COULD_NOT_OPEN)
         })
       return
     }
@@ -174,14 +245,14 @@ export function openDataUrlFile(href: string, filename = 'file'): void {
  */
 export function reserveFileTab(): Window | null {
   // The phone shows the file in the app, then offers another app only as a fallback.
-  if (typeof window === 'undefined' || inAppViewer || nativeFileOpener) return null
+  if (typeof window === 'undefined' || inAppViewer || onPhone()) return null
   // No `noopener`: the returned tab must stay reachable so the fetched file can be shown in it.
   return window.open('about:blank', '_blank')
 }
 
 /** Puts a fetched file into a tab reserved by `reserveFileTab`. The phone opens it in the app instead. */
 export function showFileInTab(tab: Window | null, file: ShownFile): void {
-  if (nativeFileOpener) {
+  if (onPhone()) {
     try {
       tab?.close()
     } catch {

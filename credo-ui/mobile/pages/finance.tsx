@@ -601,8 +601,6 @@ function JobEvidenceTabs({
   orgMembers,
   actors,
   assigneeName,
-  tab,
-  onTab,
   onRefresh,
   details,
   canAttach,
@@ -617,8 +615,6 @@ function JobEvidenceTabs({
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
   actors?: JobActorStage[]
   assigneeName?: string
-  tab: FieldJobTab
-  onTab: (tab: FieldJobTab) => void
   onRefresh: () => Promise<void>
   details: React.ReactNode
   canAttach?: boolean
@@ -651,11 +647,15 @@ function JobEvidenceTabs({
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
+  const [tab, setTab] = useState<FieldJobTab>('details')
+  useEffect(() => {
+    setTab('details')
+  }, [run?.id])
   const [preview, setPreview] = useState<StageMediaItem | null>(null)
   const [replacing, setReplacing] = useState(false)
   useEffect(() => {
-    if (detailsOnly && tab !== 'details') onTab('details')
-  }, [detailsOnly, tab, onTab])
+    if (detailsOnly && tab !== 'details') setTab('details')
+  }, [detailsOnly, tab])
   const openPhoto = (photo: JobSheetPhoto) => {
     const lines = [
       photo.deviceAt || photo.capturedAt
@@ -765,10 +765,8 @@ function JobEvidenceTabs({
       )}
       <Tabs
         value={tab}
-        onChange={(value) => {
-          const next = (value as FieldJobTab) || 'details'
-          onTab(next)
-        }}
+        keepMounted={false}
+        onChange={(value) => setTab((value as FieldJobTab) || 'details')}
         variant="pills"
       >
         <Tabs.List mb="sm" style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
@@ -1342,6 +1340,7 @@ function WorkflowDetailBody({
   auditEmptyText,
   auditLoading = false,
   showHistory = true,
+  tour,
 }: {
   /** Shown above everything else, e.g. who does a job, for the people who choose it. */
   top?: React.ReactNode
@@ -1352,9 +1351,11 @@ function WorkflowDetailBody({
   auditLoading?: boolean
   /** A job already shows its steps above. Skip this list when it would only repeat them. */
   showHistory?: boolean
+  /** Guide ring. Kept off the sheet root: that root covers the screen and a ring there blocks every touch. */
+  tour?: string
 }) {
   return (
-    <Stack gap="md" pb="lg">
+    <Stack gap="md" pb="lg" data-tour={tour}>
       {top}
       {statusCard}
       {sections.map((section) => (
@@ -2105,7 +2106,6 @@ export default function FinancePage() {
   const [jobPriceOpen, setJobPriceOpen] = useState(false)
   /** Run id from a deep link that could not be opened, so the opening screen gives way to the list. */
   const [fieldDeepLinkFailed, setFieldDeepLinkFailed] = useState<string | null>(null)
-  const [fieldJobTab, setFieldJobTab] = useState<FieldJobTab>('details')
   const [orgMembers, setOrgMembers] = useState<OrgMemberLite[]>([])
   const [ownerUserId, setOwnerUserId] = useState<string | null>(null)
   const [fieldReassignAssigneeId, setFieldReassignAssigneeId] = useState<string>('')
@@ -3567,7 +3567,6 @@ export default function FinancePage() {
     if (source === 'platform' && hasInternalRequisitions) setTab('requisitions')
     // A child opened from a job's "Where this fits" replaces the job sheet; the back button returns to the job.
     setSelectedFieldRun(null)
-    setFieldJobTab('details')
     openChainRequest(requestId)
   }, [
     router.query.requestId,
@@ -5703,7 +5702,6 @@ export default function FinancePage() {
       onClick: () => {
         // Close the current run first so the transition is visible,
         // then open the new selection after the drawer animates out.
-        setFieldJobTab('details')
         if (selectedFieldRun && selectedFieldRun.id !== run.id) {
           setSelectedFieldRun(null)
           setTimeout(() => setSelectedFieldRun(run), 180)
@@ -6324,7 +6322,6 @@ export default function FinancePage() {
                     void api
                       .get(`/workflows/runs/${encodeURIComponent(runId)}`)
                       .then((fresh) => {
-                        setFieldJobTab('details')
                         setSelectedFieldRun(fresh.data)
                       })
                       .catch(() => phoneNotify('That job could not be opened.', 'error'))
@@ -8930,7 +8927,6 @@ export default function FinancePage() {
       {/* ── FEPT Field Run Detail Drawer (independent from requisitions) ── */}
       <Drawer
         opened={Boolean(selectedFieldRun)}
-        data-tour="job-sheet"
         closeButtonProps={{ 'aria-label': 'Close job details' }}
         closeOnClickOutside={!feptActionLoading && !fieldStepSavedRunId}
         closeOnEscape={!feptActionLoading && !fieldStepSavedRunId}
@@ -8943,7 +8939,6 @@ export default function FinancePage() {
             return
           }
           setSelectedFieldRun(null)
-          setFieldJobTab('details')
           if (window.history.state?.credentisSheet) return
           if (!router.query.runId && !router.query.requestId) return
           const nextQuery = { ...router.query } as Record<string, string | string[]>
@@ -9064,6 +9059,7 @@ export default function FinancePage() {
             )
             return (
               <WorkflowDetailBody
+                tour="job-sheet"
                 top={
                   canReassign ? (
                     <JobAssignSection
@@ -9467,8 +9463,6 @@ export default function FinancePage() {
                         orgMembers={namedPeople}
                         actors={fieldStageActors as JobActorStage[]}
                         assigneeName={genericAssignee ? undefined : assigneeLabel}
-                        tab={fieldJobTab}
-                        onTab={setFieldJobTab}
                         canAttach={
                           (canAddFilesForOthers(myRole) &&
                             !['CANCELLED', 'REVOKED'].includes(stage) &&

@@ -63,9 +63,14 @@ function browserDownload(name: string, mime: string, body: BlobPart) {
  * Inside the Android app a browser download does nothing, so the file is written to the app's
  * own storage and offered through the phone's share sheet (save to Files or Drive, send on
  * WhatsApp or email). Writing straight into the public Documents folder is not reliable on
- * Android 11+, which is why the share sheet is the save path.
+ * Android 11+, which is why the share sheet is the save path. Exports and "Save a copy" on a
+ * file (`lib/openWith.ts`) both come through here.
  */
-async function nativeShare(name: string, body: string, base64 = false): Promise<void> {
+export async function shareFromPhone(
+  name: string,
+  body: string,
+  options: { base64?: boolean; dialogTitle?: string } = {},
+): Promise<void> {
   const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([
     import('@capacitor/filesystem'),
     import('@capacitor/share'),
@@ -74,11 +79,13 @@ async function nativeShare(name: string, body: string, base64 = false): Promise<
     path: `exports/${name}`,
     data: body,
     directory: Directory.Cache,
-    ...(base64 ? {} : { encoding: Encoding.UTF8 }),
+    ...(options.base64 ? {} : { encoding: Encoding.UTF8 }),
     recursive: true,
   })
-  await Share.share({ title: name, files: [written.uri], dialogTitle: 'Save or send this export' })
+  await Share.share({ title: name, files: [written.uri], dialogTitle: options.dialogTitle || 'Save or send this export' })
 }
+
+const nativeShare = (name: string, body: string, base64 = false) => shareFromPhone(name, body, { base64 })
 
 /** Save a text export. Resolves once the file has been handed to the browser or the share sheet. */
 export async function saveExport(name: string, mime: string, body: string): Promise<void> {

@@ -145,6 +145,8 @@ html {
 .mantine-Modal-content,
 .mantine-Drawer-content {
   max-height: calc(100dvh - var(--vv-keyboard-inset));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .mantine-Modal-inner,

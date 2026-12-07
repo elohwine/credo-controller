@@ -12,7 +12,8 @@ type Surface = 'portal' | 'phone'
  * Above every page sheet and dialog. Mantine mounts each sheet's layer when its page mounts, so at the
  * default level a job sheet opened after the app started covers a file opened from it.
  */
-const VIEWER_Z_INDEX = 1000
+/** Above the phone job sheet (Drawer 2000) and dialogs (Modal 2200), below menus (2600) and notices (9999). */
+const VIEWER_Z_INDEX = 2400
 /** No page drawn after this long: say so instead of spinning. */
 const FIRST_PAGE_TIMEOUT_MS = 30_000
 const FILE_NOT_SHOWN = 'This file could not be shown here. It may be damaged or locked with a password.'
@@ -59,7 +60,7 @@ function ViewerFrame({
   )
 }
 
-function PdfPagesView({ file }: { file: ShownFile }) {
+function PdfPagesView({ file, width }: { file: ShownFile; width: number }) {
   const [pages, setPages] = useState<string[]>([])
   const [total, setTotal] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -79,7 +80,7 @@ function PdfPagesView({ file }: { file: ShownFile }) {
       const bytes = bytesFromBase64(file.dataBase64)
       if (bytes.length === 0) throw new Error('empty')
       return renderPdfPages(bytes, {
-        width: 1200,
+        width,
         onPage: (src, _index, count) => {
           if (!live) return
           drawn += 1
@@ -97,7 +98,7 @@ function PdfPagesView({ file }: { file: ShownFile }) {
       live = false
       clearTimeout(watchdog)
     }
-  }, [file, attempt])
+  }, [file, attempt, width])
 
   if (error && pages.length === 0) {
     return (
@@ -154,37 +155,81 @@ function PdfPagesView({ file }: { file: ShownFile }) {
 export function FileViewerHost({ surface }: { surface: Surface }) {
   const [file, setFile] = useState<ShownFile | null>(null)
   const [openingWith, setOpeningWith] = useState(false)
+  const [openNote, setOpenNote] = useState<string | null>(null)
   useEffect(() => setInAppFileViewer(setFile), [])
-  const pdf = file ? isPdf(file.mediaType, file.filename) : false
+  const pdf = file ? isPdf(file.mediaType, file.filename) && !file.problem : false
+  const picture = Boolean(file && !file.problem && !pdf && /^image\//i.test(file.mediaType) && file.dataBase64)
+  const cannotShow = Boolean(file && !pdf && !picture)
   return (
-    <ViewerFrame opened={Boolean(file)} onClose={() => setFile(null)} title={file?.filename || 'File'} surface={surface}>
+    <ViewerFrame
+      opened={Boolean(file)}
+      onClose={() => {
+        setFile(null)
+        setOpenNote(null)
+      }}
+      title={file?.filename || 'File'}
+      surface={surface}
+    >
       {file && (
         <Stack gap="sm">
           {pdf ? (
-            <PdfPagesView file={file} />
-          ) : (
+            <PdfPagesView file={file} width={surface === 'phone' ? 800 : 1200} />
+          ) : picture ? (
             <Image src={`data:${file.mediaType};base64,${file.dataBase64}`} alt={file.filename} radius="sm" fit="contain" />
+          ) : (
+            <Text size="sm">
+              {file.problem ||
+                (surface === 'phone' ? 'This phone cannot show the file here.' : 'This file cannot be shown here.')}
+            </Text>
+          )}
+          {openNote && (
+            <Text size="sm" c="red">
+              {openNote}
+            </Text>
           )}
           {surface === 'portal' && (
             <Group justify="flex-end">
-              <Button variant="default" radius="xl" onClick={() => saveBase64File(file)}>
+              <Button variant="default" radius="xl" onClick={() => void saveBase64File(file)}>
                 Save a copy
               </Button>
             </Group>
           )}
           {surface === 'phone' && (
-            <Button
-              variant="light"
-              radius="xl"
-              mih={48}
-              loading={openingWith}
-              onClick={() => {
-                setOpeningWith(true)
-                void openWithAnotherApp(file).finally(() => setOpeningWith(false))
-              }}
-            >
-              Open with another app
-            </Button>
+            <Stack gap="xs">
+              <Button
+                variant="light"
+                radius="xl"
+                mih={48}
+                loading={openingWith}
+                onClick={() => {
+                  setOpeningWith(true)
+                  setOpenNote(null)
+                  void openWithAnotherApp(file)
+                    .catch((error: unknown) => setOpenNote((error as Error)?.message || 'The file could not be opened. Try again.'))
+                    .finally(() => setOpeningWith(false))
+                }}
+              >
+                Open with another app
+              </Button>
+              <Button
+                variant="default"
+                radius="xl"
+                mih={48}
+                onClick={() => {
+                  setOpenNote(null)
+                  void saveBase64File(file).catch((error: unknown) =>
+                    setOpenNote((error as Error)?.message || 'The file could not be saved. Try again.'),
+                  )
+                }}
+              >
+                Save a copy
+              </Button>
+              {cannotShow && (
+                <Text size="xs" c="dimmed">
+                  Open with another app, or save a copy.
+                </Text>
+              )}
+            </Stack>
           )}
         </Stack>
       )}

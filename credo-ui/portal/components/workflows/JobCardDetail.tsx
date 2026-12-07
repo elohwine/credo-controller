@@ -661,7 +661,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   return (
     <Drawer
-      data-tour="job-sheet"
       opened={opened}
       onClose={onClose}
       position="right"
@@ -717,7 +716,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       })()}
       padding="xl"
     >
-      <Stack gap="sm" mb="md">
+      <Stack gap="sm" mb="md" data-tour="job-sheet">
         {isPracticeJob(input) && <PracticeJobBanner />}
         {job?.status === 'paused' && canReassign && (
           <JobAssignSection
@@ -908,7 +907,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           )}
         </Group>
       )}
-      <Tabs value={tab} onChange={(value) => setTab((value as typeof tab) || 'details')}>
+      <Tabs value={tab} keepMounted={false} onChange={(value) => setTab((value as typeof tab) || 'details')}>
         <Tabs.List mb="md">
           {detailTabsFor({
             capturesPhotos: true,

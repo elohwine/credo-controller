@@ -208,6 +208,9 @@ html {
 .mantine-Modal-content,
 .mantine-Drawer-content {
   max-height: calc(100dvh - var(--app-safe-top) - max(var(--app-safe-bottom), var(--app-keyboard)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 /* Sheets and dialogs sit on top of the keyboard, so the field being typed in stays visible. */
