@@ -4,7 +4,8 @@ Field jobs on both apps, and every file opened from them. Purchases, school fees
 
 - Switching a job's tabs was rebuilding the whole Jobs page, with every tab kept mounted, so the phone's main thread locked for seconds and scrolling, zooming and the next tap did nothing. The tab now lives with the tabs themselves, and only the open tab is mounted, on both apps.
 - The guide ring sat on the job sheet's full-screen root, and its dimming caught every touch, so tabs and scrolling did nothing until the guide was dismissed. The ring now sits on the steps, and the dimming no longer takes touches. The guide words stay tappable.
-- Opening a file drew the viewer underneath the job sheet, so the phone showed a spinner and no file and no error. The viewer now sits above the job sheet and any dialog. A file the phone cannot draw says "This phone cannot show the file here." and offers Open with another app and Save a copy. If the other app does not open, the sheet says so. Save a copy uses the phone's share sheet. The website keeps Save a copy.
+- Opening a file drew the viewer underneath the job sheet, so the phone showed a spinner and no file and no error. The viewer now sits above the job sheet and any dialog. A real PDF is drawn as pages. A file that is not a complete PDF says "This file is not a complete PDF." A locked one says "This PDF is locked with a password." Anything else that cannot be drawn says "This file could not be shown here." The phone then offers Open with another app and Save a copy. The website keeps Save a copy.
+- The code printed on a purchase order is shown as a QR image from the text already read off that file (`qrText` on the purchase order). The screen does not read the PDF again for that image. When no code was saved, it still looks in the PDF.
 
 ## 2026-12-07 — Android 1.0.56 can open a file in another app
 

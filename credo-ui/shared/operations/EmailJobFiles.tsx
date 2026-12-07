@@ -14,6 +14,8 @@ export interface EmailJobFile {
   filename?: string
   mediaType?: string
   sizeBytes?: number
+  /** The code already read from this purchase order PDF. */
+  qrText?: string
 }
 
 /** Pictures a browser can show. A HEIC or TIFF photo is a file under Documents, where it can be opened. */
@@ -44,6 +46,7 @@ export function jobPoSources(
     .map((file) => ({
       key: `added:${file.id}`,
       label: file.fileName || 'Purchase order',
+      ...(file.qrText ? { qrText: file.qrText } : {}),
       load: async () => {
         const got = fileFromDataUrl(file.fileUri)
         if (!got) throw new Error('The purchase order is not available right now.')
@@ -57,6 +60,7 @@ export function jobPoSources(
           .map((file) => ({
             key: `intake:${intakeId}:${file.id}`,
             label: file.filename || 'Document from the email',
+            ...(file.qrText ? { qrText: file.qrText } : {}),
             load: () => api.intakeAttachment(intakeId, file.id),
           }))
       : []

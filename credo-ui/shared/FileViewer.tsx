@@ -16,7 +16,18 @@ type Surface = 'portal' | 'phone'
 const VIEWER_Z_INDEX = 2400
 /** No page drawn after this long: say so instead of spinning. */
 const FIRST_PAGE_TIMEOUT_MS = 30_000
-const FILE_NOT_SHOWN = 'This file could not be shown here. It may be damaged or locked with a password.'
+const FILE_NOT_COMPLETE = 'This file is not a complete PDF.'
+const FILE_LOCKED = 'This PDF is locked with a password.'
+const FILE_NOT_SHOWN = 'This file could not be shown here.'
+
+/** Says what actually stopped the drawing. A file that simply failed to draw is not called damaged or locked. */
+function pdfDrawFailure(error: unknown): string {
+  const name = String((error as { name?: string })?.name || '')
+  const message = String((error as { message?: string })?.message || '')
+  if (name === 'PasswordException' || /password/i.test(message)) return FILE_LOCKED
+  if (name === 'InvalidPDFException' || /invalid pdf/i.test(message) || message === 'empty') return FILE_NOT_COMPLETE
+  return FILE_NOT_SHOWN
+}
 const FILE_TOO_SLOW_TO_SHOW = 'This file is taking too long to show. Try again.'
 
 /** A sheet on the phone, a dialog on the website. Same content on both. */
@@ -92,7 +103,7 @@ function PdfPagesView({ file, width }: { file: ShownFile; width: number }) {
     })()
     work
       .then(() => live && setDone(true))
-      .catch(() => live && setError(FILE_NOT_SHOWN))
+      .catch((error: unknown) => live && setError(pdfDrawFailure(error)))
       .finally(() => clearTimeout(watchdog))
     return () => {
       live = false
@@ -242,6 +253,8 @@ export interface PdfSource {
   key: string
   label: string
   load: () => Promise<ShownFile>
+  /** The code already read from this purchase order. Shown as the image, without reading the PDF again. */
+  qrText?: string
 }
 
 const loaded = new Map<string, Promise<ShownFile>>()
@@ -386,9 +399,15 @@ export function PoQrCode({
   const [found, setFound] = useState<{ source: PdfSource; text: string } | null>(null)
   const [state, setState] = useState<'looking' | 'found' | 'none' | 'unreadable'>('looking')
   const [pageOpen, setPageOpen] = useState(false)
-  const keys = useMemo(() => sources.map((source) => source.key).join('|'), [sources])
+  const keys = useMemo(() => sources.map((source) => `${source.key}:${source.qrText || ''}`).join('|'), [sources])
 
   useEffect(() => {
+    const saved = sources.find((source) => source.qrText?.trim())
+    if (saved?.qrText) {
+      setFound({ source: saved, text: saved.qrText.trim() })
+      setState('found')
+      return
+    }
     let live = true
     setFound(null)
     setState('looking')
