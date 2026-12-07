@@ -50,9 +50,9 @@ export function StageNowCard({
   const actor = stage ? actorForStage(actors, stage.stageAction) : undefined
   const actual = stage ? whoDid?.[stage.key] : undefined
   const who = stage
-    ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
+    ? actual || ((stage.stageAction || stage.key === 'ATTENDANCE_REPORT') && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, stageKey: stage.key, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
     : undefined
-  const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor)
+  const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
   const index = stage ? stages.indexOf(stage) + 1 : 0
 
   return (
@@ -168,8 +168,8 @@ export function StageActorTimeline({
           const label = stage.status === 'done' ? 'Done' : stage.status === 'skipped' ? 'Skipped' : stage.status === 'held' ? 'Needs attention' : stage.status === 'active' ? 'In progress' : 'Not yet'
           const actor = actorForStage(actors, stage.stageAction)
           const actual = whoDid?.[stage.key]
-          const who = actual || (stage.stageAction && !actorsLoading
-            ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) })
+          const who = actual || ((stage.stageAction || stage.key === 'ATTENDANCE_REPORT') && !actorsLoading
+            ? actorDisplay(actor, { people, stageAction: stage.stageAction, stageKey: stage.key, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) })
             : undefined)
           const needsSomeone =
             !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')

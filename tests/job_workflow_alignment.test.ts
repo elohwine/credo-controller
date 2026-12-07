@@ -795,6 +795,22 @@ describe('who does each job step (phone)', () => {
       expect(portalActorDisplay(owner, { stageAction, fieldJob: true, people })).toBe('Not assigned')
     }
   })
+
+  it('names the assigned worker, not the owner, on the payout, its receipt and the attendance report of a field job', () => {
+    const owner = { userId: 'u-owner', role: 'owner', mode: 'owner_fallback' as const }
+    const people = [{ userId: 'u-owner', role: 'owner', displayName: 'Eloh' }]
+    const worker = { hasAssignee: true, assigneeName: 'Tendai Kuture', fieldJob: true, people }
+    for (const display of [mobileActorDisplay, portalActorDisplay] as Array<typeof mobileActorDisplay>) {
+      expect(display(owner, { ...worker, stageAction: 'trigger_payout' })).toBe('Tendai Kuture (assigned field worker)')
+      expect(display(owner, { ...worker, stageAction: 'issue_receipt_vc' })).toBe('Tendai Kuture (assigned field worker)')
+      expect(display(undefined, { ...worker, stageAction: '', stageKey: 'ATTENDANCE_REPORT' })).toBe(
+        'Tendai Kuture (assigned field worker)',
+      )
+      expect(display(owner, { fieldJob: true, stageAction: 'trigger_payout', people })).toBe('Not assigned')
+      // Other flows keep their own person.
+      expect(display(owner, { stageAction: 'issue_receipt_vc', people })).toBe('Eloh · Owner')
+    }
+  })
 })
 
 describe('job heading (both apps)', () => {

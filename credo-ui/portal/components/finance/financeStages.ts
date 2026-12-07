@@ -735,7 +735,7 @@ export function isFieldJobTimeline(stages: Array<{ key: string }>): boolean {
 
 export function actorDisplay(
   actor?: ResolvedStageActor,
-  options: { people?: StagePerson[]; stageAction?: string; assigneeName?: string; hasAssignee?: boolean; fieldJob?: boolean } = {},
+  options: { people?: StagePerson[]; stageAction?: string; assigneeName?: string; hasAssignee?: boolean; fieldJob?: boolean; stageKey?: string } = {},
 ): string {
   const stageAction = String(options.stageAction || '')
   // A field job's worker steps, closing it included, are the worker's on that job: never an owner,
@@ -743,7 +743,11 @@ export function actorDisplay(
   const workerStep =
     FIELD_WORKER_STAGE_ACTIONS.includes(stageAction) ||
     stageAction === 'assign_field_worker' ||
-    (options.fieldJob === true && FIELD_JOB_CLOSE_ACTIONS.includes(stageAction))
+    (options.fieldJob === true && FIELD_JOB_CLOSE_ACTIONS.includes(stageAction)) ||
+    // On a field job the payout and its receipt are for the worker on the job, and the completion
+    // email is the worker's attendance report: the Who line names the worker, never the owner.
+    (options.fieldJob === true &&
+      (['trigger_payout', 'issue_receipt_vc'].includes(stageAction) || options.stageKey === 'ATTENDANCE_REPORT'))
   if (workerStep) {
     if (options.assigneeName) return `${options.assigneeName} (assigned field worker)`
     if (options.hasAssignee) return 'The assigned field worker'

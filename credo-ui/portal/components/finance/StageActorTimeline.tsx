@@ -53,8 +53,8 @@ export function StageNowCard({
   const allDone = stages.length > 0 && stages.every((item) => item.status === 'done' || item.status === 'skipped')
   const actor = stage ? actorForStage(actors, stage.stageAction) : undefined
   const actual = stage ? whoDid?.[stage.key] : undefined
-  const who = stage ? actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined) : undefined
-  const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor)
+  const who = stage ? actual || ((stage.stageAction || stage.key === 'ATTENDANCE_REPORT') && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, stageKey: stage.key, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined) : undefined
+  const needsSomeone = Boolean(stage) && !actual && Boolean(stage?.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
   const index = stage ? stages.indexOf(stage) + 1 : 0
 
   return (
@@ -184,7 +184,7 @@ export function StageActorTimeline({
           const label = stage.status === 'done' ? 'Done' : stage.status === 'skipped' ? 'Skipped' : stage.status === 'held' ? 'Needs attention' : isActive ? 'In progress' : 'Not yet'
           const how = proofWords(stage.proof)
           const actual = whoDid?.[stage.key]
-          const who = actual || (stage.stageAction && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
+          const who = actual || ((stage.stageAction || stage.key === 'ATTENDANCE_REPORT') && !actorsLoading ? actorDisplay(actor, { people, stageAction: stage.stageAction, stageKey: stage.key, assigneeName, hasAssignee, fieldJob: isFieldJobTimeline(stages) }) : undefined)
           const needsSomeone = !actual && Boolean(stage.stageAction) && actorNeedsAssignment(actor) && !who?.includes('assigned field worker')
           const items = media?.[stage.key] || []
           const canAdd = Boolean(onAddPhoto && photoSteps?.includes(stage.key) && stage.status !== 'skipped')
