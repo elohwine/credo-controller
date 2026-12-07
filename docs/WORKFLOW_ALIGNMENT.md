@@ -1,3 +1,9 @@
+## 2026-12-07 — Android 1.0.56 can open a file in another app
+
+Field jobs, on the phone. The website, purchases, school fees, counter sales, collection plans and payroll are unchanged.
+
+- Android 1.0.56 (57) is published, signed with the same key. Opening a PDF or picture stays inside the app. On that viewer the phone offers Open with another app (Word, Copilot, Drive, or another). A file the app cannot show is handed to that chooser instead of a new tab. The website keeps the pages and Save a copy. Phone screens 1.0.62 are published for that install. A phone on 1.0.55 sees Update the app. A phone still on 1.0.54 needs the file copied on once.
+
 ## 2026-12-07 — Every job figure on Home opens the Jobs list already filtered; a worker's Home shows their own work
 
 Home on both apps (portal `/`, phone `/`), the shared `JobsDashboard`, the portal Jobs board and the phone Jobs list. Field jobs only; purchases, payables, collections, school fees and staff cards are unchanged.
