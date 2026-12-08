@@ -21,6 +21,8 @@ import {
   Select,
   Textarea,
   Alert,
+  Loader,
+  Progress,
 } from '@mantine/core'
 import {
   IconFileText,
@@ -164,9 +166,11 @@ interface JobCardDetailProps {
   onRefresh: () => void
   /** Open Details, or Receipts when a finished purchase sent the person here. */
   initialTab?: 'details' | 'receipts'
+  /** The list left photos and files out; the board is reading them now. */
+  filesLoading?: boolean
 }
 
-export default function JobCardDetail({ job, opened, onClose, onRefresh, initialTab = 'details' }: JobCardDetailProps) {
+export default function JobCardDetail({ job, opened, onClose, onRefresh, initialTab = 'details', filesLoading = false }: JobCardDetailProps) {
   const env = useContext(EnvContext)
   const backend = env.NEXT_PUBLIC_VC_REPO
   const { api: operations, notify } = usePortalOperations()
@@ -374,6 +378,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     }
   }
   const attendanceBlocksClose = attendanceReport.tickRequired && !attendanceReport.done
+  // The worker closes it with their staff card. An owner or admin may close it with their own when the worker cannot.
+  const canCloseJob =
+    Boolean(currentUserId) &&
+    (assigneeId === currentUserId || ['owner', 'admin'].includes(String(activeOrgRole || '').toLowerCase()))
 
   // Only the worker on the job closes it, with their staff card. A job still at the old work
   // review moves on to the close first; the staff card share then finishes it.
@@ -808,27 +816,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             </Button>
           </Alert>
         )}
-        {job?.status === 'paused' &&
-          Boolean(currentUserId) &&
-          assigneeId === currentUserId &&
-          (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
-            <>
-              <Button
-                color="teal"
-                leftSection={<IconWallet size={16} />}
-                loading={submitting || (proofCreating && proofStage === 'acknowledgement')}
-                disabled={held || attendanceBlocksClose}
-                onClick={() => void handleCloseJob()}
-              >
-                Close job with your staff card
-              </Button>
-              {attendanceBlocksClose && (
-                <Text size="xs" c="dimmed">
-                  Tick that you have completed the contractor attendance report to close the job.
-                </Text>
-              )}
-            </>
-          )}
         {priceState.waiting && canSetPrice && (
           <Button leftSection={<IconCash size={16} />} onClick={() => setPriceOpen(true)}>
             {priceState.action}
@@ -878,6 +865,26 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           )}
         </Group>
       )}
+      {(reassigning || submitting) && (
+        <Stack gap={4} mb="md" role="status" data-testid="job-action-progress">
+          <Progress value={100} animated size="sm" aria-label="Working" />
+          <Text size="sm" c="dimmed">
+            {reassigning
+              ? nextAssignee === UNASSIGN_JOB_WORKER
+                ? 'Taking the job off its worker…'
+                : 'Moving the job…'
+              : 'Saving your sign-off…'}
+          </Text>
+        </Stack>
+      )}
+      {filesLoading && (
+        <Group gap="xs" mb="md" data-testid="job-files-loading">
+          <Loader size="xs" />
+          <Text size="xs" c="dimmed">
+            Loading photos and files…
+          </Text>
+        </Group>
+      )}
       <Tabs value={tab} keepMounted={false} onChange={(value) => setTab((value as typeof tab) || 'details')}>
         <Tabs.List mb="md">
           {detailTabsFor({
@@ -908,13 +915,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 notify={notify}
               />
             )}
-            <JobActivityLog
-              api={operations}
-              jobId={String(job.id)}
-              surface="portal"
-              refreshKey={job}
-              canNote={jobOffice}
-            />
+            {/* The notes list is the office's: the worker sees the job's history, not the office's notes. */}
+            {jobOffice && (
+              <JobActivityLog
+                api={operations}
+                jobId={String(job.id)}
+                surface="portal"
+                refreshKey={job}
+                canNote={jobOffice}
+              />
+            )}
             <JobAuditTrailPanel
               trail={auditTrail}
               showSteps={false}
@@ -925,6 +935,47 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
+            {/* The close step is the first thing on Details: the code, the purchase order, the tick and the
+                staff-card close are one card, so the worker never scrolls back up after copying. */}
+            {job?.status === 'paused' &&
+              (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') &&
+              <Box data-testid="close-step-card">
+                        <AttendanceReportStep
+                          report={attendanceReport}
+                          surface="portal"
+                          // The worker ticks; when they cannot, the office (owner, admin, supervisor) ticks for them.
+                          canTick={Boolean(currentUserId) && (assigneeId === currentUserId || jobOffice)}
+                          busy={attendanceBusy}
+                          doneByName={workerName}
+                          onTick={(done) => void handleAttendanceTick(done)}
+                          poSource={poSources[0]}
+                          notify={notify}
+                          closeAction={
+                            canCloseJob ? (
+                              <Button
+                                color="teal"
+                                leftSection={<IconWallet size={16} />}
+                                loading={submitting || (proofCreating && proofStage === 'acknowledgement')}
+                                disabled={held || attendanceBlocksClose}
+                                onClick={() => void handleCloseJob()}
+                              >
+                                {assigneeId === currentUserId
+                                  ? 'Close job with your staff card'
+                                  : 'Close job for the worker with your staff card'}
+                              </Button>
+                            ) : undefined
+                          }
+                          closeNote={
+                            !canCloseJob
+                              ? `Waiting for ${assigneeName || 'the worker'} to close the job with their staff card.`
+                              : attendanceBlocksClose
+                                ? 'Tick that the contractor attendance report is completed to close the job.'
+                                : assigneeId !== currentUserId
+                                  ? `${assigneeName || 'The worker'} normally closes this. If they cannot, close it with your own staff card.`
+                                  : undefined
+                          }
+                        />
+                      </Box>
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
@@ -1134,22 +1185,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
-                  // The body of the worker's close step: the purchase order code as an image, Open the form here, and the
-                  // worker's own tick. It is on the step itself, whatever else the page shows.
-                  ACKNOWLEDGED:
-                    job?.status === 'paused' &&
-                    (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') ? (
-                      <Box mt={8}>
-                        <AttendanceReportStep
-                          report={attendanceReport}
-                          surface="portal"
-                          canTick={Boolean(currentUserId) && assigneeId === currentUserId}
-                          busy={attendanceBusy}
-                          doneByName={workerName}
-                          onTick={(done) => void handleAttendanceTick(done)}
-                        />
-                      </Box>
-                    ) : null,
                   RECEIPTS: job?.id ? (
                     <RequestMaterials
                       runId={String(job.id)}
@@ -1322,7 +1357,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               />
             </Card>
 
-            {emailedJob && (
+            {/* The email the job came from is the office's; the worker reads the job's own details. */}
+            {emailedJob && jobOffice && (
               <JobEmails
                 api={operations}
                 surface="portal"

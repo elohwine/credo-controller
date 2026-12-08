@@ -399,18 +399,52 @@ export function AttendanceReportStep({
   busy,
   doneByName,
   onTick,
+  poSource,
+  notify,
+  closeAction,
+  closeNote,
 }: {
   report: AttendanceReportView
   surface: Surface
-  /** The worker on this job. The office only sees the state. */
+  /** The worker on this job, or an owner or admin ticking for them. Anyone else only sees the state. */
   canTick: boolean
   busy?: boolean
   doneByName?: string
   onTick?: (done: boolean) => void
+  /** The purchase order the code is printed on, shown beside the code like a document on other steps. */
+  poSource?: PdfSource
+  notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+  /** The staff-card close button, on the step itself. Whoever may close the job gets it here. */
+  closeAction?: ReactNode
+  /** What this person is waiting for when they cannot close the job. */
+  closeNote?: string
 }) {
   const [pageOpen, setPageOpen] = useState(false)
-  if (!report.hasOrder) return null
   const phone = surface === 'phone'
+  const closeBlock =
+    closeAction || closeNote ? (
+      <Stack gap={6}>
+        {closeAction}
+        {closeNote && (
+          <Text size="sm" c="dimmed">
+            {closeNote}
+          </Text>
+        )}
+      </Stack>
+    ) : null
+  // A job with no purchase order has no report to tick, but it still closes here.
+  if (!report.hasOrder) {
+    return closeBlock ? (
+      <Paper withBorder radius="md" p="md">
+        <Stack gap="sm">
+          <Text size="sm" fw={500}>
+            Close the job
+          </Text>
+          {closeBlock}
+        </Stack>
+      </Paper>
+    ) : null
+  }
   const heading = (
     <Group gap="xs">
       <IconQrcode size={phone ? 24 : 20} />
@@ -427,6 +461,8 @@ export function AttendanceReportStep({
           <Text size="sm" c="dimmed">
             {ATTENDANCE_NO_CODE_LINE}
           </Text>
+          {poSource && <PdfThumb source={poSource} surface={surface} width={96} notify={notify} />}
+          {closeBlock}
         </Stack>
       </Paper>
     )
@@ -441,7 +477,10 @@ export function AttendanceReportStep({
       <Stack gap="sm">
         {heading}
         <Text size="sm">Complete the contractor attendance report before you close the job.</Text>
-        <PoQrImage text={report.code} surface={surface} />
+        <Group align="flex-start" gap="md" wrap="wrap">
+          <PoQrImage text={report.code} surface={surface} />
+          {poSource && <PdfThumb source={poSource} surface={surface} width={96} notify={notify} />}
+        </Group>
         {report.isWebAddress ? (
           <Button variant="light" radius="xl" mih={phone ? 48 : undefined} onClick={() => setPageOpen(true)}>
             Open the form here
@@ -474,10 +513,13 @@ export function AttendanceReportStep({
         ) : (
           <Text size="sm" c="dimmed">
             {report.done
-              ? `${doneByName || 'The worker'} ticked that the contractor attendance report is completed${doneOn ? ` on ${doneOn}` : ''}.`
+              ? report.done.office
+                ? `The office ticked that the contractor attendance report is completed${doneOn ? ` on ${doneOn}` : ''}, for the worker.`
+                : `${doneByName || 'The worker'} ticked that the contractor attendance report is completed${doneOn ? ` on ${doneOn}` : ''}.`
               : 'The worker has not ticked the contractor attendance report yet.'}
           </Text>
         )}
+        {closeBlock}
       </Stack>
       {report.isWebAddress && (
         <PageSheet url={report.code} opened={pageOpen} onClose={() => setPageOpen(false)} surface={surface} />

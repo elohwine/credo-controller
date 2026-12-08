@@ -301,7 +301,7 @@ import {
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
-import { AttendanceReportStep, PdfThumb, PoQrCode } from '../../shared/FileViewer'
+import { AttendanceReportStep, PdfThumb, PoQrCode, type PdfSource } from '../../shared/FileViewer'
 import { openDataUrlFile } from '../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
@@ -653,9 +653,10 @@ function JobEvidenceTabs({
   run: any
   /**
    * The body of the worker's close step (the purchase order code as an image, Open the form here, the worker's tick).
-   * It sits on the step itself in the timeline, the same place as on the website.
+   * It is the first card on Details, the same place as on the website.
    */
-  closeStep?: React.ReactNode
+  /** The close step; a function gets the job's purchase order PDF to show beside its code. */
+  closeStep?: React.ReactNode | ((poSource?: PdfSource) => React.ReactNode)
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
   actors?: JobActorStage[]
   assigneeName?: string
@@ -838,6 +839,13 @@ function JobEvidenceTabs({
         </Tabs.List>
         <Tabs.Panel value="details">
           <Stack gap="md">
+            {/* The close step is the first thing on Details: the code, the purchase order, the tick and the
+                staff-card close are one card, so the worker never scrolls back up after copying. */}
+            {closeStep ? (
+              <Box data-testid="close-step-card">
+                {typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep}
+              </Box>
+            ) : null}
             <Card withBorder radius="md">
               <StageActorTimeline
                 caption={jobWorkLine(jobInput) || undefined}
@@ -878,7 +886,6 @@ function JobEvidenceTabs({
                 previewIntakeFile={operations ? (file) => intakeFilePreview(operations, file) : undefined}
                 links={stageRelatedWork(auditTrail)}
                 stageExtra={{
-                  ACKNOWLEDGED: closeStep ? <Box mt={8}>{closeStep}</Box> : null,
                   RECEIPTS: run?.id ? (
                     <RequestMaterials
                       runId={String(run.id)}
@@ -930,7 +937,8 @@ function JobEvidenceTabs({
                 <PoQrCode sources={poSources} surface="phone" showThumb={false} notify={notify} />
               </Stack>
             )}
-            {emails && notify && (
+            {/* The email the job came from is the office's; the worker reads the job's own details. */}
+            {emails?.showThread && notify && (
               <JobEmails
                 api={operations || null}
                 surface="phone"
@@ -1162,13 +1170,16 @@ function JobEvidenceTabs({
                 notify={notify}
               />
             )}
-            <JobActivityLog
-              api={operations || null}
-              jobId={run?.id ? String(run.id) : undefined}
-              surface="phone"
-              refreshKey={run}
-              canNote={Boolean(canNote)}
-            />
+            {/* The notes list is the office's: the worker sees the job's history, not the office's notes. */}
+            {canNote && (
+              <JobActivityLog
+                api={operations || null}
+                jobId={run?.id ? String(run.id) : undefined}
+                surface="phone"
+                refreshKey={run}
+                canNote
+              />
+            )}
             <JobAuditTrailPanel
               trail={auditTrail}
               compact
@@ -2951,24 +2962,42 @@ export default function FinancePage() {
   // The list leaves out large step files; the open job reads itself once to show them.
   const selectedRunNeedsFiles =
     selectedFieldRun?.id && hasOmittedStageFiles(selectedFieldRun.output) ? String(selectedFieldRun.id) : ''
+  const [runFilesLoading, setRunFilesLoading] = useState(false)
+  const [runFilesAttempt, setRunFilesAttempt] = useState(0)
   useEffect(() => {
-    if (!selectedRunNeedsFiles) return
+    if (!selectedRunNeedsFiles) {
+      setRunFilesLoading(false)
+      return
+    }
     const token = getPreferredToken()
     if (!token) return
     let cancelled = false
+    setRunFilesLoading(true)
     api
       .get(`/workflows/runs/${encodeURIComponent(selectedRunNeedsFiles)}`, {
         headers: { Authorization: `Bearer ${token}` },
+        // Photos and PDFs make this the heaviest read on the screen; allow longer than a normal request.
+        timeout: 45_000,
       })
       .then((res) => {
         if (cancelled || !res.data?.id) return
         setSelectedFieldRun((current: any) => (current && String(current.id) === selectedRunNeedsFiles ? res.data : current))
       })
-      .catch(() => undefined)
+      .catch((err: unknown) => {
+        if (cancelled) return
+        feedback.fromError(err, {
+          title: 'Photos and files did not load',
+          id: 'job-files',
+          retry: () => setRunFilesAttempt((attempt) => attempt + 1),
+        })
+      })
+      .finally(() => {
+        if (!cancelled) setRunFilesLoading(false)
+      })
     return () => {
       cancelled = true
     }
-  }, [selectedRunNeedsFiles])
+  }, [selectedRunNeedsFiles, runFilesAttempt])
   const fetchFieldRuns = useCallback(async () => {
     if (!fieldRunsEnabled) return
     await queryClient.refetchQueries({ queryKey: fieldRunsKey, exact: true }).catch(() => undefined)
@@ -3739,15 +3768,19 @@ export default function FinancePage() {
   // A worker opens the one job they were sent. The jobs board, money and the other jobs stay closed.
   useEffect(() => {
     if (typeof window === 'undefined' || seesJobOffice(getOrgRoleClaim())) return
+    // The query is empty until the router is ready. Without this wait the worker was sent back to
+    // the inbox as the job opened, which ended the task and dropped them to personal, then to org settings.
+    if (!router.isReady) return
     const onField = String(router.query.tab || '').toLowerCase() === 'field'
     const runId = onField
       ? normalizeRunId(typeof router.query.runId === 'string' ? router.query.runId : null)
       : null
     if (!runId) void router.replace('/inbox')
-  }, [router, router.query.tab, router.query.runId])
+  }, [router, router.isReady, router.query.tab, router.query.runId])
 
   // The inbox's "Opening the job…" screen hands over to this screen's own one as soon as it draws.
   const unblockScreen = useUiStore((state) => state.unblock)
+  const blockScreen = useUiStore((state) => state.block)
   useEffect(() => {
     unblockScreen('open-job')
   }, [unblockScreen])
@@ -4730,6 +4763,7 @@ export default function FinancePage() {
       return
     }
     setFeptActionLoading(true)
+    blockScreen({ key: 'job-close', title: 'Closing the job…', detail: 'Saving your sign-off.' })
     try {
       const res = await api.post(
         `/workflows/runs/${encodeURIComponent(normalizedRunId)}/close`,
@@ -4750,8 +4784,10 @@ export default function FinancePage() {
     } catch (err: any) {
       feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
         title: 'Could not close this job',
+        action: { label: 'Try again', onClick: () => void handleCloseFieldRun(runId, pauseReason) },
       })
     } finally {
+      unblockScreen('job-close')
       setFeptActionLoading(false)
     }
   }
@@ -5189,6 +5225,12 @@ export default function FinancePage() {
 
     setFeptActionLoading(true)
     setFieldReassignError(null)
+    // A slow server never looks like a freeze: the wait stays on screen until the answer is in.
+    blockScreen({
+      key: 'job-move',
+      title: removingAssignment ? 'Taking the job off its worker…' : 'Moving the job…',
+      detail: 'Saving the change and telling the worker.',
+    })
     try {
       // The picker marks members with "member:"; selectedJobMember reads that and returns the bare id.
       const nextUserId = removingAssignment ? undefined : selectedJobMember(selection, orgMembers)
@@ -5234,7 +5276,12 @@ export default function FinancePage() {
       }
     } catch (err: any) {
       setFieldReassignError(friendlyRequestError(err, 'Try again.'))
+      feedback.fromError(err, {
+        title: removingAssignment ? 'Could not take the job off its worker' : 'Could not move the job',
+        retry: () => void handleReassignFieldTask(runId, assigneeId),
+      })
     } finally {
+      unblockScreen('job-move')
       setFeptActionLoading(false)
     }
   }
@@ -9604,29 +9651,6 @@ export default function FinancePage() {
                                 No materials bought – carry on
                               </Button>
                             )}
-                            {isWorker &&
-                              (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
-                                <>
-                                  <Button
-                                    color="teal"
-                                    radius="xl"
-                                    mih={48}
-                                    leftSection={<IconWallet size={24} />}
-                                    loading={
-                                      feptActionLoading || (fieldProofCreating && fieldProofStage === 'acknowledgement')
-                                    }
-                                    disabled={stepsHeld || (attendance.tickRequired && !attendance.done)}
-                                    onClick={() => void handleCloseFieldRun(String(run.id), pauseReason)}
-                                  >
-                                    Close job with your staff card
-                                  </Button>
-                                  {attendance.tickRequired && !attendance.done && (
-                                    <Text size="xs" c="dimmed">
-                                      Tick that you have completed the contractor attendance report to close the job.
-                                    </Text>
-                                  )}
-                                </>
-                              )}
                             {priceState.waiting && canSetPrice && (
                               <Button
                                 radius="xl"
@@ -9703,19 +9727,67 @@ export default function FinancePage() {
                   {
                     title: '',
                     content: (
+                      <>
+                      {runFilesLoading ? (
+                        <Group gap="xs" mb="xs" data-testid="job-files-loading">
+                          <Loader size="xs" />
+                          <Text size="xs" c="dimmed">
+                            Loading photos and files…
+                          </Text>
+                        </Group>
+                      ) : null}
                       <JobEvidenceTabs
                         run={run}
                         closeStep={
-                          pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement' ? (
-                            <AttendanceReportStep
-                              report={attendance}
-                              surface="phone"
-                              canTick={isWorker}
-                              busy={attendanceBusy}
-                              doneByName={namedPeople.find((person) => person.userId === assigneeId)?.displayName}
-                              onTick={(done) => void handleAttendanceTick(String(run.id), done)}
-                            />
-                          ) : undefined
+                          pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement'
+                            ? (poSource?: PdfSource) => {
+                                const workerName =
+                                  namedPeople.find((person) => person.userId === assigneeId)?.displayName || 'the worker'
+                                // The worker closes it. An owner or admin may close it with their own staff card when
+                                // the worker cannot, so no job stays stuck. Anyone else waits.
+                                const canClose = isWorker || isOrgAdmin
+                                return (
+                                  <AttendanceReportStep
+                                    report={attendance}
+                                    surface="phone"
+                                    // The worker ticks; when they cannot, the office (owner or admin) ticks for them.
+                                    canTick={isWorker || isOrgAdmin}
+                                    busy={attendanceBusy}
+                                    doneByName={workerName === 'the worker' ? undefined : workerName}
+                                    onTick={(done) => void handleAttendanceTick(String(run.id), done)}
+                                    poSource={poSource}
+                                    notify={phoneNotify}
+                                    closeAction={
+                                      canClose ? (
+                                        <Button
+                                          color="teal"
+                                          radius="xl"
+                                          mih={48}
+                                          leftSection={<IconWallet size={24} />}
+                                          loading={
+                                            feptActionLoading ||
+                                            (fieldProofCreating && fieldProofStage === 'acknowledgement')
+                                          }
+                                          disabled={stepsHeld || (attendance.tickRequired && !attendance.done)}
+                                          onClick={() => void handleCloseFieldRun(String(run.id), pauseReason)}
+                                        >
+                                          {isWorker ? 'Close job with your staff card' : 'Close job for the worker with your staff card'}
+                                        </Button>
+                                      ) : undefined
+                                    }
+                                    closeNote={
+                                      !canClose
+                                        ? `Waiting for ${workerName} to close the job with their staff card.`
+                                        : attendance.tickRequired && !attendance.done
+                                          ? 'Tick that the contractor attendance report is completed to close the job.'
+                                          : !isWorker
+                                            ? `${workerName} normally closes this. If they cannot, close it with your own staff card.`
+                                            : undefined
+                                    }
+                                  />
+                                )
+                              }
+                            : undefined
                         }
                         orgMembers={namedPeople}
                         actors={fieldStageActors as JobActorStage[]}
@@ -9882,6 +9954,7 @@ export default function FinancePage() {
                           </Stack>
                         }
                       />
+                      </>
                     ),
                   },
                   {

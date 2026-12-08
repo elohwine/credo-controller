@@ -32,10 +32,12 @@ import {
   assertRunResume,
   assignedWorker,
   canAccessRun,
+  createRunAccessCache,
+  managesWork,
   membershipFor,
   resumeFieldsForRun,
 } from '../../services/RunAccessPolicy'
-import { WORKER_FILE_STEPS, seesJobOffice, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
+import { WORKER_FILE_STEPS, stageAttachmentsOf, seesJobOffice, workerMayAddFiles, type StageAttachmentInput, type StageAttachmentResult } from '../../config/stageAttachment'
 import { type ClientBillingInput, type JobClientBillingResult } from '../../config/jobClientInvoice'
 import { type InvoiceEmailDraft, type InvoiceEmailInput, type InvoiceEmailRecord } from '../../config/jobInvoiceEmail'
 import {
@@ -435,7 +437,7 @@ export class WorkflowController extends Controller {
     if (!verdict.allowed) {
       throw new StatusException(
         stage === 'acknowledgement'
-          ? 'Only the worker on this job closes it, with their staff card. An owner or admin cannot close it for them.'
+          ? 'Only the worker on this job, or an owner or admin when the worker cannot, closes it with a staff card.'
           : stage === 'payout'
             ? 'Only the person chosen to release payment (or an organization admin) can do this.'
             : 'Only the person this organization chose for this step (or an organization admin) can do this.',
@@ -931,7 +933,8 @@ export class WorkflowController extends Controller {
   /**
    * Only the worker on the job closes it, after the after photos, with their staff card. This
    * moves a job still at the old work review on to that close; `needsStaffCard` says the staff
-   * card share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin is refused.
+   * card share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin may close it
+   * with their own staff card when the worker cannot; anyone else is refused.
    * A store order then waits for the completion email (the attendance report), which marks it done.
    */
   @Post('runs/{runId}/close')
@@ -946,7 +949,10 @@ export class WorkflowController extends Controller {
       if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
         throw new StatusException('Run not found', 404)
       }
-      return await FieldExecutionActions.closeByWorker(runId, String(user.id || ''))
+      const role = membershipFor(run.tenantId, String(user.id || ''))?.role
+      return await FieldExecutionActions.closeByWorker(runId, String(user.id || ''), {
+        officeClose: role === 'owner' || role === 'admin',
+      })
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }
@@ -972,7 +978,9 @@ export class WorkflowController extends Controller {
       if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
         throw new StatusException('Run not found', 404)
       }
-      return FieldExecutionActions.tickAttendanceReport(runId, String(user.id || ''), body?.done === true)
+      // An owner, admin or supervisor may tick for a worker who cannot (recorded as the office's tick).
+      const officeTick = managesWork(membershipFor(run.tenantId, String(user.id || '')))
+      return FieldExecutionActions.tickAttendanceReport(runId, String(user.id || ''), body?.done === true, { officeTick })
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }
@@ -1280,6 +1288,39 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * One photo, signature or file of a job, for a screen that shows thumbnails as they arrive. `fileKey`
+   * is the id of a file added to a step, or a path the job list gave under `omittedFiles`
+   * (for example `evidenceBefore.photoUri`). Same access as the job itself.
+   */
+  @Get('runs/{runId}/files/{fileKey}')
+  @Security('jwt', ['tenant'])
+  public async getRunFile(
+    @Path() runId: string,
+    @Path() fileKey: string,
+    @Request() request: ExRequest,
+  ): Promise<{ fileKey: string; fileUri: string } | { error: string }> {
+    try {
+      const { run } = this.runForCaller(request, runId)
+      const key = decodeURIComponent(fileKey)
+      const output = (run.output || {}) as Record<string, any>
+      const added = stageAttachmentsOf(output).find((file) => file.id === key)
+      const value = added
+        ? added.fileUri
+        : /^[A-Za-z0-9_.-]{1,120}$/.test(key)
+          ? key.split('.').reduce<any>((at, part) => (at && typeof at === 'object' ? at[part] : undefined), output)
+          : undefined
+      if (typeof value !== 'string' || !value.startsWith('data:')) {
+        this.setStatus(404)
+        return { error: 'That file is not on this job.' }
+      }
+      return { fileKey: key, fileUri: value }
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error) || 404)
+      return { error: error.message }
+    }
+  }
+
+  /**
    * Get workflow run status and steps
    */
   @Get('runs/{runId}')
@@ -1327,9 +1368,15 @@ export class WorkflowController extends Controller {
     @Query() limit?: number,
   ): Promise<any[]> {
     const tenantId = (request as any).user?.tenantId || 'default'
-    const runs = await workflowService.listRuns(tenantId, workflowId, status as any, limit)
     const userId = (request as any).user?.id
-    return runs.filter((run) => canAccessRun((request as any).user, run) && practiceVisibleTo(run, userId))
+    const access = createRunAccessCache()
+    return workflowService.listRuns(
+      tenantId,
+      workflowId,
+      status as any,
+      limit,
+      (run) => canAccessRun((request as any).user, run, access) && practiceVisibleTo(run, userId),
+    )
   }
 
   /**

@@ -242,6 +242,7 @@ export class DatabaseManager {
       { version: 178, file: '178_sign_in_secret_and_contact_change.sql', name: 'sign_in_secret_and_contact_change' },
       { version: 179, file: '179_joined_accounts.sql', name: 'joined_accounts' },
       { version: 180, file: '180_po_qr_code.sql', name: 'po_qr_code' },
+      { version: 181, file: '181_workflow_runs_tenant_created_index.sql', name: 'workflow_runs_tenant_created_index' },
     ]
 
     for (const migration of migrationFiles) {

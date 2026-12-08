@@ -25,16 +25,37 @@ describe('the worker close step shows the attendance report body', () => {
     expect(ATTENDANCE_TICK_LABEL).toBe('I have completed the contractor attendance report.')
   })
 
-  test('both apps hang it on the ACKNOWLEDGED row of the timeline, not on a future-step placeholder', () => {
-    expect(portal).toMatch(/stageExtra=\{\{[\s\S]*?ACKNOWLEDGED:[\s\S]*?<AttendanceReportStep/)
-    expect(phone).toMatch(/stageExtra=\{\{[\s\S]*?ACKNOWLEDGED: closeStep/)
+  test('both apps show it first on Details, in one card, when the close step arrives (2026-12-08)', () => {
+    // The portal puts the step first on Details, in one card with the tick and the close.
+    expect(portal).toMatch(/data-testid="close-step-card">\s*<AttendanceReportStep/)
+    expect(phone).toMatch(/data-testid="close-step-card">\s*\{typeof closeStep === 'function'/)
     expect(phone).toMatch(/<JobEvidenceTabs[\s\S]*?closeStep=\{[\s\S]*?<AttendanceReportStep/)
     // One copy only: the old one in the action area is gone, so the code is not shown twice.
     expect(portal.match(/<AttendanceReportStep/g)).toHaveLength(1)
     expect(phone.match(/<AttendanceReportStep/g)).toHaveLength(1)
     // It shows at the close pauses only, the current step.
-    expect(portal).toMatch(/await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) \? \(\s*<Box mt=\{8\}>\s*<AttendanceReportStep/)
-    expect(phone).toMatch(/await_completion_review' \|\| pauseReason === 'await_acknowledgement' \? \(\s*<AttendanceReportStep/)
+    expect(portal).toMatch(/pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) &&\s*<Box data-testid="close-step-card">/)
+    expect(phone).toMatch(/closeStep=\{\s*pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\s*\? \(poSource\?: PdfSource\) => \{[\s\S]*?<AttendanceReportStep/)
+  })
+
+  test('the close button is on the step itself, one copy, with the purchase order beside the code (2026-12-08)', () => {
+    const step = body.slice(body.indexOf('export function AttendanceReportStep'))
+    expect(step).toContain('<PdfThumb source={poSource}')
+    expect(step).toContain('{closeBlock}')
+    // The old buttons beside the step are gone: each app has one close button, inside the step.
+    expect(portal.match(/Close job with your staff card/g)).toHaveLength(1)
+    expect(phone.match(/Close job with your staff card/g)).toHaveLength(1)
+    expect(portal).toContain('poSource={poSources[0]}')
+    expect(phone).toContain('poSource={poSource}')
+  })
+
+  test('an owner or admin can close for the worker with their own staff card; anyone else waits, with the worker named', () => {
+    expect(portal).toContain("['owner', 'admin'].includes(String(activeOrgRole || '').toLowerCase())")
+    expect(portal).toContain('Close job for the worker with your staff card')
+    expect(portal).toContain('to close the job with their staff card.`')
+    expect(phone).toContain('const canClose = isWorker || isOrgAdmin')
+    expect(phone).toContain('Close job for the worker with your staff card')
+    expect(phone).toContain('to close the job with their staff card.`')
   })
 
   test('the staff-card close is disabled until the tick is set, on both apps', () => {

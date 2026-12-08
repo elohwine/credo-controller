@@ -1,9 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Loader, Stack, Text } from '@mantine/core'
 import { useUiStore } from '@/lib/state/ui'
 
 /** If whatever was opening never reports back, give the screen back after this long. */
-const BLOCKING_TIMEOUT_MS = 25_000
+const BLOCKING_TIMEOUT_MS = 60_000
+/** After this long the screen says it is still working, so a slow wait never looks like a freeze. */
+const STILL_WORKING_MS = 8_000
 
 /**
  * The single full-screen wait, used only when the next screen cannot show anything until
@@ -13,10 +15,17 @@ export function BlockingOverlay() {
   const blocking = useUiStore((state) => state.blocking)
   const unblock = useUiStore((state) => state.unblock)
 
+  const [slow, setSlow] = useState(false)
+
   useEffect(() => {
+    setSlow(false)
     if (!blocking) return
     const timer = window.setTimeout(() => unblock(blocking.key), BLOCKING_TIMEOUT_MS)
-    return () => window.clearTimeout(timer)
+    const slowTimer = window.setTimeout(() => setSlow(true), STILL_WORKING_MS)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(slowTimer)
+    }
   }, [blocking, unblock])
 
   if (!blocking) return null
@@ -44,6 +53,11 @@ export function BlockingOverlay() {
         {blocking.detail ? (
           <Text size="sm" c="dimmed" ta="center">
             {blocking.detail}
+          </Text>
+        ) : null}
+        {slow ? (
+          <Text size="sm" c="dimmed" ta="center" data-testid="blocking-still-working">
+            Still working. This is taking longer than usual; please keep the app open.
           </Text>
         ) : null}
         <Button variant="subtle" size="xs" onClick={() => unblock(blocking.key)}>

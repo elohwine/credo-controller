@@ -105,7 +105,7 @@ PY
 
 publish_web() {
   local current=""
-  current="$(curl -fsS "$API_URL/api/mobile/release" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("web") or {}).get("version") or "")' || true)"
+  current="$(curl -fsS "$API_URL/api/mobile/release" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("web") or {}).get("version") or "")')"
   local web_version native_code
   web_version="$(python3 - "$current" "$NEW_NAME" <<'PY'
 import sys

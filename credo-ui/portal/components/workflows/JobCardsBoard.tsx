@@ -10,6 +10,7 @@ import {
   Paper,
   Badge,
   Button,
+  Skeleton,
   Stack,
   Grid,
   SimpleGrid,
@@ -405,29 +406,29 @@ export default function JobCardsBoard() {
         return
             }
 
-      const responses = await Promise.all(
-        candidates.map(async ({ token, context }) => {
-                try {
-            const res = await axios.get(
-              taskRunId
-                        ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}`
-                : `${credoBackend}/workflows/runs?limit=${limit}`,
-              {
-                        headers: { Authorization: `Bearer ${token}` },
-              },
-            )
-            const rows = taskRunId ? [res.data] : Array.isArray(res.data) ? res.data : []
-                    return { rows: rows.map((row: any) => ({
-                        ...row,
-                        authToken: token,
-                        authContext: context,
-                    })), context, error: undefined }
-                } catch (error) {
-            if (taskRunId) throw error
-            return { rows: [], context, error }
-                }
-        }),
-      )
+      // One list request. The next sign-in is tried only when the first one is refused or fails,
+      // so a refresh no longer sends the heaviest request twice.
+      const responses: Array<{ rows: any[]; context: 'org' | 'personal'; error: unknown }> = []
+      for (const { token, context } of candidates) {
+        try {
+          const res = await axios.get(
+            taskRunId
+              ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}`
+              : `${credoBackend}/workflows/runs?limit=${limit}`,
+            { headers: { Authorization: `Bearer ${token}` }, timeout: 45_000 },
+          )
+          const rows = taskRunId ? [res.data] : Array.isArray(res.data) ? res.data : []
+          responses.push({
+            rows: rows.map((row: any) => ({ ...row, authToken: token, authContext: context })),
+            context,
+            error: undefined,
+          })
+          break
+        } catch (error) {
+          if (taskRunId) throw error
+          responses.push({ rows: [], context, error })
+        }
+      }
 
       const contextFailed = responses.find((response) => response.context === contextMode && response.error)
       if (contextFailed && !responses.some((response) => response.context === contextMode && !response.error)) {
@@ -524,14 +525,17 @@ export default function JobCardsBoard() {
 
     // The list leaves out large step files; the open job reads itself once to show them.
     const selectedNeedsFiles = selectedJob && hasOmittedStageFiles(selectedJob.output) ? String(selectedJob.id) : ''
+    const [filesLoading, setFilesLoading] = useState(false)
     useEffect(() => {
     if (!selectedNeedsFiles) return
     const token = (selectedJob as any)?.authToken || localStorage.getItem('credoOrgToken') || getPreferredTenantToken()
     if (!token) return
     let cancelled = false
+    setFilesLoading(true)
     axios
       .get(`${env.NEXT_PUBLIC_VC_REPO}/workflows/runs/${encodeURIComponent(selectedNeedsFiles)}`, {
         headers: { Authorization: `Bearer ${token}` },
+        timeout: 45_000,
       })
       .then((res) => {
         if (cancelled || !res.data?.id) return
@@ -541,7 +545,17 @@ export default function JobCardsBoard() {
             : current,
         )
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (cancelled) return
+        notifications.show({
+          title: 'Photos and files did not load',
+          message: 'Close the job and open it again to try once more.',
+          color: 'red',
+        })
+      })
+      .finally(() => {
+        if (!cancelled) setFilesLoading(false)
+      })
     return () => {
       cancelled = true
     }
@@ -1093,7 +1107,14 @@ export default function JobCardsBoard() {
                 </Stack>
               </Alert>
             )}
-            {loading && jobs.length === 0 && <Text role="status" c="dimmed" mb="md">Loading jobs…</Text>}
+            {loading && jobs.length === 0 && (
+              <Stack gap="xs" mb="md" role="status" aria-label="Loading jobs">
+                <Skeleton height={56} radius="md" />
+                <Skeleton height={56} radius="md" />
+                <Skeleton height={56} radius="md" />
+                <Text size="xs" c="dimmed">Loading jobs…</Text>
+              </Stack>
+            )}
             <Box data-tour="job-list">
             {viewMode === 'list' ? (
                 <DataTable
@@ -1282,6 +1303,7 @@ export default function JobCardsBoard() {
             } else setSelectedJob(null)
                     }}
                     onRefresh={fetchJobs}
+                    filesLoading={filesLoading}
                     initialTab={String(router.query.stage || '') === 'receipts' ? 'receipts' : 'details'}
                 />
             )}

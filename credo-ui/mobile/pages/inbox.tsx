@@ -1808,11 +1808,14 @@ export default function InboxPage() {
             return {
               id: o.id ?? o.offerId,
               title: o.title || requestCopy.title,
-              description: jobAboutLine(
-                claim.description,
-                claim.location,
-                delegated ? `Passed to you. ${o.body || requestCopy.title}` : (o.body || 'This job is assigned to you.'),
-              ),
+              // The card says what the job is before it is opened: the store, PO, the work, then where and when.
+              description: claim.jobAbout
+                ? `${delegated ? 'Passed to you. ' : ''}${[claim.jobAbout, claim.jobWhere].filter(Boolean).join(' · ')}`
+                : jobAboutLine(
+                    claim.description,
+                    claim.location,
+                    delegated ? `Passed to you. ${o.body || requestCopy.title}` : (o.body || 'This job is assigned to you.'),
+                  ),
               module: 'field',
               flowType: 'WORKFLOW' as const,
               status: 'pending' as const,
@@ -3577,7 +3580,7 @@ export default function InboxPage() {
       await router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}${item.ownerOrgTenantId ? `&orgTenantId=${encodeURIComponent(item.ownerOrgTenantId)}` : ''}`);
     } catch (err: any) {
       unblockScreen('open-job');
-      feedback.error(err.response?.data?.message ?? err.message, { title: 'Could not open the job' });
+      feedback.fromError(err, { title: 'Could not open the job', retry: () => void handleOpenFieldRun(item) });
     } finally {
       setActionLoading(false);
     }

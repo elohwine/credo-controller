@@ -109,6 +109,10 @@ export interface AttendanceReportDone {
   done: true
   by: string
   at: string
+  /** Ticked by the office (owner, admin or supervisor) for the worker, who could not tick it. */
+  office?: true
+  /** The worker the office ticked for (user id). */
+  forWorker?: string
 }
 
 export interface AttendanceReportView {
@@ -147,7 +151,14 @@ export function attendanceReportOf(output: unknown, input: unknown): AttendanceR
   const code = files.map((file) => String(file.qrText || '').trim()).find(Boolean)
   const tick = state.attendanceReportTick
   const done =
-    tick && tick.done === true ? ({ done: true, by: String(tick.by || ''), at: String(tick.at || '') } as AttendanceReportDone) : undefined
+    tick && tick.done === true
+      ? ({
+          done: true,
+          by: String(tick.by || ''),
+          at: String(tick.at || ''),
+          ...(tick.office === true ? { office: true, forWorker: String(tick.forWorker || '') } : {}),
+        } as AttendanceReportDone)
+      : undefined
   return {
     hasOrder: files.length > 0,
     ...(code ? { code } : {}),
@@ -242,9 +253,65 @@ function isLargeInlineFile(item: unknown): boolean {
   return typeof uri === 'string' && uri.length > STAGE_ATTACHMENT_LIST_INLINE_MAX
 }
 
+/**
+ * Longest inline file (photo, signature, PDF) a job list row carries. Every before and after photo
+ * rode along in the list, so a page of jobs weighed tens of megabytes on a phone.
+ */
+export const LIST_INLINE_FILE_MAX = 2 * 1024
+
+function isListInlineFile(value: unknown): value is string {
+  return typeof value === 'string' && value.length > LIST_INLINE_FILE_MAX && value.startsWith('data:')
+}
+
+/**
+ * The job's state for a job list: every inline file is left out. Added files keep their details
+ * with `fileOmitted`; every other file is blanked and its place listed in `omittedFiles`, so the
+ * open job reads itself once and `keepLoadedStageFiles` keeps what it read.
+ */
+export function withoutListFiles<T>(state: T): T {
+  const marked = withoutLargeStageFiles(state) as any
+  if (!marked || typeof marked !== 'object' || Array.isArray(marked)) return state
+  const omitted: string[] = []
+  const walk = (value: unknown, path: string): unknown => {
+    if (isListInlineFile(value)) {
+      omitted.push(path)
+      return ''
+    }
+    if (!value || typeof value !== 'object') return value
+    let changed = false
+    const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item] as const) : Object.entries(value)
+    const next: any = Array.isArray(value) ? [] : {}
+    for (const [key, item] of entries) {
+      const out = walk(item, path ? `${path}.${key}` : key)
+      if (out !== item) changed = true
+      next[key] = out
+    }
+    return changed ? next : value
+  }
+  const result: any = {}
+  for (const [key, value] of Object.entries(marked)) {
+    if (key === 'stageAttachments' && Array.isArray(value)) {
+      result[key] = value.map((item: any) => (isListInlineFile(item?.fileUri) ? { ...item, fileUri: '', fileOmitted: true } : item))
+    } else {
+      result[key] = walk(value, key)
+    }
+  }
+  if (omitted.length) result.omittedFiles = omitted
+  return result as T
+}
+
+function omittedFilesOf(state: unknown): string[] {
+  const list = (state as { omittedFiles?: unknown } | null | undefined)?.omittedFiles
+  return Array.isArray(list) ? list.filter((path): path is string => typeof path === 'string') : []
+}
+
+function valueAt(state: unknown, path: string): unknown {
+  return path.split('.').reduce<any>((value, key) => (value && typeof value === 'object' ? value[key] : undefined), state)
+}
+
 /** True when a job came from the list with a file left out, so the screen should read the job on its own. */
 export function hasOmittedStageFiles(state: unknown): boolean {
-  return stageAttachmentsOf(state).some((file) => file.fileOmitted)
+  return stageAttachmentsOf(state).some((file) => file.fileOmitted) || omittedFilesOf(state).length > 0
 }
 
 /** A refreshed list row for the open job, keeping the files already read for it. */
@@ -255,15 +322,25 @@ export function keepLoadedStageFiles<T extends { output?: unknown }>(fresh: T, c
       .filter((file) => !file.fileOmitted && file.fileUri)
       .map((file) => [file.id, file.fileUri]),
   )
-  const output = fresh.output as { stageAttachments: StageAttachment[] }
-  if (!output.stageAttachments.some((file) => file?.fileOmitted && loaded.has(file.id))) return fresh
-  return {
-    ...fresh,
-    output: {
-      ...output,
-      stageAttachments: output.stageAttachments.map((file) =>
-        file?.fileOmitted && loaded.has(file.id) ? { ...file, fileUri: loaded.get(file.id)!, fileOmitted: undefined } : file,
-      ),
-    },
+  const omittedPaths = omittedFilesOf(fresh.output)
+  const filled = omittedPaths.filter((path) => isListInlineFile(valueAt(current?.output, path)))
+  const output = fresh.output as { stageAttachments?: StageAttachment[]; omittedFiles?: string[] }
+  const attachments = Array.isArray(output.stageAttachments) ? output.stageAttachments : []
+  if (!attachments.some((file) => file?.fileOmitted && loaded.has(file.id)) && !filled.length) return fresh
+  const next: any = JSON.parse(JSON.stringify(output))
+  if (attachments.length) {
+    next.stageAttachments = attachments.map((file) =>
+      file?.fileOmitted && loaded.has(file.id) ? { ...file, fileUri: loaded.get(file.id)!, fileOmitted: undefined } : file,
+    )
   }
+  for (const path of filled) {
+    const keys = path.split('.')
+    const parent = valueAt(next, keys.slice(0, -1).join('.'))
+    const target = keys.length > 1 ? parent : next
+    if (target && typeof target === 'object') target[keys[keys.length - 1]] = valueAt(current?.output, path)
+  }
+  const left = omittedPaths.filter((path) => !filled.includes(path))
+  if (left.length) next.omittedFiles = left
+  else delete next.omittedFiles
+  return { ...fresh, output: next }
 }

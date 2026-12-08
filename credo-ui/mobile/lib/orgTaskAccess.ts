@@ -1,5 +1,9 @@
 import api from './api'
 import { applyOrgContext, getPersonalWalletToken, getWalletToken, setTaskPass } from './auth'
+import { useUiStore } from './state/ui'
+
+/** Opening one job signs in on the server; allow it more than the 20 s every other request gets. */
+export const TASK_ACCESS_TIMEOUT_MS = 45_000
 
 export type OrgTaskPurpose = 'job' | 'request' | 'requisition' | 'payable' | 'collection'
 
@@ -39,11 +43,24 @@ export async function openOrganizationForTask(input: OpenOrganizationForTaskInpu
   const refs = taskRefs(...input.refs)
   if (refs.length === 0) throw new Error('This item is not ready yet. Refresh your inbox and try again.')
 
-  const res = await api.post(
-    `/api/organizations/${encodeURIComponent(input.orgId)}/task-access`,
-    { purpose: input.purpose, refs },
-    { headers: { Authorization: 'Bearer ' + holderToken }, skipAuthRedirect: true } as any,
-  )
+  // Opening a job can take a while on a slow connection: show the wait and allow longer than a
+  // normal request, so it never stops silently. A failure reaches the caller to show with Try again.
+  const blockKey = `task-access:${input.orgId}`
+  useUiStore.getState().block({
+    key: blockKey,
+    title: input.purpose === 'job' ? 'Opening the job…' : 'Opening the task…',
+    detail: input.orgNameHint ? `Signing in to ${input.orgNameHint}.` : 'Signing in for this task.',
+  })
+  let res
+  try {
+    res = await api.post(
+      `/api/organizations/${encodeURIComponent(input.orgId)}/task-access`,
+      { purpose: input.purpose, refs },
+      { headers: { Authorization: 'Bearer ' + holderToken }, skipAuthRedirect: true, timeout: TASK_ACCESS_TIMEOUT_MS } as any,
+    )
+  } finally {
+    useUiStore.getState().unblock(blockKey)
+  }
   const data = res.data || {}
   if (!data.token) throw new Error('Could not open this task. Try again.')
   input.beforeApply?.()

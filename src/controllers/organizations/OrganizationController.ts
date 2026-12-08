@@ -1670,24 +1670,32 @@ export class OrganizationController extends Controller {
     }
 
     try {
+      const startedAt = Date.now()
       const refs = Array.isArray(body?.refs) ? body.refs : [body?.ref]
       const access = await this.orgService.generateTaskAccess(user.id, orgTenantId, body?.purpose, refs)
+      const passMs = Date.now() - startedAt
       if (!access.taskPass) this.orgService.markOrgAsActive(user.id, orgTenantId)
-      const memberships = await this.orgService.listUserOrganizations(user.id)
-      const activeOrg = memberships.find((org) => org.orgTenantId === orgTenantId)
-      let sector: string | undefined
-      let workflowTypes: string[] | undefined
-      try {
-        const configuration = this.orgService.getOrganizationWorkflowConfiguration(user.id, orgTenantId)
-        sector = configuration.sector
-        workflowTypes = configuration.workflowTypes
-      } catch (configError: any) {
-        request.logger?.warn({ error: configError?.message }, 'Workflow configuration unavailable for task access')
+      // A task pass opens one item: it needs the name and sector, not the readiness of every workflow.
+      const context = this.orgService.getOrganizationTaskContext(orgTenantId)
+      let sector = context.sector
+      let workflowTypes: string[] | undefined = context.workflowTypes
+      if (!access.taskPass) {
+        try {
+          const configuration = this.orgService.getOrganizationWorkflowConfiguration(user.id, orgTenantId)
+          sector = configuration.sector
+          workflowTypes = configuration.workflowTypes
+        } catch (configError: any) {
+          request.logger?.warn({ error: configError?.message }, 'Workflow configuration unavailable for task access')
+        }
       }
+      request.logger?.info(
+        { orgTenantId, taskPass: access.taskPass, passMs, totalMs: Date.now() - startedAt },
+        'Task access opened',
+      )
       return {
         token: access.token,
         orgTenantId,
-        orgName: activeOrg?.name,
+        orgName: context.orgName,
         orgRole: access.orgRole,
         taskPass: access.taskPass,
         purpose: access.purpose,

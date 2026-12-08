@@ -846,6 +846,9 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
     // No separate work review: the job goes straight to the worker's staff-card close.
     expect(runState(runId).pauseReason).toBe('await_acknowledgement')
     await expect(FieldExecutionActions.closeByWorker(runId, `not-${workerUserId}`)).rejects.toThrow(/worker on this job/)
+    // An owner or admin (the office) gets the job to the same staff-card close when the worker cannot.
+    const byOffice = await FieldExecutionActions.closeByWorker(runId, org.ownerUserId, { officeClose: true })
+    expect(byOffice).toMatchObject({ pauseReason: 'await_acknowledgement', needsStaffCard: true })
     const closed = await FieldExecutionActions.closeByWorker(runId, workerUserId)
     const state = runState(runId)
     expect(state.checkpoints?.completion_review?.status).toBe('waived')
@@ -1404,6 +1407,17 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
         },
       })
     }
+
+    test('an owner or admin ticks for the worker only when the office is allowed to; recorded as the office tick', async () => {
+      const runId = await finishWork('PO-TICK-OFFICE-1')
+      withCode(runId, poCode)
+      const run = () => workflowRunRepository.findRunById(runId)!
+      expect(() => FieldExecutionActions.tickAttendanceReport(runId, org.ownerUserId, true)).toThrow(/worker on this job/)
+      const ticked = FieldExecutionActions.tickAttendanceReport(runId, org.ownerUserId, true, { officeTick: true })
+      expect(ticked.done).toMatchObject({ done: true, by: org.ownerUserId, office: true, forWorker: worker })
+      expect(attendanceReportOf(run().output, run().input).done).toMatchObject({ office: true, forWorker: worker })
+      expect(() => FieldExecutionActions.assertAttendanceReportDone(run())).not.toThrow()
+    })
 
     test('with a saved code the worker must tick; nobody else can tick for them', async () => {
       const runId = await finishWork('PO-TICK-1')

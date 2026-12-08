@@ -8,9 +8,11 @@ import { join } from 'path'
 import {
   hasOmittedStageFiles,
   keepLoadedStageFiles,
+  LIST_INLINE_FILE_MAX,
   STAGE_ATTACHMENT_LIST_INLINE_MAX,
   stageAttachmentsOf,
   withoutLargeStageFiles,
+  withoutListFiles,
 } from '../src/config/stageAttachment'
 
 const big = `data:image/jpeg;base64,${'A'.repeat(STAGE_ATTACHMENT_LIST_INLINE_MAX + 1)}`
@@ -56,6 +58,46 @@ describe('job list with a large step file', () => {
     expect(stageAttachmentsOf(kept.output).map((item) => item.fileUri)).toEqual([big, small])
     expect(hasOmittedStageFiles(kept.output)).toBe(false)
     // Nothing read yet: the row stays as listed, so the screen reads the job.
+    expect(keepLoadedStageFiles(refreshed, { output: refreshed.output })).toBe(refreshed)
+  })
+})
+
+describe('job list leaves every photo out, the open job reads them once (2026-12-08)', () => {
+  const photo = `data:image/jpeg;base64,${'B'.repeat(LIST_INLINE_FILE_MAX + 1)}`
+  const state = {
+    workflowStage: 'EVIDENCE_CAPTURED',
+    evidenceBefore: { photoUri: photo, evidenceHash: 'h1', capturedAt: '2026-12-08T08:00:00Z' },
+    evidence: [{ phase: 'after', photoUri: photo }],
+    storeSignature: photo,
+    stageAttachments: [file('mid', `data:image/jpeg;base64,${'C'.repeat(LIST_INLINE_FILE_MAX + 1)}`), file('small', small)],
+    note: 'data:short',
+  }
+
+  it('blanks each inline file, lists where it was and keeps every other field', () => {
+    const listed = withoutListFiles(state) as any
+    expect(listed.evidenceBefore).toEqual({ photoUri: '', evidenceHash: 'h1', capturedAt: '2026-12-08T08:00:00Z' })
+    expect(listed.evidence[0]).toEqual({ phase: 'after', photoUri: '' })
+    expect(listed.storeSignature).toBe('')
+    expect(listed.note).toBe('data:short')
+    expect(listed.omittedFiles.sort()).toEqual(['evidence.0.photoUri', 'evidenceBefore.photoUri', 'storeSignature'])
+    expect(stageAttachmentsOf(listed).map((item) => [item.fileUri, item.fileOmitted])).toEqual([
+      ['', true],
+      [small, undefined],
+    ])
+    expect(hasOmittedStageFiles(listed)).toBe(true)
+    expect(JSON.stringify(listed).length).toBeLessThan(2500)
+    expect(state.evidenceBefore.photoUri).toBe(photo)
+  })
+
+  it('puts the photos back from the job already opened when the list refreshes', () => {
+    const refreshed = { id: 'run-2', status: 'paused', output: withoutListFiles(state) }
+    const kept = keepLoadedStageFiles(refreshed, { output: state }) as any
+    expect(kept.status).toBe('paused')
+    expect(kept.output.evidenceBefore.photoUri).toBe(photo)
+    expect(kept.output.evidence[0].photoUri).toBe(photo)
+    expect(kept.output.storeSignature).toBe(photo)
+    expect(kept.output.omittedFiles).toBeUndefined()
+    expect(hasOmittedStageFiles(kept.output)).toBe(false)
     expect(keepLoadedStageFiles(refreshed, { output: refreshed.output })).toBe(refreshed)
   })
 })

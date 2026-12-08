@@ -2571,6 +2571,47 @@ export class OrganizationService {
       throw new Error('Not a member of this organization')
     }
 
+    const { profile, allowsType, templates, sector } = this.workflowTemplatesOffered(orgTenantId)
+    const evaluation = workflowReadinessService.evaluateOrganization(orgTenantId)
+
+    return {
+      orgTenantId,
+      access: profile.access,
+      sector,
+      templates,
+      workflowTypes: Array.from(
+        new Set(
+          evaluation.templates.filter((report) => allowsType(report.workflowType)).map((report) => report.workflowType),
+        ),
+      ),
+      workflows: evaluation.templates
+        .filter((report) => allowsType(report.workflowType))
+        .map((report) => ({
+          templateId: report.templateId,
+          workflowType: report.workflowType,
+          name: report.templateName,
+          ready: report.ready,
+          blocking: report.blocking.map((item) => item.key),
+        })),
+    }
+  }
+
+  /**
+   * The sector and request types a task pass carries, without the readiness check: opening one job
+   * from the inbox waited on every prerequisite of every workflow and timed out on the phone.
+   */
+  getOrganizationTaskContext(orgTenantId: string): { orgName?: string; sector?: string; workflowTypes: string[] } {
+    const { allowsType, templates, sector } = this.workflowTemplatesOffered(orgTenantId)
+    return {
+      orgName: getTenantById(orgTenantId)?.label || undefined,
+      sector,
+      workflowTypes: Array.from(
+        new Set(templates.map((template) => String(template.workflowType || '')).filter((type) => type && allowsType(type))),
+      ),
+    }
+  }
+
+  private workflowTemplatesOffered(orgTenantId: string) {
     const profile = orgSetupProfileService.get(orgTenantId)
     const allowsType = (type: string) => {
       const module = orgSetupProfileService.moduleForOperation(type)
@@ -2594,28 +2635,7 @@ export class OrganizationService {
       .map((workflowType) => templateOfferedByAnswers(orgTenantId, workflowType))
     const templates = [...stored, ...fromAnswers]
     const firstTemplate = templates.find((template) => template.sector && template.sector !== 'custom') ?? templates[0]
-    const evaluation = workflowReadinessService.evaluateOrganization(orgTenantId)
-
-    return {
-      orgTenantId,
-      access: profile.access,
-      sector: firstTemplate?.sector,
-      templates,
-      workflowTypes: Array.from(
-        new Set(
-          evaluation.templates.filter((report) => allowsType(report.workflowType)).map((report) => report.workflowType),
-        ),
-      ),
-      workflows: evaluation.templates
-        .filter((report) => allowsType(report.workflowType))
-        .map((report) => ({
-          templateId: report.templateId,
-          workflowType: report.workflowType,
-          name: report.templateName,
-          ready: report.ready,
-          blocking: report.blocking.map((item) => item.key),
-        })),
-    }
+    return { profile, allowsType, templates, sector: firstTemplate?.sector }
   }
 
   /**

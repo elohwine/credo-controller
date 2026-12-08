@@ -19,7 +19,7 @@ import type { WorkflowRun, TriggerType } from '../persistence/WorkflowRunReposit
 import type { WorkflowActionContext } from './workflow/ActionRegistry'
 
 import { failedVisitsOf, openFailedVisit, rebookDateError } from '../config/failedVisit'
-import { withoutLargeStageFiles } from '../config/stageAttachment'
+import { withoutListFiles } from '../config/stageAttachment'
 import { StatusException } from '../errors'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { providerRepository } from '../persistence/ProviderRepository'
@@ -715,13 +715,20 @@ export class WorkflowService {
   /**
    * List workflow runs
    */
-  public async listRuns(tenantId: string, workflowId?: string, status?: any, limit?: number) {
+  public async listRuns(
+    tenantId: string,
+    workflowId?: string,
+    status?: any,
+    limit?: number,
+    visible?: (run: WorkflowRun) => boolean,
+  ) {
     const people = teamNames(tenantId)
     return workflowRunRepository
       .listRuns(tenantId, workflowId, status, limit)
+      .filter((run) => !visible || visible(run))
       .map((run) => {
         const current = this.withCurrentBilling(run)
-        return { ...current, output: withoutLargeStageFiles(current.output), people }
+        return { ...current, output: withoutListFiles(current.output), people }
       })
   }
 

@@ -308,7 +308,7 @@ describe('stage inbox routing', () => {
     expect(pending(`wallet-${org.ownerUserId}`, 'workflow_stage_action')).toHaveLength(0)
   })
 
-  test('the field job close goes to nobody but the worker on the job', () => {
+  test('the field job close is the worker\'s; only an owner or admin may close it for them', () => {
     const org = seedOrganization({ name: 'Crew Ltd' })
     const supervisorA = `user-${randomUUID()}`
     const supervisorB = `user-${randomUUID()}`
@@ -335,9 +335,11 @@ describe('stage inbox routing', () => {
       workflowType: 'field_execution_fept',
       stageAction: 'acknowledge_execution',
     }
-    for (const userId of [supervisorA, supervisorB, org.ownerUserId, worker]) {
+    for (const userId of [supervisorA, supervisorB, worker]) {
       expect(orgWorkflowActorService.mayAct({ ...scope, userId }).allowed).toBe(false)
     }
+    // An owner or admin closes it with their own staff card when the worker cannot, so no job stays stuck.
+    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId })).toEqual({ allowed: true, why: 'admin' })
     // The person the job names (its assigned worker) may act.
     expect(orgWorkflowActorService.mayAct({ ...scope, userId: worker, namedUserId: worker }).why).toBe('named')
   })
@@ -358,7 +360,7 @@ describe('stage inbox routing', () => {
       stageAction: 'acknowledge_execution',
     }
     expect(orgWorkflowActorService.mayAct({ ...scope, userId: chosen }).allowed).toBe(false)
-    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId }).allowed).toBe(false)
+    expect(orgWorkflowActorService.mayAct({ ...scope, userId: org.ownerUserId }).why).toBe('admin')
     expect(orgWorkflowActorService.mayAct({ ...scope, userId: chosen, namedUserId: 'worker-1' }).allowed).toBe(false)
   })
 })

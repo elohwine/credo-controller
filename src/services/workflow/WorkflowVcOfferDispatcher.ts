@@ -26,6 +26,7 @@ import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { rootLogger } from '../../utils/pinoLogger'
 import { OrgWorkflowActorService } from '../OrgWorkflowActorService'
 import { documentClaims, isTaxExempt } from '../documentFacts'
+import { fieldJobCardBody, fieldJobInboxCopy } from '../../config/fieldJobInboxCopy'
 import { credentialLifecycleService } from '../ssi/CredentialLifecycleService'
 
 import { credentialOfferAllowed } from './actions/CredentialActions'
@@ -96,11 +97,17 @@ export function describeWorkflowRecord(
   const ref = String(claims.poNumber || claims.reference || claims.requisitionId || claims.jobId || '').trim()
   const refSuffix = ref ? ` · ${ref}` : ''
   switch (credentialType) {
-    case 'JobAssignmentVC':
+    case 'JobAssignmentVC': {
+      const copy = fieldJobInboxCopy(claims, claims.jobId)
       return {
-        title: `Job assignment record${refSuffix}`,
-        body: `${orgName} assigned you this job. Keep the assignment record so you can show what you were sent to do.`,
+        // "Job FR-12" with no store reads as the record's job: "Job assignment record · FR-12".
+        title: `Job assignment record · ${copy.title.replace(/^Job /, '')}`,
+        body: fieldJobCardBody(
+          copy,
+          `${orgName} assigned you this job. Keep the assignment record so you can show what you were sent to do.`,
+        ),
       }
+    }
     case 'RequisitionVC':
       return {
         title: `Job card${refSuffix}`,
@@ -283,6 +290,14 @@ export class WorkflowVcOfferDispatcher {
         scheduledDate: holder.run.input?.scheduledDate,
         approvedAmount: holder.run.input?.amount,
         currency: holder.run.input?.currency,
+        // The card says what the job is before it is opened: store, PO, the work and when.
+        poNumber: holder.run.input?.poNumber,
+        storeNumber: holder.run.input?.storeNumber,
+        orderType: holder.run.input?.orderType,
+        problemType: holder.run.input?.problemType,
+        priority: holder.run.input?.priority,
+        scheduledTime: holder.run.input?.scheduledTime,
+        clientName: holder.run.input?.clientName,
       },
     })
     // A worker picked from "Who does what" is saved only when this step finishes.

@@ -101,6 +101,16 @@ export function runActorIds(run: { input?: unknown; output?: unknown }): Set<str
   return new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))
 }
 
+/** What one list request already read about the caller, so a page of runs reads it once. */
+export interface RunAccessCache {
+  membership: Map<string, { status: string } | undefined>
+  manages: Map<string, boolean>
+}
+
+export function createRunAccessCache(): RunAccessCache {
+  return { membership: new Map(), manages: new Map() }
+}
+
 /**
  * Whether the caller may read this job. A token for another organisation only reads it when
  * the person is named on the job; a token for this organisation also needs a managing role
@@ -109,14 +119,28 @@ export function runActorIds(run: { input?: unknown; output?: unknown }): Set<str
 export function canAccessRun(
   user: { id?: string; tenantId?: string } | undefined,
   run: { tenantId: string; input?: unknown; output?: unknown },
+  cache?: RunAccessCache,
 ): boolean {
   const userId = String(user?.id || '')
   const tenantId = String(user?.tenantId || '')
   if (!userId || !tenantId) return false
-  const membership = DatabaseManager.getDatabase()
-    .prepare('SELECT status FROM org_memberships WHERE org_tenant_id = ? AND user_id = ?')
-    .get(run.tenantId, userId) as { status: string } | undefined
+  const readMembership = () =>
+    DatabaseManager.getDatabase()
+      .prepare('SELECT status FROM org_memberships WHERE org_tenant_id = ? AND user_id = ?')
+      .get(run.tenantId, userId) as { status: string } | undefined
+  let membership: { status: string } | undefined
+  if (cache) {
+    if (!cache.membership.has(run.tenantId)) cache.membership.set(run.tenantId, readMembership())
+    membership = cache.membership.get(run.tenantId)
+  } else {
+    membership = readMembership()
+  }
   if (membership && membership.status !== 'active') return false
+  // For the caller's own organisation a managing role reads every run, whatever else matches.
+  if (cache && tenantId === run.tenantId && userId !== tenantId) {
+    if (!cache.manages.has(run.tenantId)) cache.manages.set(run.tenantId, managesWork(membershipFor(run.tenantId, userId)))
+    if (cache.manages.get(run.tenantId)) return true
+  }
   if (runActorIds(run).has(userId)) return true
   // The step the work is waiting at names a person the way a job names its worker, so that person
   // reads this one run with their own token — and nothing else in the organisation.

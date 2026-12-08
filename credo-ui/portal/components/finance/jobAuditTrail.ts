@@ -1640,5 +1640,6 @@ function attendanceTickLine(report: ReturnType<typeof attendanceReportOf>): stri
   if (!report.done) return 'Contractor attendance report: not ticked yet by the worker'
   const day = report.done.at ? new Date(report.done.at) : null
   const when = day && !Number.isNaN(day.getTime()) ? ` on ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''
+  if (report.done.office) return `Contractor attendance report: ticked by the office for the worker${when}`
   return `Contractor attendance report: the worker ticked that it is completed${when}`
 }

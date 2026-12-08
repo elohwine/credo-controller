@@ -262,6 +262,10 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
       if (result.moved || result.rerouted) {
         agent?.config?.logger?.info?.(`Field job close steps given to their workers: ${JSON.stringify(result)}`)
       }
+      // Open job cards already in inboxes get the store, PO and work they were sent without.
+      const { refreshOpenFieldJobCards } = await import('./services/workflow/FieldJobCardRefresh')
+      const cards = refreshOpenFieldJobCards()
+      if (cards.refreshed) agent?.config?.logger?.info?.(`Open field job cards reworded: ${cards.refreshed}`)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       agent?.config?.logger?.warn?.(`Moving field job close steps to workers failed: ${msg}`)

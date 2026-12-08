@@ -399,7 +399,7 @@ describe('continuation routing', () => {
     const current = rows.filter((row) => !row.resolved_at)
     expect(current).toHaveLength(1)
     expect(current[0].tenant_id).toBe(`wallet-${worker}`)
-    expect(current[0].title).toContain('Continue job FR-CONTINUE: Confirm arrival')
+    expect(current[0].title).toContain('Job FR-CONTINUE: Confirm arrival')
     expect(current[0].body).toContain('not a new request')
     expect(JSON.parse(current[0].metadata)).toMatchObject({
       workflowRunId: context.runId,

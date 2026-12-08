@@ -364,8 +364,12 @@ export class OperationsRegisterService {
   public listJobs(orgTenantId: string): JobSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT r.id, r.workflow_id AS workflowId, w.category, r.status, r.input, r.output, r.created_at AS createdAt,
-                r.completed_at AS completedAt
+        `SELECT r.id, r.workflow_id AS workflowId, w.category, r.status, r.input,
+                CASE WHEN json_valid(r.output) THEN json_remove(r.output,
+                  '$.evidenceBefore.photoUri', '$.evidenceAfter.photoUri', '$.evidenceReceipt.photoUri',
+                  '$.evidence.before.photoUri', '$.evidence.after.photoUri', '$.evidenceReceipt.photos',
+                  '$.stageAttachments', '$.storeSignature') ELSE r.output END AS output,
+                r.created_at AS createdAt, r.completed_at AS completedAt
            FROM workflow_runs r LEFT JOIN workflows w ON w.id = r.workflow_id
           WHERE r.tenant_id = ?
           ORDER BY r.created_at DESC`,

@@ -1245,7 +1245,12 @@ export class OrgWorkflowActorService {
     const named = normalizeId(input.namedUserId)
     if (named && named === userId) return { allowed: true, why: 'named' }
     const workerStep = isFieldJobWorkerStage(input.workflowType, input.stageAction)
-    if (workerStep && isFieldJobWorkerOnlyStage(input.workflowType, input.stageAction)) return { allowed: false }
+    if (workerStep && isFieldJobWorkerOnlyStage(input.workflowType, input.stageAction)) {
+      // The worker closes it. An owner or admin may close it with their own staff card when the
+      // worker cannot, so no job stays stuck. Nobody is named for it and no role stands in.
+      const office = findMemberByUserId(this.db, normalizeId(input.orgTenantId), userId)
+      return office && OWNER_FALLBACK.includes(normalize(office.role)) ? { allowed: true, why: 'admin' } : { allowed: false }
+    }
     const resolved = this.resolveActor(input)
     if (
       workerStep &&

@@ -1,0 +1,72 @@
+/**
+ * Inbox cards for a field job say what the job is before it is opened (2026-12-08): the title names
+ * the store and PO, and the body opens with the work and where and when it is booked.
+ */
+import { describe, expect, it } from '@jest/globals'
+import { fieldJobCardBody, fieldJobInboxCopy } from '../src/config/fieldJobInboxCopy'
+import { rewriteFieldCard } from '../src/services/workflow/FieldJobCardRefresh'
+
+const input = {
+  reference: '624976159',
+  poNumber: '624976159',
+  storeNumber: '2034',
+  orderType: 'ppm',
+  problemType: 'Plumbing',
+  description: 'Leaking tap in staff toilet',
+  location: 'Brierley Hill Road',
+  scheduledDate: '2026-12-09',
+  priority: 'urgent',
+}
+
+describe('field job inbox cards', () => {
+  it('names the store and PO, then the work, where and when', () => {
+    const copy = fieldJobInboxCopy(input, 'run-1')
+    expect(copy.title).toBe('Store 2034 · PO 624976159')
+    expect(copy.about).toBe('PPM · Plumbing · Leaking tap in staff toilet')
+    expect(copy.where).toBe('Brierley Hill Road · Booked 9 Dec · Urgent')
+    expect(fieldJobCardBody(copy, 'Open it.')).toBe(`${copy.summary}\nOpen it.`)
+  })
+
+  it('falls back to the job number when there is no store, and never shows a raw run id', () => {
+    const copy = fieldJobInboxCopy({ reference: 'FR-12' }, '0b6c2f1e-1111-4222-8333-444455556666')
+    expect(copy.title).toBe('Job FR-12')
+    expect(fieldJobInboxCopy({}, '0b6c2f1e-1111-4222-8333-444455556666').title).toBe('Field job')
+  })
+
+  it('carries the same fields in the metadata that the phone and website read', () => {
+    const copy = fieldJobInboxCopy(input, 'run-1')
+    expect(copy.metadata).toMatchObject({
+      jobTitle: 'Store 2034 · PO 624976159',
+      jobAbout: 'PPM · Plumbing · Leaking tap in staff toilet',
+      jobWhere: 'Brierley Hill Road · Booked 9 Dec · Urgent',
+      storeNumber: '2034',
+      poNumber: '624976159',
+    })
+  })
+
+  it('rewrites an open card once, keeping its action, and leaves a worded card alone', () => {
+    const before = {
+      title: 'Job 624976159: Choose who does it',
+      body: 'Sipho sent this job by email at Brierley Hill Road. Open it and choose who does it.',
+      metadata: { workflowRunId: 'run-1', pauseReason: 'await_assignment' },
+    }
+    const once = rewriteFieldCard(before, input, 'run-1')
+    expect(once.title).toBe('Store 2034 · PO 624976159: Choose who does it')
+    expect(once.body.startsWith('PPM · Plumbing · Leaking tap in staff toilet')).toBe(true)
+    expect(once.body).toContain('Open it and choose who does it.')
+    expect(once.metadata).toMatchObject({ workflowRunId: 'run-1', pauseReason: 'await_assignment', storeNumber: '2034' })
+    const twice = rewriteFieldCard(once, input, 'run-1')
+    expect(twice).toEqual(once)
+  })
+
+  it('keeps the assignment record name and the practice label', () => {
+    const record = rewriteFieldCard(
+      { title: 'Job assignment record · 624976159', body: 'SGK Construction assigned you this job.', metadata: {} },
+      input,
+      'run-1',
+    )
+    expect(record.title).toBe('Job assignment record · Store 2034 · PO 624976159')
+    const practice = rewriteFieldCard({ title: 'Practice · Job 1: Do the on-site check', body: 'x', metadata: {} }, input, 'run-1')
+    expect(practice.title).toBe('Practice · Store 2034 · PO 624976159: Do the on-site check')
+  })
+})

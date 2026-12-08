@@ -23,6 +23,7 @@ import {
   type FailedVisit,
 } from '../../../config/failedVisit'
 import { ATTENDANCE_CLOSE_BLOCK, attendanceReportOf, seesJobOffice } from '../../../config/stageAttachment'
+import { fieldJobCardBody, fieldJobInboxCopy } from '../../../config/fieldJobInboxCopy'
 import { StatusException } from '../../../errors'
 import { DatabaseManager } from '../../../persistence/DatabaseManager'
 import { workflowRepository } from '../../../persistence/WorkflowRepository'
@@ -566,6 +567,8 @@ export class FieldExecutionActions {
 
     logger.info({ runId: context.runId, assigneeId }, 'field.assign: task.assigned outbox event enqueued')
 
+    // What the card says before it is opened: the store and PO, the work, where and when.
+    const jobCard = fieldJobInboxCopy(context.input, context.runId)
     // The worker's inbox is the job card. Routing uses the configured field actor,
     // which is the same person assignment just resolved when the dispatcher did not name someone else.
     if (context.runId && context.tenantId) {
@@ -576,8 +579,9 @@ export class FieldExecutionActions {
           workflowType: 'field_execution_fept',
           sourceId: context.runId,
           assigneeUserId: assigneeUserId || assigneeId,
-          title: `Job ${context.input?.reference || context.input?.poNumber || context.runId}`,
-          body: 'A field job is assigned to you. Open it and confirm you are on site.',
+          title: jobCard.title,
+          body: fieldJobCardBody(jobCard, 'A field job is assigned to you. Open it and confirm you are on site.'),
+          extraMetadata: { workflowRunId: context.runId, ...jobCard.metadata },
           amount: typeof context.input?.amount === 'number' ? context.input.amount : undefined,
         })
       } catch (error: any) {
@@ -656,6 +660,7 @@ export class FieldExecutionActions {
   public static async closeByWorker(
     runId: string,
     userId: string,
+    options: { officeClose?: boolean } = {},
   ): Promise<{ status: string; pauseReason?: string; needsStaffCard: boolean }> {
     const load = () => workflowRunRepository.findRunById(runId)
     const run = load()
@@ -665,9 +670,11 @@ export class FieldExecutionActions {
     const assignee = String(
       output.assignment?.assigneeId || output.jobActors?.assigneeId || input.assigneeUserId || input.assigneeId || '',
     )
-    if (!userId || userId !== assignee) {
+    // The worker closes it. An owner or admin may close it with their own staff card when the
+    // worker cannot, so no job stays stuck; nobody else.
+    if (!userId || (userId !== assignee && !options.officeClose)) {
       throw new StatusException(
-        'Only the worker on this job closes it, with their staff card. An owner or admin cannot close it for them.',
+        'Only the worker on this job, or an owner or admin when the worker cannot, closes it with a staff card.',
         403,
       )
     }
@@ -713,7 +720,8 @@ export class FieldExecutionActions {
     runId: string,
     userId: string,
     done: boolean,
-  ): { tickRequired: boolean; done?: { done: true; by: string; at: string } } {
+    options: { officeTick?: boolean } = {},
+  ): { tickRequired: boolean; done?: { done: true; by: string; at: string; office?: true; forWorker?: string } } {
     const run = workflowRunRepository.findRunById(runId)
     if (!run) throw new StatusException('Job not found', 404)
     const output = (run.output || {}) as Record<string, any>
@@ -721,7 +729,10 @@ export class FieldExecutionActions {
     const assignee = String(
       output.assignment?.assigneeId || output.jobActors?.assigneeId || input.assigneeUserId || input.assigneeId || '',
     )
-    if (!userId || userId !== assignee) {
+    const byWorker = Boolean(userId) && userId === assignee
+    // The worker ticks their own report. When they cannot, an owner, admin or supervisor may tick it
+    // for them (options.officeTick, decided by the controller); the tick is then recorded as the office's.
+    if (!userId || (!byWorker && !options.officeTick)) {
       throw new StatusException(
         'Only the worker on this job ticks the contractor attendance report. An owner or admin cannot tick it for them.',
         403,
@@ -733,12 +744,17 @@ export class FieldExecutionActions {
     const view = FieldExecutionActions.attendanceOf(run)
     if (!view.tickRequired) return { tickRequired: false }
     const next = { ...output }
-    if (done) next.attendanceReportTick = { done: true, by: userId, at: new Date().toISOString() }
-    else delete next.attendanceReportTick
+    if (done) {
+      next.attendanceReportTick = byWorker
+        ? { done: true, by: userId, at: new Date().toISOString() }
+        : { done: true, by: userId, at: new Date().toISOString(), office: true, forWorker: assignee }
+    } else delete next.attendanceReportTick
     workflowRunRepository.updateRun(run.id, { output: next })
     return {
       tickRequired: true,
-      ...(done ? { done: next.attendanceReportTick as { done: true; by: string; at: string } } : {}),
+      ...(done
+        ? { done: next.attendanceReportTick as { done: true; by: string; at: string; office?: true; forWorker?: string } }
+        : {}),
     }
   }
 
@@ -863,6 +879,7 @@ export class FieldExecutionActions {
   private static notifyStagePerson(context: WorkflowActionContext, reason: string): void {
     if (!context.runId || !context.tenantId) return
     const jobRef = context.input?.reference || context.input?.poNumber || context.runId
+    const jobCard = fieldJobInboxCopy(context.input, context.runId)
     try {
       const workerStages: Record<string, { action: string; label: string }> = {
         await_worker_start: { action: 'start_job', label: 'Start the job' },
@@ -909,15 +926,15 @@ export class FieldExecutionActions {
           stageAction: workerStage.action,
           sourceId,
           assigneeUserId: worker,
-          title: `${context.input?.practice ? 'Practice · ' : ''}Continue job ${jobRef}: ${workerStage.label}`,
-          body: context.input?.practice
+          title: `${context.input?.practice ? 'Practice · ' : ''}${jobCard.title}: ${workerStage.label}`,
+          body: fieldJobCardBody(jobCard, context.input?.practice
             ? 'This is a practice job. Nothing is billed or paid. Open it and do this step.'
             : reason === 'await_acknowledgement'
               ? /^\d{6,}$/.test(String(context.input?.poNumber || context.input?.reference || '').trim())
                 ? 'Your after photos are in. Close the job with your staff card. The store then emails the completion report, and that marks the job done.'
                 : 'Your after photos are in. Close the job with your staff card.'
-              : 'This is the next step of your current job, not a new request. Open it to continue.',
-          extraMetadata: { workflowRunId: context.runId, pauseReason: reason, continuation: true },
+              : 'This is the next step of your current job, not a new request. Open it to continue.'),
+          extraMetadata: { workflowRunId: context.runId, pauseReason: reason, continuation: true, ...jobCard.metadata },
         })
         return
       }
@@ -2292,14 +2309,15 @@ export class FieldExecutionActions {
     const when = String(input.scheduledDate || '').trim()
     const how =
       input.sourceType === 'email' ? 'sent this job by email' : input.sourceType === 'manual' ? 'has a new job' : 'booked this job'
-    const body = removed
-      ? `${removed.workerName || 'The worker'} was taken off this job${where ? ` at ${where}` : ''}. Open it and choose who does it. It carries on from the step it was waiting at.`
-      : practice
-        ? 'This is a practice job. Nothing is billed or paid. Open it and choose who does it.'
-        : [
-            `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}.`,
-            'Open it and choose who does it.',
-          ].join(' ')
+    const jobCard = fieldJobInboxCopy(input, context.runId)
+    const body = fieldJobCardBody(
+      jobCard,
+      removed
+        ? `${removed.workerName || 'The worker'} was taken off this job${where ? ` at ${where}` : ''}. Open it and choose who does it. It carries on from the step it was waiting at.`
+        : practice
+          ? 'This is a practice job. Nothing is billed or paid. Open it and choose who does it.'
+          : `${who} ${how}${where ? ` at ${where}` : ''}${when ? ` for ${when}` : ''}. Open it and choose who does it.`,
+    )
     const admins = orgWorkflowActorService
       .listOrgMembers(context.tenantId)
       .filter((member) => ['owner', 'admin'].includes(String(member.role || '').toLowerCase()) && member.walletTenantId)
@@ -2312,7 +2330,7 @@ export class FieldExecutionActions {
           stageAction: 'assign_field_worker',
           sourceId: context.runId,
           assigneeUserId: admin.userId,
-          title: `${practice ? 'Practice · ' : ''}${removed ? 'Job' : 'New job'} ${ref}: choose who does it`,
+          title: `${practice ? 'Practice · ' : ''}${jobCard.title}: choose who does it`,
           body,
           amount: typeof input.amount === 'number' && input.amount > 0 ? input.amount : undefined,
           extraMetadata: {
@@ -2324,6 +2342,7 @@ export class FieldExecutionActions {
             scheduledDate: when,
             clientName: input.clientName || '',
             workflowRequestId: input.workflowRequestId || undefined,
+            ...jobCard.metadata,
           },
         })
       } catch (error: any) {
@@ -2538,19 +2557,21 @@ export class FieldExecutionActions {
       },
     })
 
+    const jobCard = fieldJobInboxCopy(input, runId)
     routeWorkflowStageInbox({
       orgTenantId: run.tenantId,
       requestType: 'field.site_access',
       workflowType: 'field_execution_fept',
       sourceId: runId,
       assigneeUserId: member.userId,
-      title: `Job ${input.reference || input.poNumber || runId}`,
-      body: 'This field job was reassigned to you.',
+      title: jobCard.title,
+      body: fieldJobCardBody(jobCard, 'This field job was reassigned to you.'),
       amount: typeof input.amount === 'number' ? input.amount : undefined,
       extraMetadata: {
         workflowRunId: runId,
         workflowStage: state.workflowStage || '',
         pauseReason: state.pauseReason || '',
+        ...jobCard.metadata,
       },
     })
 

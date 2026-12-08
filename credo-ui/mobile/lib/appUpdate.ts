@@ -77,11 +77,9 @@ export async function allowInstalls(): Promise<void> {
 
 export async function downloadAndInstall(release: MobileNativeRelease): Promise<void> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem')
-  // The download does not create the folder. Without it Android reports the file is missing.
-  await Filesystem.mkdir({ path: 'releases', directory: Directory.Cache, recursive: true }).catch(() => undefined)
   const saved = await Filesystem.downloadFile({
     url: release.url,
-    path: 'releases/credentis-update.apk',
+    path: 'credentis-update.apk',
     directory: Directory.Cache,
   })
   const path = saved.path
