@@ -938,9 +938,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             {/* The close step is the first thing on Details: the code, the purchase order, the tick and the
                 staff-card close are one card, so the worker never scrolls back up after copying. */}
             {job?.status === 'paused' &&
-              (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') &&
+              (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') && (
               <Box data-testid="close-step-card">
-                        <AttendanceReportStep
+                <AttendanceReportStep
                           report={attendanceReport}
                           surface="portal"
                           // The worker ticks; when they cannot, the office (owner, admin, supervisor) ticks for them.
@@ -975,7 +975,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                                   : undefined
                           }
                         />
-                      </Box>
+              </Box>
+            )}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
