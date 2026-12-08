@@ -1242,7 +1242,9 @@ export default function JobCardsBoard() {
                 <Paper p="xl" mt="md" radius="md" withBorder ta="center" style={{ backgroundColor: 'var(--mantine-color-default-hover)' }}>
                     <Text c="dimmed">
                       {statusFilter !== 'all' || query.trim() || sourceFilter !== 'all' || storeFilter !== 'all' || workerFilter !== 'all' || fromDay || toDay
-                        ? 'No jobs match these filters. Clear them to see more jobs.'
+                        ? hasMore
+                          ? `None of the newest ${jobs.length} jobs match these filters. The counts cover every job: choose Show more jobs to look further back, or clear the filters.`
+                          : 'No jobs match these filters. Clear them to see more jobs.'
                         : `No jobs here yet.${canCreate ? ' Use “New job” to create one.' : ''}`}
                     </Text>
                 </Paper>

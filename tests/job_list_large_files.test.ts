@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
 /**
  * The job list stays small when someone adds a large file to a step. On 2026-12-07 one 4.5 MB
  * photo made the 50-job list 3.6 MB and the Jobs screen stayed on "Loading jobs…" on both apps.
@@ -55,5 +57,19 @@ describe('job list with a large step file', () => {
     expect(hasOmittedStageFiles(kept.output)).toBe(false)
     // Nothing read yet: the row stays as listed, so the screen reads the job.
     expect(keepLoadedStageFiles(refreshed, { output: refreshed.output })).toBe(refreshed)
+  })
+})
+
+describe('a status chip that finds nothing among the newest jobs says so, on both apps', () => {
+  const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
+
+  it('points to Show more jobs instead of only to clearing the filters', () => {
+    const portal = read('credo-ui/portal/components/workflows/JobCardsBoard.tsx')
+    const phone = read('credo-ui/mobile/pages/finance.tsx')
+    expect(portal).toContain('The counts cover every job: choose Show more jobs to look further back')
+    expect(phone).toContain('The counts cover every job: choose Show more jobs to look further back')
+    // With every job loaded the old words stay.
+    expect(portal).toContain('No jobs match these filters. Clear them to see more jobs.')
+    expect(phone).toContain('Clear the filters to see the full list.')
   })
 })

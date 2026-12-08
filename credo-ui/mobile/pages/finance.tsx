@@ -6697,7 +6697,9 @@ export default function FinancePage() {
                       </Text>
                       <Text size="sm" c="dimmed" ta="center">
                         {fieldFiltersOn
-                          ? 'Clear the filters to see the full list.'
+                          ? fieldRuns.length >= fieldRunsLimit
+                            ? `None of the newest ${fieldRuns.length} jobs match. The counts cover every job: choose Show more jobs to look further back, or clear the filters.`
+                            : 'Clear the filters to see the full list.'
                           : 'Jobs assigned to you, or created by your organization, will show up here.'}
                       </Text>
                     </Stack>
