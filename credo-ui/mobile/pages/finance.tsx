@@ -239,12 +239,10 @@ import {
   schoolFeeWhoDid,
   schoolFeeStatusWords,
   schoolFeeTitle,
-  jobPriceState,
   type JobActorStage,
   type SafetyHoldFixBy,
   type SchoolFeeRunLike,
 } from '@/lib/uxCopy'
-import JobPaymentPlanFields, { jobPaymentPlanBody } from '@/components/shared/JobPaymentPlanFields'
 import { usePhoneOperations } from '@/lib/operations'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/operations/JobScheduleFields'
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
@@ -262,6 +260,13 @@ import {
   newJobFilesBody,
   newJobFilesProblem,
 } from '../../shared/operations/NewJobFiles'
+import {
+  EMPTY_NEW_JOB_INVOICE_DRAFT,
+  NewJobInvoiceFields,
+  newJobClientInvoiceInput,
+  type NewJobInvoiceDraft,
+} from '../../shared/operations/NewJobInvoiceFields'
+import { useConfiguredInvoiceProvider } from '../../shared/operations/useConfiguredInvoiceProvider'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBoard } from '../../shared/operations/JobBoard'
@@ -296,7 +301,7 @@ import {
   type SiteCheckResult,
   type StoreSummary,
 } from '../../shared/operations/operationsApi'
-import JobPriceSheet from '@/components/shared/JobPriceSheet'
+import type { BooksApi } from '../../shared/books/booksApi'
 import { detailTabsFor, type DetailTabKey } from '../../shared/detailTabs'
 
 /* ── Types ── */
@@ -622,6 +627,7 @@ function JobEvidenceTabs({
   ownFiles,
   detailsOnly,
   operations,
+  books,
   notify,
   emails,
   canNote,
@@ -638,6 +644,7 @@ function JobEvidenceTabs({
   /** Someone who is neither the office nor the worker on the job sees the details timeline only. */
   detailsOnly?: boolean
   operations?: OperationsApi | null
+  books?: BooksApi | null
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
   /** An emailed job: the original email under Details, the whole conversation under History. */
   emails?: {
@@ -860,7 +867,7 @@ function JobEvidenceTabs({
                     run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run) ? (
                       <Group gap="xs" mt={6}>
                         <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceOpen(true)}>
-                          {run.output?.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                          {run.output?.clientInvoice?.number ? '+ Edit client invoice' : '+ Add client invoice'}
                         </Button>
                         {jobClientInvoiceOf(run.output)?.attachmentId && (
                           <Button variant="light" radius="xl" mih={48} onClick={() => setInvoiceEmailOpen(true)}>
@@ -1159,6 +1166,8 @@ function JobEvidenceTabs({
           surface="phone"
           runId={String(run.id)}
           api={operations}
+          books={books || null}
+          invoice={jobClientInvoiceOf(run.output)}
           notify={notify}
           onSaved={() => void onRefresh()}
         />
@@ -1585,7 +1594,7 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
     await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release by the money person',
     await_job_price:
-      outsideInvoiceWaitFor('await_job_price') || 'An owner or admin to set the price and how the client pays',
+      outsideInvoiceWaitFor('await_job_price') || 'The office to link the invoice from its accounts provider',
   }
   return lines[pauseReason]
 }
@@ -2139,7 +2148,6 @@ export default function FinancePage() {
 
   // FEPT — completely separate from requisitions
   const [selectedFieldRun, setSelectedFieldRun] = useState<any | null>(null)
-  const [jobPriceOpen, setJobPriceOpen] = useState(false)
   /** Run id from a deep link that could not be opened, so the opening screen gives way to the list. */
   const [fieldDeepLinkFailed, setFieldDeepLinkFailed] = useState<string | null>(null)
   const [orgMembers, setOrgMembers] = useState<OrgMemberLite[]>([])
@@ -2196,7 +2204,8 @@ export default function FinancePage() {
   // Calendar and report are other views of the same jobs, so they sit as tabs beside the list.
   const [fieldView, setFieldView] = useState<'jobs' | 'calendar' | 'reports'>('jobs')
   const [fieldRunsLimit, setFieldRunsLimit] = useState(50)
-  const { api: phoneOperations, notify: phoneNotify } = usePhoneOperations()
+  const { api: phoneOperations, books: phoneBooks, notify: phoneNotify } = usePhoneOperations()
+  const invoiceProvider = useConfiguredInvoiceProvider(phoneBooks, showFieldRun)
   const jobChoices = useJobChoices(phoneOperations, { branches: FIELD_BRANCH_OPTIONS, problemTypes: FIELD_PROBLEM_TYPES })
   // A worker acts on their own job with whichever profile they are in, so not only the org token.
   const fieldJobApi = useMemo(() => {
@@ -2220,6 +2229,7 @@ export default function FinancePage() {
   }
   const [creatingFieldRun, setCreatingFieldRun] = useState(false)
   const [fieldJobFiles, setFieldJobFiles] = useState(EMPTY_NEW_JOB_FILES)
+  const [fieldInvoiceDraft, setFieldInvoiceDraft] = useState<NewJobInvoiceDraft>(EMPTY_NEW_JOB_INVOICE_DRAFT)
   const [fieldRunForm, setFieldRunForm] = useState({
     storeNumber: '',
     branch: '',
@@ -2235,11 +2245,6 @@ export default function FinancePage() {
     amount: '',
     payoutAmount: '',
     currency: 'USD',
-    paymentTerms: 'one_time',
-    instalments: '2',
-    paymentCadence: 'monthly',
-    firstDueDate: dayjs().format('YYYY-MM-DD'),
-    firstPaymentAmount: '',
     location: '',
     vehicleReference: '',
     requireConcealedWorkPhoto: false,
@@ -4395,6 +4400,13 @@ export default function FinancePage() {
       feedback.error(filesProblem, { title: 'Check the files' })
       return
     }
+    let clientInvoice: Awaited<ReturnType<typeof newJobClientInvoiceInput>>
+    try {
+      clientInvoice = await newJobClientInvoiceInput(invoiceProvider.provider, fieldInvoiceDraft)
+    } catch (err: any) {
+      feedback.error(err?.message || 'The invoice details could not be read.', { title: 'Check the client invoice' })
+      return
+    }
 
     setCreatingFieldRun(true)
     try {
@@ -4411,7 +4423,6 @@ export default function FinancePage() {
         // Only a job that pays a worker or subcontractor has a payout step.
         ...(Number.isFinite(payoutAmount) && payoutAmount > 0 ? { payoutAmount } : {}),
         currency: fieldRunForm.currency,
-        ...jobPaymentPlanBody(fieldRunForm),
         description: fieldRunForm.description,
         poNumber: fieldRunForm.poNumber.trim(),
         ...(fieldRunForm.storeNumber.trim() ? { storeNumber: fieldRunForm.storeNumber.trim() } : {}),
@@ -4436,7 +4447,17 @@ export default function FinancePage() {
       }
 
       const res = await api.post(`/workflows/${workflowId}/execute`, body)
-      const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles)
+      const runId = String(res.data?.runId || '')
+      const attached = await attachNewJobFiles(phoneOperations, runId, fieldJobFiles)
+      let invoiceError: string | undefined
+      if (clientInvoice) {
+        try {
+          if (!phoneOperations) throw new Error('Sign in to the organisation again to link the invoice.')
+          await phoneOperations.recordClientInvoice(runId, clientInvoice)
+        } catch (err: any) {
+          invoiceError = err?.message || 'The invoice could not be linked.'
+        }
+      }
 
       notifications.show({
         title: 'Job created',
@@ -4449,7 +4470,13 @@ export default function FinancePage() {
           title: 'Files not added',
         })
       }
+      if (invoiceError) {
+        feedback.error(`${invoiceError}. Open the job and add the invoice from Client invoice.`, {
+          title: 'Invoice not linked',
+        })
+      }
       setFieldJobFiles(EMPTY_NEW_JOB_FILES)
+      setFieldInvoiceDraft(EMPTY_NEW_JOB_INVOICE_DRAFT)
 
       setShowFieldRun(false)
       setFieldRunForm({
@@ -4467,11 +4494,6 @@ export default function FinancePage() {
         amount: '',
         payoutAmount: '',
         currency: 'USD',
-        paymentTerms: 'one_time',
-        instalments: '2',
-        paymentCadence: 'monthly',
-        firstDueDate: dayjs().format('YYYY-MM-DD'),
-        firstPaymentAmount: '',
         location: '',
         vehicleReference: '',
         requireConcealedWorkPhoto: false,
@@ -6336,7 +6358,7 @@ export default function FinancePage() {
                 <StepHelp
                   title="Jobs"
                   points={[
-                    'Each job moves through: assigned, in progress, photos, sign-off, payment and receipt.',
+                    'Each job moves through assignment, work, evidence, sign-off and close. Link the client invoice from the configured accounts provider.',
                     'Workers start the job and add photos. The sign-off and payout people confirm from their wallet.',
                     'Tap a job to see its steps and what is waiting on whom.',
                   ]}
@@ -8462,7 +8484,7 @@ export default function FinancePage() {
           <PhoneField
             surface="phone"
             label="Client mobile number"
-            description="The client gets the bill, and any extra-work quote, as a text with a pay link. Leave empty if the client is billed another way."
+            description="Used for client contact and job updates. Client invoices are made in the configured accounts provider in phase one."
             value={fieldRunForm.clientPhone}
             onChange={(clientPhone) => setFieldRunForm({ ...fieldRunForm, clientPhone })}
           />
@@ -8471,8 +8493,8 @@ export default function FinancePage() {
           <Grid gap="sm">
             <Grid.Col span={8}>
               <TextInput
-                label="Amount to invoice the client"
-                description="Sent to the client as soon as the work is signed off."
+                label="Job amount"
+                description="Reference amount for this job. In phase one, client invoices are made in the configured accounts provider and linked above."
                 placeholder="0.00"
                 type="number"
                 value={fieldRunForm.amount}
@@ -8497,14 +8519,9 @@ export default function FinancePage() {
 
           <details>
             <summary style={{ minHeight: 48, cursor: 'pointer', paddingTop: 12 }}>
-              Payment schedule & worker payout
+              Worker payout
             </summary>
           <Stack gap="md" mt="sm">
-              <JobPaymentPlanFields
-                value={fieldRunForm}
-                onChange={(plan) => setFieldRunForm({ ...fieldRunForm, ...plan })}
-              />
-
           <TextInput
             label="Worker payout (optional)"
             description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after sign-off with no payout step."
@@ -8595,6 +8612,14 @@ export default function FinancePage() {
           />
 
           <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" />
+          <NewJobInvoiceFields
+            draft={fieldInvoiceDraft}
+            onChange={setFieldInvoiceDraft}
+            provider={invoiceProvider.provider}
+            loading={invoiceProvider.loading}
+            setupError={invoiceProvider.error}
+            surface="phone"
+          />
 
           <Button
             fullWidth
@@ -9100,8 +9125,6 @@ export default function FinancePage() {
             const canReview = isOrgAdmin || namedSignOff || isChosenFor('review_completion')
             const canInspect = canDoFieldSteps || isOrgAdmin || isChosenFor('inspect_site')
             const canReassign = !isTerminal && String(run.status || '').toLowerCase() === 'paused' && isOrgAdmin
-            const priceState = jobPriceState({ ...run, input })
-            const canSetPrice = isOrgAdmin && priceState.canSet
             const namedPeople = peopleOnJob(run, orgMembers)
             // A hold is only live while the checkpoint that raised it is still open (same rule as the audit trail).
             const allHolds = buildJobAuditTrail(run, namedPeople).holds
@@ -9479,19 +9502,9 @@ export default function FinancePage() {
                                   Close job
                                 </Button>
                               )}
-                            {priceState.waiting && canSetPrice && (
-                              <Button
-                                radius="xl"
-                                style={{ minHeight: 48 }}
-                                leftSection={<IconCash size={24} />}
-                                onClick={() => setJobPriceOpen(true)}
-                              >
-                                {priceState.action}
-                              </Button>
-                            )}
-                            {priceState.waiting && !canSetPrice && (
+                            {pauseReason === 'await_job_price' && seesJobOffice(myRole) && (
                               <Text size="xs" c="dimmed">
-                                An owner or admin sets the price, then the bill goes to the client.
+                                Create the client invoice in the configured accounts provider, then add it under Client invoice.
                               </Text>
                             )}
                             {pauseReason === 'await_payout_release' && canReleasePayout && (
@@ -9565,6 +9578,7 @@ export default function FinancePage() {
                         ownFiles={!canAddFilesForOthers(myRole)}
                         detailsOnly={!seesJobOffice(myRole) && !isWorker}
                         operations={phoneOperations}
+                        books={phoneBooks}
                         notify={phoneNotify}
                         canNote={seesJobOffice(myRole)}
                         emails={
@@ -9672,26 +9686,6 @@ export default function FinancePage() {
                                 <Text size="sm">{runRef}</Text>
                               </Box>
                             )}
-                            {seesJobOffice(myRole) && priceState.canSet && (
-                              <Box>
-                                <Text size="sm" c="dimmed">
-                                  Price and payment
-                                </Text>
-                                <Text size="sm">{priceState.line}</Text>
-                                {canSetPrice && !priceState.waiting && (
-                                  <Button
-                                    mt="xs"
-                                    variant="light"
-                                    radius="xl"
-                                    style={{ minHeight: 48 }}
-                                    leftSection={<IconCash size={24} />}
-                                    onClick={() => setJobPriceOpen(true)}
-                                  >
-                                    {priceState.action}
-                                  </Button>
-                                )}
-                              </Box>
-                            )}
                             {seesJobOffice(myRole) && (run.output?.ack || run.output?.payment?.status === 'triggered') && (
                               <Box>
                                 <Text size="sm" fw={600}>
@@ -9751,19 +9745,6 @@ export default function FinancePage() {
             )
           })()}
       </Drawer>
-      {selectedFieldRun && (
-        <JobPriceSheet
-          run={{ ...selectedFieldRun, input: selectedFieldRun.output?.workflowInput || selectedFieldRun.input || {} }}
-          opened={jobPriceOpen}
-          onClose={() => setJobPriceOpen(false)}
-          onSaved={async () => {
-            const fresh = await api.get(`/workflows/runs/${encodeURIComponent(selectedFieldRun.id)}`)
-            setSelectedFieldRun(fresh.data)
-            await fetchFieldRuns()
-          }}
-        />
-      )}
-
       <Drawer
         opened={Boolean(chainRequest || historyItem)}
         onClose={() => {

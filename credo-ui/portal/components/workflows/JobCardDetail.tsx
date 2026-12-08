@@ -48,7 +48,6 @@ import {
   handoffWaitingLine,
   holdCountWords,
   jobGivenFeedback,
-  jobPriceState,
   plainStepName,
   safetyHoldStateWords,
   type WorkflowActorReport,
@@ -59,7 +58,6 @@ import { handoffLinks } from '../../../shared/relatedWork'
 import JobAuditTrailPanel, { auditCsvFor, jobPackFiles } from './JobAuditTrailPanel'
 import { invoiceEmailFiles } from '@/lib/evidencePack'
 import { InvoiceEmailSheet } from '../../../shared/operations/InvoiceEmailSheet'
-import JobPriceModal from './JobPriceModal'
 import { OutsideInvoiceSheet } from '../../../shared/operations/OutsideInvoiceSheet'
 import { jobClientInvoiceOf, officeMayRecordClientInvoice, outsideInvoiceWaitFor } from '../../../../src/config/jobClientInvoice'
 import WorkerJobSteps from './WorkerJobSteps'
@@ -159,7 +157,7 @@ interface JobCardDetailProps {
 export default function JobCardDetail({ job, opened, onClose, onRefresh, initialTab = 'details' }: JobCardDetailProps) {
   const env = useContext(EnvContext)
   const backend = env.NEXT_PUBLIC_VC_REPO
-  const { api: operations, notify } = usePortalOperations()
+  const { api: operations, books, notify } = usePortalOperations()
   const router = useRouter()
   const openRelatedWork = useRelatedWorkNavigation()
   const openBilling = useJobBillingNavigation()
@@ -184,7 +182,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [proofError, setProofError] = useState<string | null>(null)
   // True while the job waits on related work (a purchase or quote); step buttons are disabled.
   const [held, setHeld] = useState(false)
-  const [priceOpen, setPriceOpen] = useState(false)
   const [tab, setTab] = useState<'details' | 'photos' | 'receipts' | 'documents' | 'history'>(initialTab)
 
   useEffect(() => {
@@ -323,12 +320,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     await_acknowledgement: 'Sign-off by the sign-off person (the worker when nobody is chosen)',
     await_attendance_report: 'The store attendance report, then the job closes',
     await_payout_release: 'Worker payout release from the money person',
-    await_job_price: jobClientInvoiceOf(state)
-      ? ''
-      : outsideInvoiceWaitFor('await_job_price') || 'An owner or admin to set the price and how the client pays',
+    await_job_price: outsideInvoiceWaitFor('await_job_price') || 'The office to link the invoice from its accounts provider',
   }
-  const priceState = jobPriceState({ ...job, input })
-  const canSetPrice = canReassign && priceState.canSet
 
   const issuedRecords: Array<{ type: string; label: string; recipientStage?: string; offerId?: string }> =
     Object.entries(
@@ -833,9 +826,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               Close job
             </Button>
           )}
-        {priceState.waiting && canSetPrice && (
-          <Button leftSection={<IconCash size={16} />} onClick={() => setPriceOpen(true)}>
-            {priceState.action}
+        {pauseReason === 'await_job_price' && jobOffice && (
+          <Button onClick={() => setInvoiceOpen(true)}>
+            {jobClientInvoiceOf(state) ? '+ Edit client invoice' : '+ Add client invoice'}
           </Button>
         )}
         {job?.status === 'paused' && pauseReason === 'await_payout_release' && (
@@ -982,15 +975,24 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
-            {jobOffice && priceState.canSet && (
+            {jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state }) && (
               <Card withBorder radius="md">
-                <Text fw={600}>Price and payment</Text>
-                <Text size="sm">{priceState.line}</Text>
-                {canSetPrice && !priceState.waiting && (
-                  <Button mt="sm" variant="light" onClick={() => setPriceOpen(true)}>
-                    {priceState.action}
+                <Text fw={600}>Client invoice</Text>
+                <Text size="sm">
+                  {jobClientInvoiceOf(state)?.number
+                    ? `${jobClientInvoiceOf(state)?.provider} invoice ${jobClientInvoiceOf(state)?.number} is linked to this job.`
+                    : 'Create the invoice in your configured accounts provider, then link it here.'}
+                </Text>
+                <Group gap="xs" mt="sm">
+                  <Button variant="light" onClick={() => setInvoiceOpen(true)}>
+                    {jobClientInvoiceOf(state) ? '+ Edit client invoice' : '+ Add client invoice'}
                   </Button>
-                )}
+                  {jobClientInvoiceOf(state)?.attachmentId && (
+                    <Button variant="light" onClick={() => setInvoiceEmailOpen(true)}>
+                      Email the invoice
+                    </Button>
+                  )}
+                </Group>
               </Card>
             )}
             {jobOffice && state.clientBill && state.clientBill.kind !== 'quote' && (
@@ -1191,7 +1193,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                     job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state }) ? (
                       <Group gap="xs" mt={6}>
                         <Button variant="light" radius="xl" onClick={() => setInvoiceOpen(true)}>
-                          {state.clientInvoice?.number ? 'Change the invoice' : 'Attach the invoice'}
+                          {state.clientInvoice?.number ? '+ Edit client invoice' : '+ Add client invoice'}
                         </Button>
                         {jobClientInvoiceOf(state)?.attachmentId && (
                           <Button variant="light" radius="xl" onClick={() => setInvoiceEmailOpen(true)}>
@@ -1621,6 +1623,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           surface="portal"
           runId={String(job.id)}
           api={operations}
+          books={books}
+          invoice={jobClientInvoiceOf(state)}
           notify={notify}
           onSaved={onRefresh}
         />
@@ -1663,15 +1667,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           lockedStage={attachStage}
           api={operations}
           notify={notify}
-          onSaved={onRefresh}
-        />
-      )}
-
-      {job?.id && (
-        <JobPriceModal
-          job={{ ...job, input }}
-          opened={priceOpen}
-          onClose={() => setPriceOpen(false)}
           onSaved={onRefresh}
         />
       )}

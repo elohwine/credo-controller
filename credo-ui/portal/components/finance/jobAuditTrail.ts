@@ -828,7 +828,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
         collectionStatus === 'started' || collectionStatus === 'completed'
           ? `Invoice sent to the client${invoiceAmount ? ` for ${invoiceAmount}` : ''}`
           : collectionStatus === 'awaiting_price' || pauseReason === 'await_job_price'
-            ? 'Waiting for the office to set the price and how the client pays'
+            ? 'Waiting for the office to link the invoice from its accounts provider'
           : noCharge
             ? 'No charge for this job'
           : collectionStatus === 'not_needed'

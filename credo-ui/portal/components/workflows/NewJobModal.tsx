@@ -30,7 +30,6 @@ import { PhoneField } from '../../../shared/PhoneField'
 import FormCard from '@/components/shared/FormCard'
 import { ContactPickerSelect } from '@/components/finance/ContactPickerSelect'
 import { IconBriefcase } from '@tabler/icons-react'
-import JobPaymentPlanFields, { jobPaymentPlanBody } from './JobPaymentPlanFields'
 import { usePortalOperations } from '@/lib/operations'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../../shared/operations/JobScheduleFields'
 import { storeSite, type TeamMember } from '../../../shared/operations/operationsApi'
@@ -47,6 +46,13 @@ import {
   newJobFilesBody,
   newJobFilesProblem,
 } from '../../../shared/operations/NewJobFiles'
+import {
+  EMPTY_NEW_JOB_INVOICE_DRAFT,
+  NewJobInvoiceFields,
+  newJobClientInvoiceInput,
+  type NewJobInvoiceDraft,
+} from '../../../shared/operations/NewJobInvoiceFields'
+import { useConfiguredInvoiceProvider } from '../../../shared/operations/useConfiguredInvoiceProvider'
 
 interface Contact {
   id: string
@@ -80,7 +86,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
   const [loadingSetup, setLoadingSetup] = useState(false)
   const [setupError, setSetupError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const { api: operations } = usePortalOperations()
+  const { api: operations, books } = usePortalOperations()
+  const invoiceProvider = useConfiguredInvoiceProvider(books, opened)
   const choices = useJobChoices(operations, { branches: FIELD_BRANCH_OPTIONS, problemTypes: FIELD_PROBLEM_TYPES })
   const [form, setForm] = useState({
     storeNumber: '',
@@ -100,16 +107,12 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     amount: 0 as number | string,
     payoutAmount: '' as number | string,
     currency: 'USD',
-    paymentTerms: 'one_time',
-    instalments: 2 as number | string,
-    paymentCadence: 'monthly',
-    firstDueDate: new Date().toISOString().slice(0, 10),
-    firstPaymentAmount: '' as number | string,
     assigneeId: STAGE_ACTOR,
     receiverId: STAGE_ACTOR,
     requireConcealedWorkPhoto: false,
   })
   const [jobFiles, setJobFiles] = useState(EMPTY_NEW_JOB_FILES)
+  const [invoiceDraft, setInvoiceDraft] = useState<NewJobInvoiceDraft>(EMPTY_NEW_JOB_INVOICE_DRAFT)
 
   useEffect(() => {
     if (!opened || !backend) return
@@ -193,8 +196,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       notifications.show({
-        title: 'Add the client amount',
-        message: 'Enter the amount the client is invoiced for this job.',
+        title: 'Add the job amount',
+        message: 'Enter the job’s reference amount.',
         color: 'orange',
       })
       return
@@ -202,6 +205,17 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     const filesProblem = newJobFilesProblem(jobFiles)
     if (filesProblem) {
       notifications.show({ title: 'Check the files', message: filesProblem, color: 'orange' })
+      return
+    }
+    let clientInvoice
+    try {
+      clientInvoice = await newJobClientInvoiceInput(invoiceProvider.provider, invoiceDraft)
+    } catch (err: any) {
+      notifications.show({
+        title: 'Check the client invoice',
+        message: err?.message || 'The invoice details could not be read.',
+        color: 'orange',
+      })
       return
     }
     const payoutAmount = Number(form.payoutAmount)
@@ -217,7 +231,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         // Only a job that pays a worker or subcontractor has a payout step.
         ...(Number.isFinite(payoutAmount) && payoutAmount > 0 ? { payoutAmount } : {}),
         currency: form.currency,
-        ...jobPaymentPlanBody(form),
         description: form.description.trim(),
         requireConcealedWorkPhoto: form.requireConcealedWorkPhoto,
         poNumber: form.poNumber.trim(),
@@ -253,6 +266,15 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         : jobFiles.files.length
           ? { added: 0, error: 'Sign in to the organisation again to add files' }
           : { added: 0 }
+      let invoiceError: string | undefined
+      if (clientInvoice) {
+        try {
+          if (!operations) throw new Error('Sign in to the organisation again to link the invoice.')
+          await operations.recordClientInvoice(runId, clientInvoice)
+        } catch (err: any) {
+          invoiceError = err?.message || 'The invoice could not be linked.'
+        }
+      }
       notifications.show({ title: 'Job created', message: 'The worker will see it in their inbox.', color: 'teal' })
       if (attached.error) {
         notifications.show({
@@ -262,8 +284,17 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           autoClose: 8000,
         })
       }
+      if (invoiceError) {
+        notifications.show({
+          title: 'Invoice not linked',
+          message: `The job was made. ${invoiceError}. Open the job and add the invoice from Client invoice.`,
+          color: 'orange',
+          autoClose: 10000,
+        })
+      }
       onCreated(runId)
       setJobFiles(EMPTY_NEW_JOB_FILES)
+      setInvoiceDraft(EMPTY_NEW_JOB_INVOICE_DRAFT)
       setForm((prev) => ({
         ...prev,
         storeNumber: '',
@@ -282,7 +313,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         requireConcealedWorkPhoto: false,
         amount: 0,
         payoutAmount: '',
-        paymentTerms: 'one_time',
       }))
       onClose()
     } catch (err: any) {
@@ -392,7 +422,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <PhoneField
           surface="portal"
           label="Client mobile number"
-          description="The client gets the bill, and any extra-work quote, as a text with a pay link. Leave empty if the client is billed another way."
+          description="Used for client contact and job updates. Client invoices are made in the configured accounts provider in phase one."
           value={form.clientPhone}
           onChange={(clientPhone) => setForm({ ...form, clientPhone })}
         />
@@ -404,8 +434,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
             onChange={(e) => setForm({ ...form, scheduledDate: e.currentTarget.value })}
           />
           <NumberInput
-            label="Amount to invoice the client"
-            description="Sent to the client as soon as the work is signed off."
+            label="Job amount"
+            description="Reference amount for this job. In phase one, client invoices are made in the configured accounts provider and linked above."
             min={0}
             value={form.amount}
             onChange={(value) => setForm({ ...form, amount: value })}
@@ -417,7 +447,14 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
             onChange={(value) => setForm({ ...form, currency: value || 'USD' })}
           />
         </Group>
-        <JobPaymentPlanFields value={form} onChange={(plan) => setForm({ ...form, ...plan })} />
+        <NewJobInvoiceFields
+          draft={invoiceDraft}
+          onChange={setInvoiceDraft}
+          provider={invoiceProvider.provider}
+          loading={invoiceProvider.loading}
+          setupError={invoiceProvider.error}
+          surface="portal"
+        />
         <NumberInput
           label="Worker payout (optional)"
           description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after sign-off with no payout step."

@@ -13,6 +13,7 @@ import {
   stageMedia,
 } from '../../../credo-ui/mobile/lib/jobAuditTrail'
 import { fieldJobSourceOf } from '../../config/fieldJobSource'
+import { officeMayRecordClientInvoice } from '../../config/jobClientInvoice'
 import { jobSheetMissing, quoteTotal } from '../../config/jobSheet'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
@@ -22,6 +23,7 @@ import { JobStatusLinkService } from '../JobStatusLinkService'
 import { OperationsRegisterService, VAN_DAILY_CHECKS } from '../OperationsRegisterService'
 import { OrganizationService } from '../OrganizationService'
 import { ReconciliationService } from '../ReconciliationService'
+import { connectedCapabilityService } from '../connected/ConnectedCapabilityService'
 
 const ORG = 'org-sgk'
 const FARAI = 'user-farai'
@@ -583,6 +585,10 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
   })
 
   it('records which provider made the invoice on the client invoice step without moving the job', () => {
+    const configuredProvider = jest
+      .spyOn(connectedCapabilityService, 'holder')
+      .mockReturnValue({ provider: 'xero', how: 'api' })
+    restores.push(configuredProvider)
     addJob('RUN-OUTSIDE-INV', { reference: 'FR-X', assigneeId: FARAI, poNumber: '2034' }, 'paused', {
       workflowStage: 'ACKNOWLEDGED',
       ack: { status: 'acknowledged' },
@@ -597,8 +603,20 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(() =>
       sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'quickbooks', number: 'INV-1', file: pdf }, 'user-boss'),
     ).toThrow('not set up for client invoices')
-    const recorded = sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6', file: pdf }, 'user-boss')
-    expect(recorded).toMatchObject({ source: 'manual', provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6', filename: 'INV-0042.pdf' })
+    configuredProvider.mockReturnValue({ provider: 'native', how: 'here' })
+    expect(() =>
+      sheets.recordClientInvoice(ORG, 'RUN-OUTSIDE-INV', { provider: 'xero', number: 'INV-1' }, 'user-boss'),
+    ).toThrow('Set the customer-invoice provider')
+    configuredProvider.mockReturnValue({ provider: 'xero', how: 'api' })
+    expect(officeMayRecordClientInvoice({ status: 'paused', input: { assigneeId: '' }, output: { pauseReason: 'await_assignment' } })).toBe(true)
+    const recorded = sheets.recordClientInvoice(
+      ORG,
+      'RUN-OUTSIDE-INV',
+      { provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6' },
+      'user-boss',
+    )
+    expect(recorded).toMatchObject({ source: 'manual', provider: 'xero', number: 'INV-0042', externalId: 'a1b2c3d4-e5f6' })
+    expect(recorded.attachmentId).toBeUndefined()
     const replaced = sheets.recordClientInvoice(
       ORG,
       'RUN-OUTSIDE-INV',

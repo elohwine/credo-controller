@@ -52,6 +52,7 @@ import {
   type OutsideInvoiceInput,
 } from '../config/jobClientInvoice'
 import { isConnectedProvider } from '../config/connectedCapabilities'
+import { connectedCapabilityService } from './connected/ConnectedCapabilityService'
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
 
@@ -394,9 +395,8 @@ export class FieldJobSheetService {
   }
 
   /**
-   * Record the client invoice made outside on the client invoice step. The office keeps invoicing in its
-   * accounts software (Xero, or another provider set up for client invoices). This stores which provider made
-   * it, the number and the PDF. It does not raise a bill here and it does not move the job.
+   * Record the client invoice made outside on the client invoice step. The selected provider makes the invoice;
+   * its reference and optional PDF are linked to the job without raising a bill or moving the job.
    * An invoice read from the provider writes the same record with source `connected` (`linkConnectedClientInvoice`).
    */
   public recordClientInvoice(orgTenantId: string, runId: string, body: OutsideInvoiceInput, by: string): JobClientInvoice {
@@ -405,43 +405,55 @@ export class FieldJobSheetService {
     const label = invoiceProviderLabel(provider)
     const number = checkedInvoiceNumber(body?.number)
     const externalId = checkedInvoiceId(body?.externalId)
-    const match = /^data:(application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(body?.file?.dataUrl || ''))
-    if (!match) throw new Error(`Choose the invoice PDF from ${label}.`)
-    const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
-    if (bytes.length === 0) throw new Error('The invoice PDF is empty. Choose it again.')
-    if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('The invoice PDF must be 8 MB or smaller.')
-    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const configuredProvider = connectedCapabilityService.holder(orgTenantId, 'customer_invoicing').provider
+    if (configuredProvider !== provider) {
+      const configured = invoiceProviderLabel(configuredProvider)
+      throw new Error(
+        configuredProvider === 'native'
+          ? 'Set the customer-invoice provider under Money → Connected before linking an outside invoice.'
+          : `This organisation has ${configured} selected for customer invoices. Link an invoice from that provider.`,
+      )
+    }
     const previous = jobClientInvoiceOf(state)
-    const filename = clean(body?.file?.fileName, 160) || `${number}.pdf`
     const recordedAt = new Date().toISOString()
-    const attachment: StageAttachment = {
-      id: randomUUID(),
-      stage: 'CLIENT_INVOICE',
-      kind: 'document',
-      fileUri: `data:application/pdf;base64,${bytes.toString('base64')}`,
-      fileName: filename,
-      mimeType: 'application/pdf',
-      sha256,
-      notes: invoiceKeptLine(provider, number),
-      purpose: 'outside_invoice',
-      provider,
-      addedBy: by,
-      addedAt: recordedAt,
+    let attachment: StageAttachment | undefined
+    if (body?.file?.dataUrl) {
+      const match = /^data:(application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(body.file.dataUrl))
+      if (!match) throw new Error(`Choose the invoice PDF from ${label}.`)
+      const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64')
+      if (bytes.length === 0) throw new Error('The invoice PDF is empty. Choose it again.')
+      if (bytes.length > STAGE_ATTACHMENT_MAX_BYTES) throw new Error('The invoice PDF must be 8 MB or smaller.')
+      attachment = {
+        id: randomUUID(),
+        stage: 'CLIENT_INVOICE',
+        kind: 'document',
+        fileUri: `data:application/pdf;base64,${bytes.toString('base64')}`,
+        fileName: clean(body.file.fileName, 160) || `${number}.pdf`,
+        mimeType: 'application/pdf',
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        notes: invoiceKeptLine(provider, number),
+        purpose: 'outside_invoice',
+        provider,
+        addedBy: by,
+        addedAt: recordedAt,
+      }
     }
     const invoice: JobClientInvoice = {
       source: 'manual',
       provider,
       number,
       ...(externalId ? { externalId } : {}),
-      attachmentId: attachment.id,
-      filename,
+      ...(attachment
+        ? { attachmentId: attachment.id, filename: attachment.fileName }
+        : previous?.attachmentId
+          ? { attachmentId: previous.attachmentId, filename: previous.filename }
+          : {}),
       recordedBy: by,
       recordedAt,
     }
-    state.stageAttachments = [
-      ...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'),
-      attachment,
-    ]
+    if (attachment) {
+      state.stageAttachments = [...stageAttachmentsOf(state).filter((file) => file.purpose !== 'outside_invoice'), attachment]
+    }
     const was = previous?.number
     this.saveClientInvoice(orgTenantId, runId, { state, input }, invoice, {
       by,

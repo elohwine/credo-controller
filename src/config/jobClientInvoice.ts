@@ -106,7 +106,7 @@ export function jobClientInvoiceOf(state: unknown): JobClientInvoice | undefined
   const invoice = (state as { clientInvoice?: JobClientInvoice } | null | undefined)?.clientInvoice
   if (!invoice || !isConnectedProvider(invoice.provider) || (invoice.provider as string) === 'native') return undefined
   const number = String(invoice.number || '').trim()
-  if (!number || (invoice.source !== 'connected' && !invoice.attachmentId)) return undefined
+  if (!number || (invoice.source !== 'connected' && invoice.source !== 'manual')) return undefined
   return invoice
 }
 
@@ -140,11 +140,7 @@ export function jobSignedOff(state: unknown, status?: string): boolean {
 /** The office may record or replace the outside invoice. The worker can open it, not change it. */
 export function officeMayRecordClientInvoice(run: { status?: string; input?: unknown; output?: unknown }): boolean {
   if (!editionInvoicesKeptOutside() || invoiceProviders().length === 0) return false
-  if (['cancelled', 'failed'].includes(String(run.status || '').toLowerCase())) return false
-  const state = run.output || {}
-  if (jobClientInvoiceOf(state)) return true
-  if (!jobSignedOff(state, run.status)) return false
-  return !storeOrderWaitingForReport(run.input, state)
+  return !['cancelled', 'failed'].includes(String(run.status || '').toLowerCase())
 }
 
 export function checkedInvoiceNumber(value: unknown): string {

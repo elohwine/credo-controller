@@ -1268,10 +1268,10 @@ export function operationsApi(backend: string, token: string | null | undefined)
     /** A photo, PO or receipt added to one step for someone who could not add it. */
     attachToStage: (runId: string, body: StageAttachmentInput) =>
       call<StageAttachmentResult>(`/workflows/runs/${encodeURIComponent(runId)}/attachments`, { method: 'POST', body }),
-    /** The invoice made outside: provider, number and PDF on the job. Does not raise a bill here. */
+    /** The invoice made outside: provider and number, with an optional PDF. Does not raise a bill here. */
     recordClientInvoice: (
       runId: string,
-      body: { provider?: string; number: string; externalId?: string; file: { dataUrl: string; fileName?: string } },
+      body: { provider?: string; number: string; externalId?: string; file?: { dataUrl: string; fileName?: string } },
     ) =>
       call<{ number: string }>(`/workflows/runs/${encodeURIComponent(runId)}/client-invoice`, {
         method: 'POST',

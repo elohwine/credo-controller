@@ -43,7 +43,7 @@ try {
     description: 'Correlation ID for tracing across systems',
     schema: { type: 'string' },
   }
-  fs.writeFileSync(swaggerPath, JSON.stringify(spec, null, 2))
+  fs.writeFileSync(swaggerPath, JSON.stringify(spec, null, '\t'))
 
   console.log('[patch-swagger] Injected x-correlation-id header in responses')
 } catch (e) {

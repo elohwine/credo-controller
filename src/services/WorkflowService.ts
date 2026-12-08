@@ -45,7 +45,7 @@ import { StageGateActions } from './workflow/actions/StageGateActions'
 import { TrustActions } from './workflow/actions/TrustActions'
 import { createWorkflowStartAction } from './workflow/actions/WorkflowStartAction'
 import { billDeliveryStatus } from './billDelivery'
-import { AWAIT_JOB_PRICE, CLIENT_BILL_KEY, clientReachable, priceCardSourceId } from './workflow/jobPrice'
+import { AWAIT_JOB_PRICE } from './workflow/jobPrice'
 import { ensureExecutableWorkflow } from './workflow/materialize'
 import { getWorkflowTypeForWorkflow } from './workflow/initiation'
 
@@ -424,48 +424,13 @@ export class WorkflowService {
   ): Promise<WorkflowExecutionResult> {
     const parent = workflowRunRepository.findRunById(runId)
     if (!parent) throw new StatusException('Run not found', 404)
-    const name = clientName.trim()
-    const phone = clientPhone.trim()
-    if (!name || !/^\+?[1-9]\d{6,14}$/.test(phone))
-      throw new StatusException('Enter a client name and valid international mobile', 400)
-    const childId = parent.output?.startedWorkflows?.['tpl-payment-collection']?.runId
-    const child = typeof childId === 'string' ? workflowRunRepository.findRunById(childId) : undefined
-    if (!child || child.tenantId !== parent.tenantId || child.input?.parentRunId !== parent.id) {
-      throw new StatusException('The original billing workflow is unavailable. Review the billing handoff.', 409)
-    }
-    if (child.output?.clientBill?.linkId || parent.output?.clientBill?.linkId) {
-      throw new StatusException('Resend or renew the existing payment link instead of creating another debt.', 409)
-    }
-    if (!['completed', 'failed'].includes(child.status))
-      throw new StatusException('Billing is already in progress', 409)
-    const stored = workflowRepository.findById(child.workflowId)
-    if (!stored || stored.tenantId !== parent.tenantId) throw new StatusException('Billing workflow not found', 404)
-    const actions = child.actionsSnapshot?.length ? child.actionsSnapshot : stored.actions
-    const step = actions.findIndex(
-      (action) => action.action === 'client.request_payment' && action.config?.kind !== 'quote',
+    throw new StatusException(
+      'Phase one uses invoices created in the configured accounts provider. Link or edit one from the job’s Client invoice section.',
+      409,
     )
-    if (step < 0) throw new StatusException('The original workflow has no invoice billing step', 409)
-    orgSetupProfileService.assertModule(parent.tenantId, 'collections')
-    workflowReadinessService.assertExecutable(parent.tenantId, 'tpl-payment-collection')
-    const contact = { clientName: name, payerName: name, payerPhone: phone, customerMsisdn: phone }
-    workflowRunRepository.updateRun(parent.id, { input: { ...parent.input, ...contact } })
-    const input = { ...child.input, ...contact, ...(actedByUserId ? { actedByUserId } : {}) }
-    workflowRunRepository.updateRun(child.id, { input, status: 'running', error: '' })
-    DatabaseManager.getDatabase()
-      .prepare(
-        `UPDATE workflow_handoff_links SET status = 'running', finished_at = NULL, result_json = NULL
-          WHERE child_kind = 'run' AND child_id = ? AND parent_run_id = ?`,
-      )
-      .run(child.id, parent.id)
-    return this.executeRun(child.id, { ...stored, actions }, input, parent.tenantId, step, { ...child.output })
   }
 
-  /**
-   * Set or change a field job's price and how the client pays, at any stage until the bill is
-   * with the client. A job waiting for its price continues and bills the client; a job that
-   * already passed (or closed past) the bill step starts its bill now; an earlier job keeps the
-   * price for the bill step. "No charge" lets a waiting job finish without a bill.
-   */
+  /** Native client billing is phase two; phase one links an invoice made in the configured ERP. */
   public async setJobBilling(
     runId: string,
     terms: JobBillingTerms,
@@ -473,158 +438,10 @@ export class WorkflowService {
   ): Promise<{ runId: string; status: string; billing: 'saved' | 'billed' | 'no_charge'; output?: any }> {
     const run = workflowRunRepository.findRunById(runId)
     if (!run) throw new StatusException('Run not found', 404)
-    const stored = workflowRepository.findById(run.workflowId)
-    if (!stored) throw new StatusException('Workflow not found', 404)
-    const actions = Array.isArray(run.actionsSnapshot) && run.actionsSnapshot.length > 0 ? run.actionsSnapshot : stored.actions
-    const billStep = actions.findIndex(
-      (action: any) => action?.action === 'workflow.start' && action.config?.workflow === CLIENT_BILL_KEY,
+    throw new StatusException(
+      'Phase one uses invoices created in the configured accounts provider. Link or edit one from the job’s Client invoice section.',
+      409,
     )
-    if (billStep < 0) throw new StatusException('This job has no client bill step.', 409)
-    if (['cancelled', 'failed'].includes(run.status)) {
-      throw new StatusException('This job is not running. Retry or reopen it first.', 409)
-    }
-    const output = (run.output && typeof run.output === 'object' ? { ...run.output } : {}) as Record<string, any>
-    const childId = output.startedWorkflows?.[CLIENT_BILL_KEY]?.runId
-    const child = typeof childId === 'string' ? workflowRunRepository.findRunById(childId) : undefined
-    if (child?.output?.clientBill?.linkId || output.clientBill?.linkId) {
-      throw new StatusException(
-        'The bill is already with the client. Change or resend it from Money in instead.',
-        409,
-      )
-    }
-
-    const noCharge = terms.noCharge === true
-    const amount = Number(terms.amount)
-    if (!noCharge && !(Number.isFinite(amount) && amount > 0)) {
-      throw new StatusException('Enter the price the client pays, or choose no charge.', 400)
-    }
-    const paymentTerms = ['instalment', 'recurring'].includes(String(terms.paymentTerms))
-      ? String(terms.paymentTerms)
-      : 'one_time'
-    const instalments = Number(terms.instalments)
-    if (!noCharge && paymentTerms !== 'one_time' && !(Number.isInteger(instalments) && instalments >= 2 && instalments <= 60)) {
-      throw new StatusException('Choose between 2 and 60 payments.', 400)
-    }
-    const clientName = String(terms.clientName || '').trim()
-    const clientPhone = String(terms.clientPhone || '').trim()
-    if (clientPhone && !/^\+?[1-9]\d{6,14}$/.test(clientPhone)) {
-      throw new StatusException('Enter a valid international mobile for the client.', 400)
-    }
-    const clientEmail = String(terms.clientEmail || '').trim().toLowerCase()
-    if (clientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
-      throw new StatusException('Enter a valid email for the client.', 400)
-    }
-    const firstPaymentAmount = Number(terms.firstPaymentAmount)
-    const billing: Record<string, unknown> = noCharge
-      ? { amount: 0, noCharge: true }
-      : {
-          amount,
-          currency: String(terms.currency || run.input?.currency || 'USD').trim().toUpperCase() || 'USD',
-          noCharge: false,
-          paymentTerms,
-          ...(paymentTerms !== 'one_time'
-            ? {
-                instalments,
-                paymentCadence: ['weekly', 'monthly', 'quarterly'].includes(String(terms.paymentCadence))
-                  ? terms.paymentCadence
-                  : 'monthly',
-                firstDueDate: terms.firstDueDate || new Date().toISOString().slice(0, 10),
-                ...(Number.isFinite(firstPaymentAmount) && firstPaymentAmount > 0 ? { firstPaymentAmount } : {}),
-              }
-            : { instalments: undefined, paymentCadence: undefined, firstDueDate: undefined, firstPaymentAmount: undefined }),
-        }
-    const input = {
-      ...(run.input || {}),
-      ...billing,
-      ...(clientName ? { clientName, payerName: clientName } : {}),
-      ...(clientPhone ? { customerMsisdn: clientPhone, payerPhone: clientPhone } : {}),
-      ...(clientEmail ? { clientEmail, payerEmail: clientEmail } : {}),
-      ...(actedByUserId ? { actedByUserId } : {}),
-    }
-    if (!noCharge && !clientReachable(input)) {
-      throw new StatusException('Add the client mobile or email so the bill can reach them.', 400)
-    }
-    const at = new Date().toISOString()
-    output.jobPrice = {
-      ...(noCharge ? { noCharge: true } : { amount, currency: billing.currency, paymentTerms }),
-      setBy: actedByUserId,
-      setAt: at,
-      history: [
-        ...(Array.isArray(output.jobPrice?.history) ? output.jobPrice.history : []),
-        { amount: noCharge ? 0 : amount, currency: billing.currency, paymentTerms, noCharge, by: actedByUserId, at },
-      ],
-    }
-    FieldExecutionActions.closeStageCards(runId, priceCardSourceId(runId))
-
-    // Waiting at the bill step: run that step again with the price on the job.
-    if (run.status === 'paused' && output.pauseReason === AWAIT_JOB_PRICE) {
-      delete output.pauseReason
-      delete output.pauseRequestedAt
-      workflowRunRepository.updateRun(runId, { input })
-      const result = await this.executeRun(runId, { ...stored, actions }, input, run.tenantId, billStep, output)
-      return { runId, status: result.status, billing: noCharge ? 'no_charge' : 'billed', output: result.output }
-    }
-
-    // A bill that was started but never reached the client (no phone, nothing to charge): price it again.
-    if (child && !noCharge && ['completed', 'failed'].includes(child.status)) {
-      // A finished job that is billed again is not settled until the client pays.
-      if (run.status === 'completed' && output.reconciliation?.status !== 'awaiting_payment') {
-        output.reconciliation = { ...(output.reconciliation || {}), status: 'awaiting_payment' }
-      }
-      workflowRunRepository.updateRun(runId, { input, output })
-      const childStored = workflowRepository.findById(child.workflowId)
-      if (!childStored || childStored.tenantId !== run.tenantId) throw new StatusException('Billing workflow not found', 404)
-      const childActions = child.actionsSnapshot?.length ? child.actionsSnapshot : childStored.actions
-      const childInput = {
-        ...(child.input || {}),
-        ...billing,
-        payerName: input.clientName || child.input?.payerName,
-        payerPhone: input.customerMsisdn || child.input?.payerPhone,
-        ...(input.clientEmail ? { clientEmail: input.clientEmail, payerEmail: input.clientEmail } : {}),
-        ...(actedByUserId ? { actedByUserId } : {}),
-      }
-      const childState = { ...(child.output || {}) } as Record<string, any>
-      delete childState.finance
-      delete childState.clientBill
-      workflowRunRepository.updateRun(child.id, { input: childInput, status: 'running', error: '' })
-      DatabaseManager.getDatabase()
-        .prepare(
-          `UPDATE workflow_handoff_links SET status = 'running', finished_at = NULL, result_json = NULL
-            WHERE child_kind = 'run' AND child_id = ? AND parent_run_id = ?`,
-        )
-        .run(child.id, runId)
-      await this.executeRun(child.id, { ...childStored, actions: childActions }, childInput, run.tenantId, 0, childState)
-      return { runId, status: run.status, billing: 'billed', output: this.withCurrentBilling(workflowRunRepository.findRunById(runId)!).output }
-    }
-
-    const passedBillStep = run.status === 'completed' || Number(run.currentStep) > billStep
-    if (noCharge || !passedBillStep || child) {
-      workflowRunRepository.updateRun(runId, { input, output })
-      return { runId, status: run.status, billing: noCharge ? 'no_charge' : 'saved', output }
-    }
-
-    // Already past the bill step with no bill (an unpriced booking that closed): bill now, and
-    // the job is not settled until the client pays.
-    const start = ActionRegistry.get('workflow.start')
-    if (!start) throw new StatusException('Billing is not available on this server.', 500)
-    const state = { ...output, startedWorkflows: { ...(output.startedWorkflows || {}) } }
-    delete state.startedWorkflows[CLIENT_BILL_KEY]
-    const context: WorkflowActionContext = { input, workflowId: run.workflowId, tenantId: run.tenantId, state, runId }
-    await start(context, actions[billStep].config)
-    const started = context.state.startedWorkflows?.[CLIENT_BILL_KEY]
-    if (!started?.runId) {
-      throw new StatusException(
-        started?.status === 'blocked'
-          ? 'Client billing is not set up yet. Finish Payments under Organisation settings.'
-          : 'The client bill could not be started.',
-        409,
-      )
-    }
-    if (run.status === 'completed' && context.state.reconciliation?.status !== 'awaiting_payment') {
-      context.state.reconciliation = { ...(context.state.reconciliation || {}), status: 'awaiting_payment' }
-    }
-    workflowRunRepository.updateRun(runId, { input, output: context.state })
-    return { runId, status: run.status, billing: 'billed', output: context.state }
   }
 
   private withCurrentBilling(run: WorkflowRun): WorkflowRun {

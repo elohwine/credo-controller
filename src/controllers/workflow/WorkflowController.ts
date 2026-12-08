@@ -971,7 +971,7 @@ export class WorkflowController extends Controller {
   }
 
   /**
-   * Record the invoice made outside on this job: the provider, the number and the PDF. The office only.
+   * Record the invoice made outside on this job: the configured provider, the number and an optional PDF. The office only.
    * It does not raise a bill here and it does not move the job.
    */
   @Post('runs/{runId}/client-invoice')

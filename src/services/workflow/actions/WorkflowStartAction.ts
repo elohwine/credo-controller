@@ -34,7 +34,7 @@ import { rootLogger } from '../../../utils/pinoLogger'
 import { platformRequestService } from '../../PlatformRequestService'
 import { workflowReadinessService } from '../../WorkflowReadinessService'
 import { collectHandoffFacts, handoffConditionLabel, handoffConditionMet, type HandoffConditionId } from '../HandoffConditions'
-import { AWAIT_JOB_PRICE, CLIENT_BILL_KEY, needsJobPrice, notifyJobNeedsPrice } from '../jobPrice'
+import { CLIENT_BILL_KEY } from '../jobPrice'
 import { ensureExecutableWorkflow } from '../materialize'
 
 const logger = rootLogger.child({ module: 'WorkflowStartAction' })
@@ -79,18 +79,20 @@ export function createWorkflowStartAction(getExecutor: () => Executor) {
 
     context.state.startedWorkflows = context.state.startedWorkflows || {}
 
+    if (key === CLIENT_BILL_KEY) {
+      context.state.startedWorkflows[key] = {
+        workflow: workflowRef,
+        targetOrgTenantId,
+        status: 'not_needed',
+        reason: 'Phase one links invoices made in the configured accounts provider; it does not create platform invoices.',
+      }
+      return
+    }
+
     // `when`: only start the next procedure when this job actually needs it.
     if (config.when) {
       const facts = collectHandoffFacts({ amount: context.input?.amount, context: { ...(context.input || {}), ...(context.state || {}) } })
       if (!handoffConditionMet(config.when as HandoffConditionId, facts)) {
-        // A booked job's bill waits for its price; it is not "not needed".
-        if (key === CLIENT_BILL_KEY && needsJobPrice(context.input)) {
-          context.state.startedWorkflows[key] = { workflow: workflowRef, status: 'awaiting_price' }
-          context.state.pauseReason = AWAIT_JOB_PRICE
-          context.state.pauseRequestedAt = new Date().toISOString()
-          notifyJobNeedsPrice(context)
-          throw new Error('WORKFLOW_PAUSE')
-        }
         context.state.startedWorkflows[key] = { workflow: workflowRef, status: 'not_needed', reason: handoffConditionLabel(config.when) }
         return
       }
