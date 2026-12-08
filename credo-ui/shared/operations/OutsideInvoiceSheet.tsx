@@ -13,6 +13,7 @@ import { STAGE_ATTACHMENT_MAX_BYTES } from '../../../src/config/stageAttachment'
 import { BooksSheet } from '../books/BooksSheet'
 import { PhoneField } from '../PhoneField'
 import type { OperationsApi } from './operationsApi'
+import { useConfiguredInvoiceProvider } from './useConfiguredInvoiceProvider'
 
 /** What the sheet starts from: the job's own fields, read the same way on both apps. */
 export interface ClientBillingJob {
@@ -53,7 +54,10 @@ export function OutsideInvoiceSheet({
 }) {
   const phone = surface === 'phone'
   const providers = invoiceProviders()
-  const [provider, setProvider] = useState('')
+  const [picked, setPicked] = useState('')
+  const { provider: configured } = useConfiguredInvoiceProvider(api, opened)
+  // What the organisation set under Who keeps what (Xero for now) is the starting choice; the person can change it.
+  const provider = picked || configured || (providers.length === 1 ? providers[0] : '')
   const label = provider ? invoiceProviderLabel(provider) : 'your accounts software'
   const [clientName, setClientName] = useState('')
   const [clientPhone, setClientPhone] = useState('')
@@ -73,7 +77,7 @@ export function OutsideInvoiceSheet({
   useEffect(() => {
     if (!opened) return
     const current = Number(state.jobPrice?.amount ?? input.amount)
-    setProvider(recorded?.provider || '')
+    setPicked(recorded?.provider || '')
     setClientName(String(input.clientName || input.payerName || ''))
     setClientPhone(String(input.customerMsisdn || input.clientPhone || input.payerPhone || ''))
     setAmount(Number.isFinite(current) && current > 0 ? String(current) : '')
@@ -87,7 +91,7 @@ export function OutsideInvoiceSheet({
 
   const save = async () => {
     const wantsInvoice = Boolean(number.trim() || file)
-    if (wantsInvoice && !provider && providers.length !== 1) {
+    if (wantsInvoice && !provider) {
       setError('Choose which provider made the invoice.')
       return
     }
@@ -196,8 +200,8 @@ export function OutsideInvoiceSheet({
             description="The accounts software that issued this invoice."
             placeholder={providers.length === 1 ? invoiceProviderLabel(providers[0]) : 'Choose the accounts software'}
             data={providers.map((value) => ({ value, label: invoiceProviderLabel(value) }))}
-            value={provider || (providers.length === 1 ? providers[0] : null)}
-            onChange={(value) => setProvider(value || '')}
+            value={provider || null}
+            onChange={(value) => setPicked(value || '')}
             allowDeselect={false}
             comboboxProps={{ withinPortal: false }}
             styles={fieldStyles}

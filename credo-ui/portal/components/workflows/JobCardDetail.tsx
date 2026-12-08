@@ -63,6 +63,8 @@ import JobPriceModal from './JobPriceModal'
 import { JobBillingSection } from '../../../shared/operations/JobBillingSection'
 import { OutsideInvoiceSheet } from '../../../shared/operations/OutsideInvoiceSheet'
 import {
+  JOB_CLIENT_INVOICE_ADD_LABEL,
+  JOB_CLIENT_INVOICE_EDIT_LABEL,
   JOB_INVOICE_REF_LABELS,
   jobClientInvoiceOf,
   jobInvoiceRefs,
@@ -1178,6 +1180,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                     job?.id && operations && jobOffice && officeMayRecordClientInvoice({ status: job.status, input, output: state })
                       ? () => setInvoiceOpen(true)
                       : undefined,
+                }}
+                stageEditLabel={{
+                  CLIENT_INVOICE: jobClientInvoiceOf(state) ? JOB_CLIENT_INVOICE_EDIT_LABEL : JOB_CLIENT_INVOICE_ADD_LABEL,
                 }}
               />
             </Card>

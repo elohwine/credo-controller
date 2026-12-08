@@ -114,10 +114,14 @@ export function moneyInReferenceLine(link: {
 export const JOB_BILLING_EMPTY_WORDS =
   'No client or billing details on this job yet. Add them now or later; the work carries on without them.'
 
+/** The control on the Client invoice step: a "+" while the job has no invoice, Edit once it has one. */
+export const JOB_CLIENT_INVOICE_ADD_LABEL = 'Add client invoice'
+export const JOB_CLIENT_INVOICE_EDIT_LABEL = 'Edit client invoice'
+
 /** The control on the job's Client billing section that opens the invoicing email sheet. */
 export const JOB_EMAIL_INVOICE_LABEL = 'Email the invoice'
 export const JOB_EMAIL_INVOICE_MISSING_WORDS =
-  'No invoice on this job yet. Add the invoice PDF or its External invoice ref under Edit client billing, then email it.'
+  'No invoice on this job yet. Add the invoice PDF or its External invoice ref with Add client invoice, then email it.'
 
 /**
  * Whether the invoice can be emailed from this job: the invoice PDF or an invoice number was recorded.

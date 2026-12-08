@@ -1,7 +1,10 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core'
+import { IconPlus } from '@tabler/icons-react'
 
 import {
   JOB_BILLING_EMPTY_WORDS,
+  JOB_CLIENT_INVOICE_ADD_LABEL,
+  JOB_CLIENT_INVOICE_EDIT_LABEL,
   JOB_EMAIL_INVOICE_LABEL,
   JOB_INVOICE_REF_LABELS,
   invoiceProviderLabel,
@@ -83,8 +86,15 @@ export function JobBillingSection({
       {row(JOB_INVOICE_REF_LABELS.invoice, refs.invoice, 'invoice-ref')}
       {row('Invoice PDF', invoice?.filename ? `${invoice.filename}${invoice.provider ? ` · ${invoiceProviderLabel(invoice.provider)}` : ''}` : '')}
       {onEdit && (
-        <Button variant="light" radius="xl" mih={surface === 'phone' ? 48 : undefined} onClick={onEdit}>
-          {nothing ? 'Add client billing' : 'Edit client billing'}
+        <Button
+          variant="light"
+          radius="xl"
+          mih={surface === 'phone' ? 48 : undefined}
+          leftSection={<IconPlus size={surface === 'phone' ? 20 : 18} />}
+          onClick={onEdit}
+          data-billing-add
+        >
+          {invoice ? JOB_CLIENT_INVOICE_EDIT_LABEL : JOB_CLIENT_INVOICE_ADD_LABEL}
         </Button>
       )}
       {onEmail && (

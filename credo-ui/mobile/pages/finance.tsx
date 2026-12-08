@@ -263,6 +263,12 @@ import {
   newJobFilesBody,
   newJobFilesProblem,
 } from '../../shared/operations/NewJobFiles'
+import {
+  EMPTY_NEW_JOB_INVOICE,
+  NewJobInvoiceFields,
+  newJobInvoiceProblem,
+  recordNewJobInvoice,
+} from '../../shared/operations/NewJobInvoiceFields'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBoard } from '../../shared/operations/JobBoard'
@@ -273,6 +279,8 @@ import { JobEmails } from '../../shared/operations/JobEmails'
 import { StageAttachSheet } from '../../shared/operations/StageAttachSheet'
 import { OutsideInvoiceSheet } from '../../shared/operations/OutsideInvoiceSheet'
 import {
+  JOB_CLIENT_INVOICE_ADD_LABEL,
+  JOB_CLIENT_INVOICE_EDIT_LABEL,
   JOB_INVOICE_REF_LABELS,
   jobClientInvoiceOf,
   jobInvoiceRefs,
@@ -901,6 +909,9 @@ function JobEvidenceTabs({
                     !detailsOnly && run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run)
                       ? () => setInvoiceOpen(true)
                       : undefined,
+                }}
+                stageEditLabel={{
+                  CLIENT_INVOICE: jobClientInvoiceOf(run?.output) ? JOB_CLIENT_INVOICE_EDIT_LABEL : JOB_CLIENT_INVOICE_ADD_LABEL,
                 }}
               />
             </Card>
@@ -2276,6 +2287,7 @@ export default function FinancePage() {
   }
   const [creatingFieldRun, setCreatingFieldRun] = useState(false)
   const [fieldJobFiles, setFieldJobFiles] = useState(EMPTY_NEW_JOB_FILES)
+  const [fieldJobInvoice, setFieldJobInvoice] = useState(EMPTY_NEW_JOB_INVOICE)
   const [fieldRunForm, setFieldRunForm] = useState({
     storeNumber: '',
     branch: '',
@@ -4472,6 +4484,11 @@ export default function FinancePage() {
       feedback.error(filesProblem, { title: 'Check the files' })
       return
     }
+    const invoiceProblem = newJobInvoiceProblem(fieldJobInvoice)
+    if (invoiceProblem) {
+      feedback.error(invoiceProblem, { title: 'Check the client invoice' })
+      return
+    }
 
     setCreatingFieldRun(true)
     try {
@@ -4514,6 +4531,7 @@ export default function FinancePage() {
 
       const res = await api.post(`/workflows/${workflowId}/execute`, body)
       const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles)
+      const invoiced = await recordNewJobInvoice(phoneOperations, String(res.data?.runId || ''), fieldJobInvoice)
 
       notifications.show({
         title: 'Job created',
@@ -4526,7 +4544,13 @@ export default function FinancePage() {
           title: 'Files not added',
         })
       }
+      if (invoiced.error) {
+        feedback.error(`The job was made. ${invoiced.error}. Add it from the job: Add client invoice.`, {
+          title: 'Client invoice not saved',
+        })
+      }
       setFieldJobFiles(EMPTY_NEW_JOB_FILES)
+      setFieldJobInvoice(EMPTY_NEW_JOB_INVOICE)
 
       setShowFieldRun(false)
       setFieldRunForm({
@@ -8744,6 +8768,7 @@ export default function FinancePage() {
           />
 
           <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" />
+          <NewJobInvoiceFields value={fieldJobInvoice} onChange={setFieldJobInvoice} surface="phone" api={phoneOperations} />
 
           <Button
             fullWidth

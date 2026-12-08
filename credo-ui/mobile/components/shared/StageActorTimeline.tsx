@@ -98,6 +98,7 @@ export function StageActorTimeline({
   onAddPhoto,
   onEditStep,
   stageEdit,
+  stageEditLabel,
   photoSteps,
   title = 'Progress',
   caption,
@@ -134,6 +135,8 @@ export function StageActorTimeline({
    * billing (client, invoice PDF, external invoice ref). Wins over `onEditStep` for that step.
    */
   stageEdit?: Record<string, (() => void) | undefined>
+  /** Words for a step's edit button when "Edit" is not right: an "Add …" label shows a "+". */
+  stageEditLabel?: Record<string, string | undefined>
   /** Stage keys that show the add button. */
   photoSteps?: string[]
 }) {
@@ -255,8 +258,15 @@ export function StageActorTimeline({
                 </Group>
               )}
               {canEdit && (
-                <Button variant="default" radius="xl" mih={48} mt={6} onClick={() => (ownEdit ? ownEdit() : onEditStep?.(stage.key))}>
-                  Edit
+                <Button
+                  variant={stageEditLabel?.[stage.key]?.startsWith('Add') ? 'light' : 'default'}
+                  radius="xl"
+                  mih={48}
+                  mt={6}
+                  leftSection={stageEditLabel?.[stage.key]?.startsWith('Add') ? <IconPlus size={20} /> : undefined}
+                  onClick={() => (ownEdit ? ownEdit() : onEditStep?.(stage.key))}
+                >
+                  {stageEditLabel?.[stage.key] || 'Edit'}
                 </Button>
               )}
             </Timeline.Item>

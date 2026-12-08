@@ -5,6 +5,8 @@ import { join } from 'path'
 import { describe, expect, test } from '@jest/globals'
 
 import {
+  JOB_CLIENT_INVOICE_ADD_LABEL,
+  JOB_CLIENT_INVOICE_EDIT_LABEL,
   JOB_EMAIL_INVOICE_LABEL,
   JOB_EMAIL_INVOICE_MISSING_WORDS,
   jobInvoiceEmailReadiness,
@@ -63,5 +65,23 @@ describe('Email the invoice on the job’s Client billing section', () => {
     const controller = read('src/controllers/workflow/WorkflowController.ts')
     expect(controller).toContain('jobInvoiceEmailService.send(run.tenantId, runId, body, callerUserId)')
     expect(controller).toContain('jobInvoiceEmailService.draft(run.tenantId, runId)')
+  })
+  test('Add client invoice is a visible "+" on the billing section, the Client invoice step and New job, on both apps', () => {
+    expect(JOB_CLIENT_INVOICE_ADD_LABEL).toBe('Add client invoice')
+    expect(JOB_CLIENT_INVOICE_EDIT_LABEL).toBe('Edit client invoice')
+    const section = read('credo-ui/shared/operations/JobBillingSection.tsx')
+    expect(section).toContain('IconPlus')
+    expect(section).toContain('JOB_CLIENT_INVOICE_ADD_LABEL')
+    for (const file of [
+      'credo-ui/portal/components/workflows/JobCardDetail.tsx',
+      'credo-ui/mobile/pages/finance.tsx',
+    ]) {
+      const source = read(file)
+      expect(source).toMatch(/stageEditLabel=\{\{\s*CLIENT_INVOICE:/)
+    }
+    expect(read('credo-ui/mobile/pages/finance.tsx')).toContain('<NewJobInvoiceFields')
+    expect(read('credo-ui/portal/components/workflows/NewJobModal.tsx')).toContain('<NewJobInvoiceFields')
+    // The sheet starts from the accounts software the organisation set under Who keeps what.
+    expect(read('credo-ui/shared/operations/OutsideInvoiceSheet.tsx')).toContain('useConfiguredInvoiceProvider')
   })
 })

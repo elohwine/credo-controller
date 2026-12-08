@@ -1088,6 +1088,8 @@ export function operationsApi(backend: string, token: string | null | undefined)
       call<OldSystemImportPreview<HrImportKind>>('/api/hr/imports/preview', { method: 'POST', body: { kind, content } }),
     runHrImport: (kind: HrImportKind, content: string) =>
       call<OldSystemImportResult<HrImportKind>>('/api/hr/imports', { method: 'POST', body: { kind, content } }),
+    /** Who keeps each money job (same list as Books). The job's billing sheet reads the customer-invoice holder from it. */
+    moneyConnected: () => call<{ routes: CapabilityRoute[] }>('/api/finance/ledger/connected').then((data) => data.routes),
     /** Who keeps each people job, and the live SenseHR link. The status never includes the API key. */
     hrConnected: () => call<{ routes: CapabilityRoute[] }>('/api/hr/connected').then((data) => data.routes),
     setHrConnected: (capability: ConnectedCapability, provider: ConnectedProvider) =>

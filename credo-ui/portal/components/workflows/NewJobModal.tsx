@@ -46,6 +46,12 @@ import {
   newJobFilesBody,
   newJobFilesProblem,
 } from '../../../shared/operations/NewJobFiles'
+import {
+  EMPTY_NEW_JOB_INVOICE,
+  NewJobInvoiceFields,
+  newJobInvoiceProblem,
+  recordNewJobInvoice,
+} from '../../../shared/operations/NewJobInvoiceFields'
 
 interface Contact {
   id: string
@@ -108,6 +114,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     requireConcealedWorkPhoto: false,
   })
   const [jobFiles, setJobFiles] = useState(EMPTY_NEW_JOB_FILES)
+  const [jobInvoice, setJobInvoice] = useState(EMPTY_NEW_JOB_INVOICE)
 
   useEffect(() => {
     if (!opened || !backend) return
@@ -202,6 +209,11 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       notifications.show({ title: 'Check the files', message: filesProblem, color: 'orange' })
       return
     }
+    const invoiceProblem = newJobInvoiceProblem(jobInvoice)
+    if (invoiceProblem) {
+      notifications.show({ title: 'Check the client invoice', message: invoiceProblem, color: 'orange' })
+      return
+    }
     const payoutAmount = Number(form.payoutAmount)
     const headers = { Authorization: `Bearer ${token}` }
     setSaving(true)
@@ -249,7 +261,16 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         : jobFiles.files.length
           ? { added: 0, error: 'Sign in to the organisation again to add files' }
           : { added: 0 }
+      const invoiced = operations ? await recordNewJobInvoice(operations, runId, jobInvoice) : { saved: false }
       notifications.show({ title: 'Job created', message: 'The worker will see it in their inbox.', color: 'teal' })
+      if (invoiced.error) {
+        notifications.show({
+          title: 'Client invoice not saved',
+          message: `The job was made. ${invoiced.error}. Add it from the job: Add client invoice.`,
+          color: 'orange',
+          autoClose: 8000,
+        })
+      }
       if (attached.error) {
         notifications.show({
           title: 'Files not added',
@@ -260,6 +281,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       }
       onCreated(runId)
       setJobFiles(EMPTY_NEW_JOB_FILES)
+      setJobInvoice(EMPTY_NEW_JOB_INVOICE)
       setForm((prev) => ({
         ...prev,
         storeNumber: '',
@@ -461,6 +483,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           names={Object.fromEntries(members.map((m) => [m.userId, m.displayName || m.phone || 'Team member']))}
         />
         <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" />
+        <NewJobInvoiceFields value={jobInvoice} onChange={setJobInvoice} surface="portal" api={operations} />
         <Text size="xs" c="dimmed">
           The worker closes the job with their staff card. Payment is released after that by the person chosen for it under Who does what.
         </Text>
