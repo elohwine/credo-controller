@@ -3,7 +3,7 @@
  * the store and PO, and the body opens with the work and where and when it is booked.
  */
 import { describe, expect, it } from '@jest/globals'
-import { fieldJobCardBody, fieldJobInboxCopy } from '../src/config/fieldJobInboxCopy'
+import { fieldJobCardBody, fieldJobInboxCopy, fieldJobName } from '../src/config/fieldJobInboxCopy'
 import { rewriteFieldCard } from '../src/services/workflow/FieldJobCardRefresh'
 
 const input = {
@@ -70,3 +70,32 @@ describe('field job inbox cards', () => {
     expect(practice.title).toBe('Practice · Store 2034 · PO 624976159: Do the on-site check')
   })
 })
+
+describe('fieldJobName (the job named in a sentence or title)', () => {
+  it('names a store job by store and PO, never by a bare request reference', () => {
+    expect(fieldJobName(input, 'run-1')).toBe('Store 2034 · PO 624976159')
+    expect(fieldJobName({ reference: 'FR-1796765061898' }, 'run-1')).toBe('FR-1796765061898')
+    expect(fieldJobName({ poNumber: '4500123' }, 'run-1')).toBe('PO 4500123')
+  })
+
+  it('falls back to the run only when the job has no number, and never shows a bare uuid as the name', () => {
+    expect(fieldJobName({}, 'f0c5a1d2-1111-4222-8333-444455556666')).toBe('Field job')
+  })
+})
+
+describe('a job with no store or PO is still named by its client', () => {
+  it('puts the client and the job number in the title', () => {
+    expect(fieldJobInboxCopy({ clientName: 'Test Client Ltd', reference: 'FR-1796765061898' }, 'run-2').title).toBe(
+      'Test Client Ltd · Job FR-1796765061898',
+    )
+  })
+})
+
+describe('a store job with no PO', () => {
+  it('names the store and the job reference, never labels an internal reference as a PO', () => {
+    expect(fieldJobName({ storeNumber: '1473', reference: 'EM-1796408179995-7e179e' }, 'run-2')).toBe(
+      'Store 1473 · Job EM-1796408179995-7e179e',
+    )
+  })
+})
+

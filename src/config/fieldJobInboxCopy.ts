@@ -73,13 +73,16 @@ export function fieldJobInboxCopy(input: FieldJobCopyInput | null | undefined, f
   const reference = text(job.reference, 80)
   const ref = reference && !UUID.test(reference) ? reference : text(fallbackRef, 80)
   const numbered = po || (ref && !UUID.test(ref) ? ref : '')
+  const client = text(job.clientName, 80)
   const title = store
-    ? `Store ${store.replace(/^store\s*/i, '')}${numbered ? ` · PO ${numbered}` : ''}`
+    ? `Store ${store.replace(/^store\s*/i, '')}${po ? ` · PO ${po}` : ref && !UUID.test(ref) ? ` · Job ${ref}` : ''}`
     : po
       ? `PO ${po}`
-      : numbered
-        ? `Job ${numbered}`
-        : 'Field job'
+      : client
+        ? `${client}${numbered ? ` · Job ${numbered}` : ''}`
+        : numbered
+          ? `Job ${numbered}`
+          : 'Field job'
   const description = text(job.description, 140)
   const problem = text(job.problemType, 60)
   const about = [orderWord(job.orderType), problem, description]
@@ -107,6 +110,14 @@ export function fieldJobInboxCopy(input: FieldJobCopyInput | null | undefined, f
   put('problemType', problem)
   put('clientName', text(job.clientName, 200))
   return { title, about, where, summary: [about, where].filter(Boolean).join('\n'), metadata }
+}
+
+/**
+ * The short name of a job for a sentence or a title: "Store 2034 · PO 624976159", "PO 624976159" or the
+ * request reference. Use it wherever an inbox message names a job, so no card says only "job FR-…".
+ */
+export function fieldJobName(input: FieldJobCopyInput | null | undefined, fallbackRef?: string): string {
+  return fieldJobInboxCopy(input, fallbackRef).title.replace(/^Job /, '')
 }
 
 /** The card text for a job: its summary, then what the person should do. */

@@ -12,6 +12,7 @@ import type { WorkflowActionContext } from './ActionRegistry'
 import { rootLogger } from '../../utils/pinoLogger'
 import { orgWorkflowActorService } from '../OrgWorkflowActorService'
 import { routeWorkflowStageInbox } from '../WorkflowStageInboxService'
+import { fieldJobName } from '../../config/fieldJobInboxCopy'
 
 const logger = rootLogger.child({ module: 'jobPrice' })
 
@@ -46,7 +47,7 @@ export function priceCardSourceId(runId: string): string {
 export function notifyJobNeedsPrice(context: WorkflowActionContext): void {
   if (!context.runId || !context.tenantId) return
   const input = context.input || {}
-  const ref = input.reference || input.poNumber || context.runId
+  const ref = fieldJobName(input, context.runId)
   const who = String(input.clientName || '').trim() || 'The client'
   const admins = orgWorkflowActorService
     .listOrgMembers(context.tenantId)

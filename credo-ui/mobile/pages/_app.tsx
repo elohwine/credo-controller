@@ -20,8 +20,11 @@ import {
   getActiveOrgId,
   getContextMode,
   getOrgToken,
+  getPersonalWalletToken,
+  getWalletToken,
   isAuthenticated,
 } from '@/lib/auth'
+import { membershipOpensOrganization, readMemberships } from '../../shared/organizationMemberships'
 import { TASK_CONTEXT_KEY } from '../../shared/taskContext'
 import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 import api from '@/lib/api'
@@ -429,6 +432,14 @@ export default function App({ Component, pageProps, router }: AppProps) {
     const isPersonalRoute = matchesRoutePrefix(router.pathname, PERSONAL_ONLY_ROUTE_PREFIXES)
 
     if (isOrgRoute && !hasActiveOrg) {
+      // A team member who cannot open any organisation (a field worker) has no organisation
+      // settings to open: their jobs and approvals come to their own inbox. Only when the saved
+      // memberships are known and none can be opened; owners and admins keep the settings route.
+      const memberships = readMemberships(localStorage, getPersonalWalletToken() || getWalletToken())
+      if (memberships.length > 0 && !memberships.some(membershipOpensOrganization)) {
+        router.replace('/inbox')
+        return
+      }
       router.replace(`/settings/org?returnTo=${encodeURIComponent(router.asPath)}&contextRequired=org`)
       return
     }

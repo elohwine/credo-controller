@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { OfferReviewCard } from '@/components/feedback/OfferReviewCard';
 import dayjs from 'dayjs';
+import { fieldJobCopy } from '@/lib/fieldJobCopy';
 import { PRICE_CURRENCIES, acceptPriceBody, acceptPriceNeed } from '../../shared/acceptPrice';
 import { isPlatformRequestDecided, isPlatformRequestWaiting, platformRequestDecidedAt, type PlatformInboxRequest } from '../../shared/requestInbox';
 import { SHOW_REQUEST_MENUS } from '../../shared/requestCatalog';
@@ -2172,8 +2173,10 @@ export default function InboxPage() {
           const createdAt = o.createdAt || o.created_at || meta.assignedAt || new Date().toISOString()
           return {
             id: o.id ?? o.offerId,
-            title: o.title || `Field Job: ${meta.poNumber || o.workflowRunId || 'Unknown'}`,
-            description: jobAboutLine(meta.description, meta.location, o.body),
+            title: o.title || fieldJobCopy(meta, o.workflowRunId || meta.workflowRunId).title,
+            description: meta.jobAbout || meta.jobWhere
+              ? [meta.jobAbout, meta.jobWhere].filter(Boolean).join('\n')
+              : jobAboutLine(meta.description, meta.location, o.body),
             module: 'field',
             flowType: 'WORKFLOW' as const,
             status: 'pending' as const,
@@ -2476,10 +2479,21 @@ export default function InboxPage() {
 
       const operationalType = operationalWorkflowTypes.find((workflowType) => ['ecommerce', 'education_fees', 'cash_counter', 'field_execution'].includes(workflowType));
       const operationalModule = operationalType ? (MODULE_BY_FEATURE[operationalType.toUpperCase()] ?? operationalType) : 'ecommerce';
-      const mappedExceptions: InboxItemData[] = exceptions.map((entry: any) => ({
+      const mappedExceptions: InboxItemData[] = exceptions.map((entry: any) => {
+        const payRef = String(entry.providerRef ?? entry.provider_ref ?? entry.id ?? '').trim();
+        const amount = Number(entry.paymentAmount ?? entry.payment_amount);
+        const amountWords = Number.isFinite(amount) && amount > 0 ? `${amount.toFixed(2)} ` : '';
+        const statusWords = String(entry.status || '').toLowerCase().replace(/_/g, ' ') || 'needs a check';
+        return {
         id: entry.providerRef ?? entry.provider_ref ?? entry.id,
-        title: entry.status ? `Exception: ${entry.status}` : 'Workflow exception',
-        description: 'Needs review in the activity and reconciliation views.',
+        title: entry.jobLabel
+          ? `Payment for ${entry.jobLabel}${amountWords ? ` · ${amountWords.trim()}` : ''} · ${statusWords}`
+          : payRef ? `Payment ${payRef} ${amountWords}· ${statusWords}` : `Payment ${statusWords}`,
+        description: entry.mismatchReason
+          ? `${entry.mismatchReason}. Check it in Money in.`
+          : entry.jobLabel
+            ? `For ${entry.jobLabel}. It is not matched to the job yet. Check it in Money in.`
+            : 'The payment has not been matched to a job or sale yet. Check it in Money in.',
         module: operationalModule,
         flowType: 'SYSTEM' as const,
         status: 'pending' as const,
@@ -2489,19 +2503,20 @@ export default function InboxPage() {
         itemType: 'workflow' as const,
         ownerOrgTenantId: activeOrgId || undefined,
         ownerDisplayName: activeOrgLabel || undefined,
-      }));
+        };
+      });
 
       const mappedFieldRuns: InboxItemData[] = fieldRuns.map((run: any) => {
         const stage = normalizeStage(run.output?.workflowStage || run.output?.stage || run.status || '');
         const workflowInput = run.output?.workflowInput || run.input || {};
-        const poRef = workflowInput.poNumber || workflowInput.reference || run.id;
+        const copy = fieldJobCopy(workflowInput, run.id);
         const location = workflowInput.location || 'Field site';
         const terminalStages = new Set(['RECONCILED', 'COMPLETED', 'CANCELLED', 'REVOKED']);
 
         return {
           id: `field-${run.id}`,
-          title: `Field Job: ${poRef}`,
-          description: jobAboutLine(workflowInput.description || workflowInput.notes, location === 'Field site' ? '' : location, ''),
+          title: copy.title,
+          description: copy.summary || jobAboutLine(workflowInput.description || workflowInput.notes, location === 'Field site' ? '' : location, ''),
           module: 'field',
           flowType: 'WORKFLOW' as const,
           status: terminalStages.has(stage) || String(run.status || '').toLowerCase() === 'completed' ? 'completed' : 'pending',
@@ -3558,17 +3573,23 @@ export default function InboxPage() {
       return;
     }
 
+    // Never open a job page without the organisation it belongs to: the page would have no
+    // organisation context and bounce the person away from it.
+    const jobOrgId = item.ownerOrgTenantId || item.actingOrgTenantId;
+    if (!jobOrgId) {
+      feedback.warn('This job card is not linked to its organisation yet. Refresh your inbox and try again.', { title: 'Job not linked' });
+      return;
+    }
+
     setActionLoading(true);
     const step = stepRequiredLabel(item);
     try {
-      if (item.ownerOrgTenantId) {
-        const switched = await ensureOrgContextForApproval(item.ownerOrgTenantId, item.ownerDisplayName || activeOrgLabel || undefined, 'job', {
-          title: item.title || getInboxDisplayTitle(item),
-          step,
-          explanation: fieldStepExplanation(step),
-        }, [runId]);
-        if (!switched) return;
-      }
+      const switched = await ensureOrgContextForApproval(jobOrgId, item.ownerDisplayName || activeOrgLabel || undefined, 'job', {
+        title: item.title || getInboxDisplayTitle(item),
+        step,
+        explanation: fieldStepExplanation(step),
+      }, [runId]);
+      if (!switched) return;
 
       const running = toRunningActionFromItem(item);
       if (running) upsertRunningAction(running);
@@ -3577,7 +3598,7 @@ export default function InboxPage() {
       blockScreen({ key: 'open-job', title: 'Opening the job…', detail: item.title || getInboxDisplayTitle(item) || 'Loading the job and its steps.' });
       setSelectedItem(null);
       setDecisionReason('');
-      await router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}${item.ownerOrgTenantId ? `&orgTenantId=${encodeURIComponent(item.ownerOrgTenantId)}` : ''}`);
+      await router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}&orgTenantId=${encodeURIComponent(jobOrgId)}`);
     } catch (err: any) {
       unblockScreen('open-job');
       feedback.fromError(err, { title: 'Could not open the job', retry: () => void handleOpenFieldRun(item) });

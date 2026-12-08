@@ -16556,6 +16556,10 @@
 					"mismatchReason": {
 						"type": "string"
 					},
+					"jobLabel": {
+						"type": "string",
+						"description": "The job this payment is for, named the way its inbox card names it (store, PO or client)."
+					},
 					"eventCount": {
 						"type": "number",
 						"format": "double"
@@ -39053,7 +39057,7 @@
 						}
 					}
 				},
-				"description": "Only the worker on the job closes it, after the after photos, with their staff card. This\nmoves a job still at the old work review on to that close; `needsStaffCard` says the staff\ncard share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin is refused.\nA store order then waits for the completion email (the attendance report), which marks it done.",
+				"description": "Only the worker on the job closes it, after the after photos, with their staff card. This\nmoves a job still at the old work review on to that close; `needsStaffCard` says the staff\ncard share (`proof/request` with `stage: acknowledgement`) is next. An owner or admin may close it\nwith their own staff card when the worker cannot; anyone else is refused.\nA store order then waits for the completion email (the attendance report), which marks it done.",
 				"tags": [
 					"Workflow Engine"
 				],
@@ -39298,132 +39302,6 @@
 						"application/json": {
 							"schema": {
 								"$ref": "#/components/schemas/ClientBillingInput"
-							}
-						}
-					}
-				}
-			}
-		},
-		"/workflows/runs/{runId}/invoice-email": {
-			"get": {
-				"operationId": "InvoiceEmailDraft",
-				"responses": {
-					"200": {
-						"description": "Ok",
-						"content": {
-							"application/json": {
-								"schema": {
-									"anyOf": [
-										{
-											"$ref": "#/components/schemas/InvoiceEmailDraft"
-										},
-										{
-											"properties": {
-												"error": {
-													"type": "string"
-												}
-											},
-											"required": [
-												"error"
-											],
-											"type": "object"
-										}
-									]
-								}
-							}
-						}
-					}
-				},
-				"description": "Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent.",
-				"tags": [
-					"Workflow Engine"
-				],
-				"security": [
-					{
-						"jwt": [
-							"tenant"
-						]
-					}
-				],
-				"parameters": [
-					{
-						"in": "path",
-						"name": "runId",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				]
-			},
-			"post": {
-				"operationId": "SendInvoiceEmail",
-				"responses": {
-					"200": {
-						"description": "Ok",
-						"content": {
-							"application/json": {
-								"schema": {
-									"anyOf": [
-										{
-											"allOf": [
-												{
-													"$ref": "#/components/schemas/InvoiceEmailRecord"
-												},
-												{
-													"properties": {
-														"alreadySent": {
-															"type": "boolean"
-														}
-													},
-													"type": "object"
-												}
-											]
-										},
-										{
-											"properties": {
-												"error": {
-													"type": "string"
-												}
-											},
-											"required": [
-												"error"
-											],
-											"type": "object"
-										}
-									]
-								}
-							}
-						}
-					}
-				},
-				"description": "Email the invoice, the purchase order and the evidence pack from the jobs mailbox. The office only.\nThe same `requestId` sends once.",
-				"tags": [
-					"Workflow Engine"
-				],
-				"security": [
-					{
-						"jwt": [
-							"tenant"
-						]
-					}
-				],
-				"parameters": [
-					{
-						"in": "path",
-						"name": "runId",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"required": true,
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/InvoiceEmailInput"
 							}
 						}
 					}
@@ -39881,6 +39759,79 @@
 						"required": false,
 						"schema": {
 							"$ref": "#/components/schemas/WorkflowAuditFormat"
+						}
+					}
+				]
+			}
+		},
+		"/workflows/runs/{runId}/files/{fileKey}": {
+			"get": {
+				"operationId": "GetRunFile",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"properties": {
+												"fileUri": {
+													"type": "string"
+												},
+												"fileKey": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"fileUri",
+												"fileKey"
+											],
+											"type": "object"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "One photo, signature or file of a job, for a screen that shows thumbnails as they arrive. `fileKey`\nis the id of a file added to a step, or a path the job list gave under `omittedFiles`\n(for example `evidenceBefore.photoUri`). Same access as the job itself.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "path",
+						"name": "fileKey",
+						"required": true,
+						"schema": {
+							"type": "string"
 						}
 					}
 				]

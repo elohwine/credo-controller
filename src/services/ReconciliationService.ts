@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'crypto'
+import { fieldJobInboxCopy } from '../config/fieldJobInboxCopy'
 
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { rootLogger } from '../utils/pinoLogger'
@@ -108,6 +109,8 @@ export interface ReconciliationStatusRecord {
   paymentAmount?: number
   settlementAmount?: number
   mismatchReason?: string
+  /** The job this payment is for, named the way its inbox card names it (store, PO or client). */
+  jobLabel?: string
   eventCount: number
   firstEventAt?: string
   lastEventAt?: string
@@ -855,19 +858,35 @@ export class ReconciliationService {
     params.push(limit)
 
     const rows = db.prepare(query).all(...params) as any[]
+    // A payment that is not matched still names its job: the job whose reference it carries (2026-12-08).
+    const jobByRef = db.prepare(
+      `SELECT id, input FROM workflow_runs
+       WHERE tenant_id = ? AND (json_extract(input, '$.reference') = ? OR json_extract(input, '$.requestId') = ?)
+       ORDER BY created_at DESC LIMIT 1`,
+    )
 
-    return rows.map((r) => ({
-      providerRef: r.provider_ref,
-      tenantId: r.tenant_id,
-      status: r.status,
-      paymentAmount: r.payment_amount,
-      settlementAmount: r.settlement_amount,
-      mismatchReason: r.mismatch_reason,
-      eventCount: r.event_count,
-      firstEventAt: r.first_event_at,
-      lastEventAt: r.last_event_at,
-      updatedAt: r.updated_at,
-    }))
+    return rows.map((r) => {
+      let jobLabel: string | undefined
+      try {
+        const run = jobByRef.get(r.tenant_id, r.provider_ref, r.provider_ref) as { id: string; input: string } | undefined
+        if (run) jobLabel = fieldJobInboxCopy(JSON.parse(run.input || '{}'), run.id).title
+      } catch {
+        jobLabel = undefined
+      }
+      return {
+        providerRef: r.provider_ref,
+        tenantId: r.tenant_id,
+        status: r.status,
+        paymentAmount: r.payment_amount,
+        settlementAmount: r.settlement_amount,
+        mismatchReason: r.mismatch_reason,
+        jobLabel,
+        eventCount: r.event_count,
+        firstEventAt: r.first_event_at,
+        lastEventAt: r.last_event_at,
+        updatedAt: r.updated_at,
+      }
+    })
   }
   /**
    * Get all reconciled (completed) transactions

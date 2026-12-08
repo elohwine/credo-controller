@@ -23,7 +23,7 @@ import {
   type FailedVisit,
 } from '../../../config/failedVisit'
 import { ATTENDANCE_CLOSE_BLOCK, attendanceReportOf, seesJobOffice } from '../../../config/stageAttachment'
-import { fieldJobCardBody, fieldJobInboxCopy } from '../../../config/fieldJobInboxCopy'
+import { fieldJobCardBody, fieldJobInboxCopy, fieldJobName } from '../../../config/fieldJobInboxCopy'
 import { StatusException } from '../../../errors'
 import { DatabaseManager } from '../../../persistence/DatabaseManager'
 import { workflowRepository } from '../../../persistence/WorkflowRepository'
@@ -334,8 +334,9 @@ function clientInvoiceOpen(context: WorkflowActionContext): boolean {
   return true
 }
 
+/** How a job is named in an inbox message: its store and PO, so the worker knows which job it is. */
 function jobRefOf(input: Record<string, any> | undefined, runId: string): string {
-  return String(input?.reference || input?.poNumber || runId)
+  return fieldJobName(input, runId)
 }
 
 /** Inbox card ids for one safety hold: the organisation's "look at this" and the worker's "resume". */
@@ -878,7 +879,7 @@ export class FieldExecutionActions {
    */
   private static notifyStagePerson(context: WorkflowActionContext, reason: string): void {
     if (!context.runId || !context.tenantId) return
-    const jobRef = context.input?.reference || context.input?.poNumber || context.runId
+    const jobRef = jobRefOf(context.input, context.runId)
     const jobCard = fieldJobInboxCopy(context.input, context.runId)
     try {
       const workerStages: Record<string, { action: string; label: string }> = {
