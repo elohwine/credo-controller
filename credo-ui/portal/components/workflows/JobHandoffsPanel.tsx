@@ -232,12 +232,14 @@ function HandoffInputs({ item, values, setValues }: {
  * Work this job led to (a quote for extra work, buying materials) and what it can start now.
  * Only what the organization allows for the current step is offered.
  */
-export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldChange }: {
+export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldChange, showClientPayment = true }: {
     runId: string;
     refreshKey?: string;
     onChanged?: () => void;
     /** Tells the parent whether the job is currently waiting on related work (so step buttons can be disabled). */
     onHoldChange?: (held: boolean) => void;
+    /** Client payment (what the client owes and has paid) is for the office only; a field worker does not see it. */
+    showClientPayment?: boolean;
 }) {
     const [view, setView] = useState<View | null>(null);
     const [openKey, setOpenKey] = useState<string | null>(null);
@@ -256,8 +258,9 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
 
     const backend = useContext(EnvContext).NEXT_PUBLIC_VC_REPO || '';
     const token = () => getOrgScopedToken() || getPreferredTenantToken();
+    const billing = showClientPayment ? view?.billing : undefined;
     const xeroLines = useXeroBooksLines(backend, token(), [
-        ...(view?.billing?.obligationIds || []),
+        ...(billing?.obligationIds || []),
         ...(view?.active || []).flatMap((link) => (link.finance?.obligationId ? [link.finance.obligationId] : [])),
     ]);
 
@@ -320,21 +323,21 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
     };
 
     const more = (view?.available || []).filter((item) => item.key !== MATERIALS_KEY);
-    if (!view || (more.length === 0 && view.active.length === 0 && !view.billing)) return null;
+    if (!view || (more.length === 0 && view.active.length === 0 && !billing)) return null;
 
     return (
         <Card withBorder radius="md">
             <Text fw={600} mb="xs">Related work</Text>
             <Stack gap="sm">
-                {view.billing && (
+                {billing && (
                     <Paper withBorder radius="sm" p="sm">
                         <Text size="sm" fw={600}>Client payment</Text>
                         <Text size="xs" c="dimmed">
-                            Owed {view.billing.currency} {view.billing.balanceDue.toLocaleString()} · Received {view.billing.currency} {view.billing.settledAmount.toLocaleString()}
-                            {view.billing.nextDueDate ? ` · Next due ${new Date(view.billing.nextDueDate).toLocaleDateString()}` : ''}
-                            {(view.billing.obligationIds || []).map((id) => xeroLines[id]).filter(Boolean).map((line) => ` · ${line}`).join('')}
+                            Owed {billing.currency} {billing.balanceDue.toLocaleString()} · Received {billing.currency} {billing.settledAmount.toLocaleString()}
+                            {billing.nextDueDate ? ` · Next due ${new Date(billing.nextDueDate).toLocaleDateString()}` : ''}
+                            {(billing.obligationIds || []).map((id) => xeroLines[id]).filter(Boolean).map((line) => ` · ${line}`).join('')}
                         </Text>
-                        {view.billing.paymentLinkId && <Button size="compact-xs" variant="subtle" mt={4} onClick={() => openBilling(runId, view.billing?.paymentLinkId)}>Open client billing</Button>}
+                        {billing.paymentLinkId && <Button size="compact-xs" variant="subtle" mt={4} onClick={() => openBilling(runId, billing?.paymentLinkId)}>Open client billing</Button>}
                     </Paper>
                 )}
                 {view.waitingFor.length > 0 && (

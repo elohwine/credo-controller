@@ -1026,6 +1026,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 refreshKey={`${job?.status}:${pauseReason}:${String(job?.updatedAt || '')}`}
                 onChanged={onRefresh}
                 onHoldChange={setHeld}
+                showClientPayment={jobOffice}
               />
             )}
 

@@ -211,13 +211,15 @@ function HandoffInputs({ item, values, setValues }: {
  * Opening a child on "Where this fits" goes to that child's own tab (Purchases, or Money out for
  * an order / supplier bill), the same as the website; the back button returns to the job.
  */
-export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldChange, onOpenBilling }: {
+export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldChange, onOpenBilling, showClientPayment = true }: {
   runId: string;
   refreshKey?: string;
   onChanged?: () => void;
   /** Tells the parent whether the job is currently waiting on related work (so step buttons can be disabled). */
   onHoldChange?: (held: boolean) => void;
   onOpenBilling?: () => void;
+  /** Client payment (what the client owes and has paid) is for the office only; a field worker does not see it. */
+  showClientPayment?: boolean;
 }) {
   const [view, setView] = useState<View | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -237,8 +239,9 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
     const token = getPreferredToken();
     return token ? { Authorization: `Bearer ${token}` } : undefined;
   };
+  const billing = showClientPayment ? view?.billing : undefined;
   const xeroLines = useXeroBooksLines(resolveMobileApiBaseUrl(), getPreferredToken(), [
-    ...(view?.billing?.obligationIds || []),
+    ...(billing?.obligationIds || []),
     ...(view?.active || []).flatMap((link) => (link.finance?.obligationId ? [link.finance.obligationId] : [])),
   ]);
 
@@ -294,21 +297,21 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
   };
 
   const more = (view?.available || []).filter((item) => item.key !== MATERIALS_KEY);
-  if (!view || (more.length === 0 && view.active.length === 0 && !view.billing)) return null;
+  if (!view || (more.length === 0 && view.active.length === 0 && !billing)) return null;
 
   return (
     <Paper id={`job-related-${runId}`} p="sm" radius="md" withBorder>
       <Stack gap="xs">
         <Text size="sm" fw={700}>Related work</Text>
-        {view.billing && (
+        {billing && (
           <Paper withBorder radius="sm" p="sm">
             <Text size="sm" fw={600}>Client payment</Text>
             <Text size="xs" c="dimmed">
-              Owed {view.billing.currency} {view.billing.balanceDue.toLocaleString()} · Received {view.billing.currency} {view.billing.settledAmount.toLocaleString()}
-              {view.billing.nextDueDate ? ` · Next due ${new Date(view.billing.nextDueDate).toLocaleDateString()}` : ''}
+              Owed {billing.currency} {billing.balanceDue.toLocaleString()} · Received {billing.currency} {billing.settledAmount.toLocaleString()}
+              {billing.nextDueDate ? ` · Next due ${new Date(billing.nextDueDate).toLocaleDateString()}` : ''}
             </Text>
-            {(view.billing.obligationIds || []).map((id) => xeroLines[id] ? <Text key={id} size="xs">{xeroLines[id]}</Text> : null)}
-            {view.billing.paymentLinkId && onOpenBilling && <Button size="compact-xs" variant="subtle" mt={4} onClick={onOpenBilling}>Open client billing</Button>}
+            {(billing.obligationIds || []).map((id) => xeroLines[id] ? <Text key={id} size="xs">{xeroLines[id]}</Text> : null)}
+            {billing.paymentLinkId && onOpenBilling && <Button size="compact-xs" variant="subtle" mt={4} onClick={onOpenBilling}>Open client billing</Button>}
           </Paper>
         )}
         {view.waitingFor.length > 0 && (

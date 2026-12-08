@@ -9409,7 +9409,7 @@ export default function FinancePage() {
                     title: 'WORKFLOW ACTIONS',
                     content: (
                       <>
-                        {run.output?.clientBill && run.output.clientBill.kind !== 'quote' && (
+                        {seesJobOffice(myRole) && run.output?.clientBill && run.output.clientBill.kind !== 'quote' && (
                           <Button
                             mb="sm"
                             variant="light"
@@ -9714,6 +9714,7 @@ export default function FinancePage() {
                             onChanged={() => void fetchFieldRuns()}
                             onHoldChange={(held) => markRunHeld(String(run.id), held)}
                             onOpenBilling={() => void openClientBilling(run)}
+                            showClientPayment={seesJobOffice(myRole)}
                           />
                         )}
                         {isTerminal && (
