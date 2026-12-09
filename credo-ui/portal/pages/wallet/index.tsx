@@ -56,7 +56,7 @@ import RecordCheckPanel from '@/components/records/RecordCheckPanel';
 import BrandedDocumentView from '@/components/documents/BrandedDocumentView';
 import { DOCUMENT_TITLES, documentFromClaims, documentKindOf } from '@/lib/brandedDocument';
 import { clearStoredOrganizationContext, getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext';
-import { sharePurposeLine } from '@/components/finance/financeStages';
+import { shareWithLines } from '@/components/finance/financeStages';
 import {
     RECORD_SECTION_LABELS, RECORD_SECTION_ORDER, recordCardTitle, recordSectionOf, type RecordSectionKey,
 } from '@/lib/workflowCapabilities';
@@ -1004,14 +1004,29 @@ export default function WalletPage() {
                             <Stack gap="sm">
                                 {(() => {
                                     const fromMatch = approvalMatches.map((match) => String((match as { purpose?: string })?.purpose || '').trim()).find(Boolean);
-                                    const line = fromMatch || sharePurposeLine({
+                                    const withName = approvalMatches.map((match) => String((match as { sharedWith?: string })?.sharedWith || '').trim()).find(Boolean)
+                                        || queryValue(router.query.orgName);
+                                    const lines = shareWithLines({
+                                        orgName: withName,
                                         mode: queryValue(router.query.mode) || presentationMode,
-                                        purpose: queryValue(router.query.purpose),
+                                        purpose: fromMatch || queryValue(router.query.purpose),
                                         reference: queryValue(router.query.reference),
                                         amount: queryValue(router.query.amount),
                                         currency: queryValue(router.query.currency),
+                                        stage: proofStage,
                                     });
-                                    return line ? <Text fw={600}>{line}</Text> : null;
+                                    return (
+                                        <Paper withBorder radius="md" p="md" data-testid="share-with">
+                                            <Text size="xs" c="dimmed">Who receives this</Text>
+                                            <Text fw={700}>{lines.who.charAt(0).toUpperCase() + lines.who.slice(1)}</Text>
+                                            {lines.why && (
+                                                <>
+                                                    <Text size="xs" c="dimmed" mt="xs">What it is for</Text>
+                                                    <Text fw={600} size="sm">{lines.why}</Text>
+                                                </>
+                                            )}
+                                        </Paper>
+                                    );
                                 })()}
                                 {approvalMatches.map((match, index) => {
                                     const cred = parseCredentialSummary(match);

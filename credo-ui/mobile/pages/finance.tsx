@@ -301,7 +301,7 @@ import {
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
-import { AttendanceReportStep, PdfThumb, PoQrCode, type PdfSource } from '../../shared/FileViewer'
+import { AttendanceReportStep, PdfThumb, PoQrCode, ViewerFrame, type PdfSource } from '../../shared/FileViewer'
 import { openDataUrlFile } from '../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
@@ -1678,19 +1678,20 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
 
 /** Staff-card steps: the worker closes the job; the money person releases the payout. */
 type FieldProofStage = 'acknowledgement' | 'payout'
-const FIELD_PROOF_COPY: Record<FieldProofStage, { title: string; description: string; done: string }> = {
-  acknowledgement: {
-    title: 'Close this job',
-    description:
-      'Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.',
-    done: 'Job closed. It now waits for the completion email.',
-  },
-  payout: {
-    title: 'Release worker payout',
-    description:
-      'Review what your wallet will share, then confirm you are the person chosen to release the worker payout for this job.',
-    done: 'Payment released. The job is being closed.',
-  },
+/** The sheet names who receives the card, so the person knows before they review it. */
+function fieldProofCopy(stage: FieldProofStage, org?: string): { title: string; description: string; done: string } {
+  const who = String(org || '').trim() || 'your organisation'
+  return stage === 'acknowledgement'
+    ? {
+        title: 'Close this job',
+        description: `You are sharing your staff card with ${who}, to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.`,
+        done: 'Job closed. It now waits for the completion email.',
+      }
+    : {
+        title: 'Release worker payout',
+        description: `You are sharing your role card with ${who}, to confirm you are the person chosen to release the worker payout for this job.`,
+        done: 'Payment released. The job is being closed.',
+      }
 }
 
 /** The signed-in person's user id (same claim on personal and organization tokens). */
@@ -2261,6 +2262,7 @@ export default function FinancePage() {
   const [cpSiteBusy, setCpSiteBusy] = useState(false)
   // The organisation's note when it marks a safety hold resolved.
   const [holdResolveNote, setHoldResolveNote] = useState('')
+  const [resolveHold, setResolveHold] = useState<{ runId: string; holdId: string } | null>(null)
   const [fieldProofStage, setFieldProofStage] = useState<FieldProofStage | null>(null)
   const [fieldProofRunId, setFieldProofRunId] = useState<string | null>(null)
   const [fieldProofRequest, setFieldProofRequest] = useState<{
@@ -4681,6 +4683,7 @@ export default function FinancePage() {
       mode: fieldProofStage === 'payout' ? 'field-payout' : 'field-signoff',
       workflowRunId: fieldProofRunId,
       stage: fieldProofStage,
+      ...(getActiveOrgLabel() ? { orgName: String(getActiveOrgLabel()) } : {}),
       ...(fieldProofRequest.purposeLine ? { purpose: fieldProofRequest.purposeLine } : {}),
     })
     const orgId = getActiveOrgId()
@@ -9509,30 +9512,17 @@ export default function FinancePage() {
                                       </Stack>
                                     </Group>
                                     {canResolveHold && activeHold.id && (
-                                      <Stack gap="xs" mt="sm">
-                                        <Text size="xs" c="dimmed">
-                                          {SAFETY_HOLD_COPY.resolveHelp}
-                                        </Text>
-                                        <Textarea
-                                          label={SAFETY_HOLD_COPY.resolveNoteLabel}
-                                          size="xs"
-                                          placeholder="For example: site electrician isolated the supply at 14:10"
-                                          value={holdResolveNote}
-                                          onChange={(e) => setHoldResolveNote(e.currentTarget.value)}
-                                        />
-                                        <Button
-                                          size="xs"
-                                          color="blue"
-                                          variant="light"
-                                          loading={feptActionLoading}
-                                          disabled={!holdResolveNote.trim()}
-                                          onClick={() =>
-                                            void handleResolveSafetyHold(String(run.id), String(activeHold.id))
-                                          }
-                                        >
-                                          {SAFETY_HOLD_COPY.resolveButton}
-                                        </Button>
-                                      </Stack>
+                                      <Button
+                                        size="md"
+                                        mt="sm"
+                                        color="blue"
+                                        variant="light"
+                                        radius="xl"
+                                        style={{ minHeight: 48 }}
+                                        onClick={() => setResolveHold({ runId: String(run.id), holdId: String(activeHold.id) })}
+                                      >
+                                        {SAFETY_HOLD_COPY.resolveButton}
+                                      </Button>
                                     )}
                                   </Alert>
                                 )
@@ -9756,6 +9746,9 @@ export default function FinancePage() {
                                 // The worker closes it. An owner or admin may close it with their own staff card when
                                 // the worker cannot, so no job stays stuck. Anyone else waits.
                                 const canClose = isWorker || isOrgAdmin
+                                const closeLabel = isWorker
+                                  ? 'Close job with your staff card'
+                                  : 'Close job for the worker with your staff card'
                                 return (
                                   <AttendanceReportStep
                                     report={attendance}
@@ -9765,6 +9758,7 @@ export default function FinancePage() {
                                     busy={attendanceBusy}
                                     doneByName={workerName === 'the worker' ? undefined : workerName}
                                     closeOnTick={canClose && !stepsHeld}
+                                    ctaLabel={closeLabel}
                                     onTick={(done) =>
                                       void handleAttendanceTick(
                                         String(run.id),
@@ -9788,7 +9782,7 @@ export default function FinancePage() {
                                           disabled={stepsHeld || (attendance.tickRequired && !attendance.done)}
                                           onClick={() => void handleCloseFieldRun(String(run.id), pauseReason)}
                                         >
-                                          {isWorker ? 'Close job with your staff card' : 'Close job for the worker with your staff card'}
+                                          {closeLabel}
                                         </Button>
                                       ) : undefined
                                     }
@@ -10556,6 +10550,41 @@ export default function FinancePage() {
               onOpenInApp={handleOpenReleaseInApp}
             />
 
+            <ViewerFrame
+              opened={Boolean(resolveHold)}
+              onClose={() => setResolveHold(null)}
+              title="Resolve the safety issue"
+              surface="phone"
+            >
+              <Stack gap="sm">
+                <Text size="sm" c="dimmed">
+                  {SAFETY_HOLD_COPY.resolveHelp}
+                </Text>
+                <Textarea
+                  label={SAFETY_HOLD_COPY.resolveNoteLabel}
+                  placeholder="For example: site electrician isolated the supply at 14:10"
+                  value={holdResolveNote}
+                  onChange={(e) => setHoldResolveNote(e.currentTarget.value)}
+                  autosize
+                  minRows={3}
+                />
+                <Button
+                  fullWidth
+                  radius="xl"
+                  color="blue"
+                  style={{ minHeight: 48 }}
+                  loading={feptActionLoading}
+                  disabled={!holdResolveNote.trim()}
+                  onClick={async () => {
+                    if (resolveHold) await handleResolveSafetyHold(resolveHold.runId, resolveHold.holdId)
+                    setResolveHold(null)
+                  }}
+                >
+                  {SAFETY_HOLD_COPY.resolveButton}
+                </Button>
+              </Stack>
+            </ViewerFrame>
+
             <VPActionModal
               opened={Boolean(fieldProofStage)}
               onClose={() => {
@@ -10563,8 +10592,8 @@ export default function FinancePage() {
                 setFieldProofRunId(null)
                 setFieldProofRequest(null)
               }}
-              title={fieldProofStage ? FIELD_PROOF_COPY[fieldProofStage].title : ''}
-              description={fieldProofStage ? FIELD_PROOF_COPY[fieldProofStage].description : ''}
+              title={fieldProofStage ? fieldProofCopy(fieldProofStage, getActiveOrgLabel() || undefined).title : ''}
+              description={fieldProofStage ? fieldProofCopy(fieldProofStage, getActiveOrgLabel() || undefined).description : ''}
               requestUrl={fieldProofRequest?.presentationRequestUrl || null}
               creatingRequest={fieldProofCreating}
               onOpenInApp={openFieldProofInApp}

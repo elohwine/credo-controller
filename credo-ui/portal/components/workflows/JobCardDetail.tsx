@@ -116,7 +116,7 @@ import {
   type StageAttachmentPurpose,
 } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
-import { AttendanceReportStep, PdfThumb, PoQrCode } from '../../../shared/FileViewer'
+import { AttendanceReportStep, PdfThumb, PoQrCode, ViewerFrame } from '../../../shared/FileViewer'
 import { openDataUrlFile } from '../../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../../shared/pdfPages'
 import { glowOnce } from '../../../shared/GuidedTour'
@@ -135,17 +135,18 @@ const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
 
 type ProofStage = 'acknowledgement' | 'payout'
 
-const PROOF_COPY: Record<ProofStage, { title: string; description: string }> = {
-  acknowledgement: {
-    title: 'Close this job',
-    description:
-      'Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.',
-  },
-  payout: {
-    title: 'Release worker payout',
-    description:
-      'Review what your wallet will share, then confirm you are the person chosen to release the worker payout for this job.',
-  },
+/** The dialog names who receives the card, so the person knows before they review it. */
+function proofCopy(stage: ProofStage, org?: string): { title: string; description: string } {
+  const who = String(org || '').trim() || 'your organisation'
+  return stage === 'acknowledgement'
+    ? {
+        title: 'Close this job',
+        description: `You are sharing your staff card with ${who}, to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.`,
+      }
+    : {
+        title: 'Release worker payout',
+        description: `You are sharing your role card with ${who}, to confirm you are the person chosen to release the worker payout for this job.`,
+      }
 }
 
 /** Records issued by this job, in plain words. */
@@ -180,6 +181,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [submitting, setSubmitting] = useState(false)
   const [attendanceBusy, setAttendanceBusy] = useState(false)
   const [reassigning, setReassigning] = useState(false)
+  const [resolveHoldId, setResolveHoldId] = useState<string | null>(null)
   const [nextAssignee, setNextAssignee] = useState<string | null>(null)
   const [reassignError, setReassignError] = useState<string | null>(null)
   const [members, setMembers] = useState<TeamMember[]>([])
@@ -692,6 +694,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   // One card for the close: the code from the purchase order, the order itself, the code as text to copy, the worker's
   // tick and the staff-card close. It sits under Next step at the top of the job and on the sign-off row, and ticking
   // opens the staff card at once, so nobody scrolls to tick and back up to close.
+  const closeLabel =
+    assigneeId === currentUserId ? 'Close job with your staff card' : 'Close job for the worker with your staff card'
   const closeStepCard =
     job?.status === 'paused' &&
     (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') ? (
@@ -703,6 +707,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                           busy={attendanceBusy}
                           doneByName={workerName}
                           closeOnTick={canCloseJob && !held}
+                          ctaLabel={closeLabel}
                           onTick={(done) => void handleAttendanceTick(done, canCloseJob && !held)}
                           poSource={poSources[0]}
                           notify={notify}
@@ -715,9 +720,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                                 disabled={held || attendanceBlocksClose}
                                 onClick={() => void handleCloseJob()}
                               >
-                                {assigneeId === currentUserId
-                                  ? 'Close job with your staff card'
-                                  : 'Close job for the worker with your staff card'}
+                                {closeLabel}
                               </Button>
                             ) : undefined
                           }
@@ -1130,28 +1133,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                           </Stack>
                         </Group>
                         {canResolve && (
-                          <Stack gap="xs" mt="sm">
-                            <Text size="xs" c="dimmed">
-                              {SAFETY_HOLD_COPY.resolveHelp}
-                            </Text>
-                            <Textarea
-                              label={SAFETY_HOLD_COPY.resolveNoteLabel}
-                              size="xs"
-                              placeholder="For example: site electrician isolated the supply at 14:10"
-                              value={holdResolveNote}
-                              onChange={(e) => setHoldResolveNote(e.currentTarget.value)}
-                            />
-                            <Button
-                              size="xs"
-                              color="blue"
-                              variant="light"
-                              loading={submitting}
-                              disabled={!holdResolveNote.trim()}
-                              onClick={() => void handleResolveSafetyHold(String(hold.id))}
-                            >
-                              {SAFETY_HOLD_COPY.resolveButton}
-                            </Button>
-                          </Stack>
+                          <Button
+                            size="xs"
+                            mt="sm"
+                            color="blue"
+                            variant="light"
+                            radius="xl"
+                            onClick={() => setResolveHoldId(String(hold.id))}
+                          >
+                            {SAFETY_HOLD_COPY.resolveButton}
+                          </Button>
                         )}
                       </Alert>
                     )
@@ -1710,6 +1701,40 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         />
       )}
 
+      <ViewerFrame
+        opened={Boolean(resolveHoldId)}
+        onClose={() => setResolveHoldId(null)}
+        title="Resolve the safety issue"
+        surface="portal"
+      >
+        <Stack gap="sm">
+          <Text size="sm" c="dimmed">
+            {SAFETY_HOLD_COPY.resolveHelp}
+          </Text>
+          <Textarea
+            label={SAFETY_HOLD_COPY.resolveNoteLabel}
+            placeholder="For example: site electrician isolated the supply at 14:10"
+            value={holdResolveNote}
+            onChange={(e) => setHoldResolveNote(e.currentTarget.value)}
+            autosize
+            minRows={3}
+          />
+          <Button
+            fullWidth
+            radius="xl"
+            color="blue"
+            loading={submitting}
+            disabled={!holdResolveNote.trim()}
+            onClick={async () => {
+              if (resolveHoldId) await handleResolveSafetyHold(resolveHoldId)
+              setResolveHoldId(null)
+            }}
+          >
+            {SAFETY_HOLD_COPY.resolveButton}
+          </Button>
+        </Stack>
+      </ViewerFrame>
+
       {proofStage && (
         <StageProofModal
           opened={Boolean(proofStage)}
@@ -1718,14 +1743,15 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             setProofRequest(null)
             setProofError(null)
           }}
-          title={PROOF_COPY[proofStage].title}
-          description={PROOF_COPY[proofStage].description}
+          title={proofCopy(proofStage, readActiveOrganization()?.name).title}
+          description={proofCopy(proofStage, readActiveOrganization()?.name).description}
           requestUrl={proofRequest?.presentationRequestUrl || null}
           requestId={proofRequest?.requestId || null}
           review={{
             workflowRunId: String(job?.id || ''),
             proofStage,
             orgTenantId: String(readActiveOrganization()?.orgTenantId || ''),
+            orgName: String(readActiveOrganization()?.name || ''),
           }}
           creating={proofCreating}
           error={proofError}

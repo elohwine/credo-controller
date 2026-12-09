@@ -1433,6 +1433,7 @@ export class WalletController extends Controller {
           const seen = new Set<string>()
           const matched: any[] = []
           const purpose = purposeLineFromResolvedRequest(resolved)
+          const sharedWith = organisationNameOf(requestedOrgTenantId)
           for (const candidate of presentable.kept) {
             const id = String(candidate.record?.id || '')
             if (!id || seen.has(id)) continue
@@ -1446,6 +1447,7 @@ export class WalletController extends Controller {
               selective,
               orgName: organisationNameOf(candidate.orgTenantId),
             })
+            const sharedWithName = sharedWith || organisationNameOf(candidate.orgTenantId)
             matched.push({
               id,
               type: shared.type || candidate.types[0],
@@ -1458,6 +1460,8 @@ export class WalletController extends Controller {
               selective,
               parsedDocument: null,
               disclosures: null,
+              // Who receives the details: the organisation that asked, by name (never an id).
+              ...(sharedWithName ? { sharedWith: sharedWithName } : {}),
               ...(purpose ? { purpose } : {}),
             })
           }
@@ -1530,8 +1534,10 @@ export class WalletController extends Controller {
             selective: false,
             orgName: organisationNameOf(item.claims?.orgTenantId),
           })
+          const sharedWith = organisationNameOf(requestedOrgTenantId) || organisationNameOf(item.claims?.orgTenantId)
           return {
             ...item,
+            ...(sharedWith ? { sharedWith } : {}),
             withheld: {},
             sharedRows: rows.shared,
             withheldRows: [],

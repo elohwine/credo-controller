@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Box, Button, Center, Checkbox, CopyButton, Drawer, Group, Image, Loader, Modal, Paper, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core'
-import { IconExternalLink, IconFileText, IconQrcode } from '@tabler/icons-react'
+import { IconExternalLink, IconFileText, IconQrcode, IconWallet } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 
 import { fetchFileForOpen, openBase64File, openWithAnotherApp, saveBase64File, setInAppFileViewer, showFileInApp, type ShownFile } from './fileData'
@@ -32,7 +32,7 @@ function pdfDrawFailure(error: unknown): string {
 const FILE_TOO_SLOW_TO_SHOW = 'This file is taking too long to show. Try again.'
 
 /** A sheet on the phone, a dialog on the website. Same content on both. */
-function ViewerFrame({
+export function ViewerFrame({
   opened,
   onClose,
   title,
@@ -385,26 +385,7 @@ function PoQrImage({ text, surface }: { text: string; surface: Surface }) {
   )
 }
 
-/**
- * The contractor attendance report on the close step, the same on the website and the phone.
- * It shows the purchase order's code as the image (the one Photos shows), a way to open the form
- * inside the app when the code is a web address, and the worker's own tick. The worker cannot
- * close the job with their staff card until the tick is set. A code that is not a web address is
- * shown as text to copy, to be opened on another device; nobody is asked to scan on the same one.
- */
-export function AttendanceReportStep({
-  report,
-  surface,
-  canTick,
-  busy,
-  doneByName,
-  onTick,
-  poSource,
-  notify,
-  closeAction,
-  closeNote,
-  closeOnTick,
-}: {
+export type AttendanceReportStepProps = {
   report: AttendanceReportView
   surface: Surface
   /** The worker on this job, or an owner or admin ticking for them. Anyone else only sees the state. */
@@ -421,6 +402,92 @@ export function AttendanceReportStep({
   closeNote?: string
   /** Whoever ticking is for will close the job: the tick opens their staff card at once, as the last part of this step. */
   closeOnTick?: boolean
+  /** The words on the call to action for whoever closes the job. */
+  ctaLabel?: string
+}
+
+/**
+ * The close step on the job's page is one call to action, not a block of controls. The code from the purchase order, the
+ * order itself, the code as text to copy, the tick and the staff-card close are in a dialog (a bottom sheet on the phone)
+ * that the button opens. Ticking in the dialog closes it and opens the staff card for whoever closes the job.
+ */
+export function AttendanceReportStep(props: AttendanceReportStepProps) {
+  const { report, surface, closeAction, closeNote, closeOnTick, onTick, ctaLabel } = props
+  const [open, setOpen] = useState(false)
+  const phone = surface === 'phone'
+  // A job with no purchase order has nothing to review: its close button stays on the step.
+  if (!report.hasOrder) return <AttendanceReportBody {...props} />
+  const canClose = Boolean(closeAction)
+  return (
+    <Paper withBorder radius="md" p="md" data-testid="close-step-cta">
+      <Stack gap="sm">
+        <Group gap="xs">
+          <IconQrcode size={phone ? 24 : 20} />
+          <Text size="sm" fw={500}>
+            Contractor attendance report
+          </Text>
+        </Group>
+        <Text size="sm" c="dimmed">
+          {report.done
+            ? 'The contractor attendance report is ticked as completed.'
+            : canClose
+              ? 'Review the report and tick it to close the job.'
+              : 'The worker ticks the report, then closes the job.'}
+        </Text>
+        <Button
+          color="teal"
+          radius="xl"
+          mih={phone ? 48 : undefined}
+          leftSection={<IconWallet size={phone ? 24 : 16} />}
+          onClick={() => setOpen(true)}
+        >
+          {canClose ? ctaLabel || 'Close job with your staff card' : 'Review the attendance report'}
+        </Button>
+        {!canClose && closeNote && (
+          <Text size="sm" c="dimmed">
+            {closeNote}
+          </Text>
+        )}
+      </Stack>
+      <ViewerFrame opened={open} onClose={() => setOpen(false)} title="Close the job" surface={surface}>
+        <AttendanceReportBody
+          {...props}
+          bare
+          onTick={(done) => {
+            onTick?.(done)
+            // Ticking is the last thing before the staff card, which opens on its own: the dialog steps aside.
+            if (done && closeOnTick) setOpen(false)
+          }}
+          closeAction={closeAction ? <Box onClick={() => setOpen(false)}>{closeAction}</Box> : undefined}
+        />
+      </ViewerFrame>
+    </Paper>
+  )
+}
+
+/**
+ * The contractor attendance report on the close step, the same on the website and the phone.
+ * It shows the purchase order's code as the image (the one Photos shows), a way to open the form
+ * inside the app when the code is a web address, and the worker's own tick. The worker cannot
+ * close the job with their staff card until the tick is set. A code that is not a web address is
+ * shown as text to copy, to be opened on another device; nobody is asked to scan on the same one.
+ */
+function AttendanceReportBody({
+  report,
+  surface,
+  canTick,
+  busy,
+  doneByName,
+  onTick,
+  poSource,
+  notify,
+  closeAction,
+  closeNote,
+  closeOnTick,
+  bare,
+}: AttendanceReportStepProps & {
+  /** Inside the dialog: no box of its own. */
+  bare?: boolean
 }) {
   const [pageOpen, setPageOpen] = useState(false)
   const phone = surface === 'phone'
@@ -438,7 +505,7 @@ export function AttendanceReportStep({
   // A job with no purchase order has no report to tick, but it still closes here.
   if (!report.hasOrder) {
     return closeBlock ? (
-      <Paper withBorder radius="md" p="md">
+      <Paper withBorder={!bare} radius="md" p={bare ? 0 : 'md'} bg={bare ? 'transparent' : undefined}>
         <Stack gap="sm">
           <Text size="sm" fw={500}>
             Close the job
@@ -458,7 +525,7 @@ export function AttendanceReportStep({
   )
   if (!report.code) {
     return (
-      <Paper withBorder radius="md" p="md">
+      <Paper withBorder={!bare} radius="md" p={bare ? 0 : 'md'} bg={bare ? 'transparent' : undefined}>
         <Stack gap="xs">
           {heading}
           <Text size="sm" c="dimmed">
@@ -476,7 +543,7 @@ export function AttendanceReportStep({
       ? doneAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
       : ''
   return (
-    <Paper withBorder radius="md" p="md">
+    <Paper withBorder={!bare} radius="md" p={bare ? 0 : 'md'} bg={bare ? 'transparent' : undefined}>
       <Stack gap="sm">
         {heading}
         <Text size="sm">Complete the contractor attendance report before you close the job.</Text>

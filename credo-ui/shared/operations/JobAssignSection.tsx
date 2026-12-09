@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Group, Modal, Select, Stack, Text } from '@mantine/core'
 import { IconAlertCircle, IconUser, IconUsers } from '@tabler/icons-react'
+import { ViewerFrame } from '../FileViewer'
 
 export const UNASSIGN_JOB_WORKER = '__unassign_job_worker__'
+
+const ASSIGN_MOVE_HELP =
+  'Only active members who completed their invitation are listed, and Not assigned takes the worker off. The job card moves with the van they drive; the current step stays where it is.'
 
 /**
  * "Who does this job" at the top of a job, on the website and the phone. Everyone who opens the job
@@ -46,6 +50,20 @@ export function JobAssignSection({
   phone?: boolean
 }) {
   const [confirming, setConfirming] = useState(false)
+  const [open, setOpen] = useState(false)
+  const submitted = useRef(false)
+  const surface = phone ? 'phone' : 'portal'
+  // The dialog closes by itself once the move went through; a failure keeps it open with the reason.
+  useEffect(() => {
+    if (submitted.current && !loading) {
+      submitted.current = false
+      if (!error) setOpen(false)
+    }
+  }, [loading, error])
+  const submit = () => {
+    submitted.current = true
+    onSubmit()
+  }
   const target = phone ? { minHeight: 48 } : undefined
   const canUnassign = Boolean(currentName) && !firstAssignment
   const choices = canUnassign ? [{ value: UNASSIGN_JOB_WORKER, label: 'Not assigned' }, ...options] : options
@@ -74,63 +92,80 @@ export function JobAssignSection({
 
   return (
     <Card withBorder radius="md" padding="md" data-testid="job-assign-section">
-      <Stack gap="sm">
+      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
         {heading}
-        <Select
-          label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
-          placeholder="Choose a team member"
-          description={
-            removingAssignment
-              ? `${who} loses this job and its card, and any job record they were sent is withdrawn. The job goes back to the office as not assigned.`
-              : firstAssignment
-                ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
-                : 'Only active members who completed their invitation are listed, and Not assigned takes the worker off. The job card moves with the van they drive; the current step stays where it is.'
-          }
-          data={choices}
-          value={value}
-          onChange={onChange}
-          searchable
-          nothingFoundMessage="No enrolled members found"
-          disabled={Boolean(loadError) || disabled}
-          size={phone ? 'md' : 'sm'}
-          styles={phone ? { input: { minHeight: 48 } } : undefined}
-          comboboxProps={{ withinPortal: true }}
-        />
-        {loadError && (
-          <Alert color="red" icon={<IconAlertCircle size={16} />}>
-            <Text size="sm">{loadError}</Text>
-            {onRetryLoad && (
-              <Button variant="light" size="xs" mt="xs" radius="xl" style={target} onClick={onRetryLoad}>
-                Retry loading team
-              </Button>
-            )}
-          </Alert>
-        )}
-        {error && (
-          <Alert color="red" icon={<IconAlertCircle size={16} />} title="Could not move this job">
-            <Text size="sm">{error}</Text>
-          </Alert>
-        )}
         <Button
-          fullWidth
           radius="xl"
           variant="light"
-          color={removingAssignment ? 'red' : undefined}
           leftSection={<IconUsers size={phone ? 24 : 16} />}
-          loading={loading}
-          disabled={!value || Boolean(loadError) || disabled}
-          onClick={() => (removingAssignment ? setConfirming(true) : onSubmit())}
+          onClick={() => setOpen(true)}
           style={target}
+          data-testid="job-assign-open"
         >
-          {removingAssignment ? 'Take them off this job' : firstAssignment ? 'Give them the job' : 'Move job'}
+          {firstAssignment ? 'Choose a worker' : 'Change worker'}
         </Button>
-      </Stack>
+      </Group>
+      <ViewerFrame opened={open} onClose={() => setOpen(false)} title="Who does this job" surface={surface}>
+        <Stack gap="sm">
+          <Text size="sm" c="dimmed">
+            {currentName ? `Now: ${currentName}` : 'Not assigned'}
+          </Text>
+          <Select
+            label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
+            placeholder="Choose a team member"
+            description={
+              removingAssignment
+                ? `${who} loses this job and its card, and any job record they were sent is withdrawn. The job goes back to the office as not assigned.`
+                : firstAssignment
+                  ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
+                  : ASSIGN_MOVE_HELP
+            }
+            data={choices}
+            value={value}
+            onChange={onChange}
+            searchable
+            nothingFoundMessage="No enrolled members found"
+            disabled={Boolean(loadError) || disabled}
+            size={phone ? 'md' : 'sm'}
+            styles={phone ? { input: { minHeight: 48 } } : undefined}
+            comboboxProps={{ withinPortal: true, zIndex: 2600 }}
+          />
+          {loadError && (
+            <Alert color="red" icon={<IconAlertCircle size={16} />}>
+              <Text size="sm">{loadError}</Text>
+              {onRetryLoad && (
+                <Button variant="light" size="xs" mt="xs" radius="xl" style={target} onClick={onRetryLoad}>
+                  Retry loading team
+                </Button>
+              )}
+            </Alert>
+          )}
+          {error && (
+            <Alert color="red" icon={<IconAlertCircle size={16} />} title="Could not move this job">
+              <Text size="sm">{error}</Text>
+            </Alert>
+          )}
+          <Button
+            fullWidth
+            radius="xl"
+            variant="light"
+            color={removingAssignment ? 'red' : undefined}
+            leftSection={<IconUsers size={phone ? 24 : 16} />}
+            loading={loading}
+            disabled={!value || Boolean(loadError) || disabled}
+            onClick={() => (removingAssignment ? setConfirming(true) : submit())}
+            style={target}
+          >
+            {removingAssignment ? 'Take them off this job' : firstAssignment ? 'Give them the job' : 'Move job'}
+          </Button>
+        </Stack>
+      </ViewerFrame>
       <Modal
         opened={confirming}
         onClose={() => setConfirming(false)}
         centered
         title={`Take ${who} off this job?`}
-        zIndex={1000}
+        zIndex={2700}
       >
         <Stack gap="md">
           <Text size="sm">
@@ -148,7 +183,7 @@ export function JobAssignSection({
               loading={loading}
               onClick={() => {
                 setConfirming(false)
-                onSubmit()
+                submit()
               }}
             >
               Take them off

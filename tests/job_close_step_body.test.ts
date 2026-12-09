@@ -58,6 +58,30 @@ describe('the worker close step shows the attendance report body', () => {
     expect(step).toMatch(/<CopyButton value=\{report\.code\}>/)
   })
 
+  test('the page shows one call to action; the code, order, copy text, tick and close are in a dialog it opens (2026-12-09)', () => {
+    const wrapper = body.slice(body.indexOf('export function AttendanceReportStep('), body.indexOf('function AttendanceReportBody('))
+    // The call to action opens a dialog (a sheet on the phone) through the shared frame.
+    expect(wrapper).toContain('data-testid="close-step-cta"')
+    expect(wrapper).toContain('<ViewerFrame opened={open}')
+    expect(wrapper).toContain('<AttendanceReportBody')
+    expect(wrapper).toContain('bare')
+    // The controls are in the body, not in the call to action.
+    expect(wrapper).not.toContain('<PoQrImage')
+    expect(wrapper).not.toContain('<Checkbox')
+    expect(wrapper).not.toContain('<CopyButton')
+    const dialogBody = body.slice(body.indexOf('function AttendanceReportBody('))
+    expect(dialogBody).toContain('<PoQrImage text={report.code}')
+    expect(dialogBody).toContain('<PdfThumb source={poSource}')
+    expect(dialogBody).toContain('<CopyButton value={report.code}>')
+    expect(dialogBody).toContain('<Checkbox')
+    // Ticking closes the dialog as the staff card opens; pressing the close button closes it too.
+    expect(wrapper).toContain('if (done && closeOnTick) setOpen(false)')
+    expect(wrapper).toContain('<Box onClick={() => setOpen(false)}>{closeAction}</Box>')
+    // The call to action carries the same words as the close button, written once on each app.
+    expect(portal).toContain('ctaLabel={closeLabel}')
+    expect(phone).toContain('ctaLabel={closeLabel}')
+  })
+
   test('the close button is on the step itself, one copy, with the purchase order beside the code (2026-12-08)', () => {
     const step = body.slice(body.indexOf('export function AttendanceReportStep'))
     expect(step).toContain('<PdfThumb source={poSource}')

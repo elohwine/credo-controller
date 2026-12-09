@@ -26,7 +26,7 @@ import {
 } from '@/lib/auth';
 import { plainStep } from '@/lib/format';
 import { formatTxnTime } from '@/lib/inboxAttention';
-import { sharePurposeLine } from '@/lib/uxCopy';
+import { shareWithLines } from '@/lib/uxCopy';
 import { removeRunningProofResume } from '@/lib/runningActions';
 import { requireSensitiveOrgReauth } from '@/lib/offline/localReauth';
 import { confirmWithDevice } from '@/lib/deviceTrust';
@@ -1299,27 +1299,32 @@ export default function PresentPage() {
                                 <>
                                     {(() => {
                                         const fromMatch = matches.map((match) => String(match?.purpose || '').trim()).find(Boolean);
-                                        const line = fromMatch || sharePurposeLine({
+                                        const withName = matches.map((match) => String(match?.sharedWith || '').trim()).find(Boolean)
+                                            || requesterName(queryValue(router.query.orgName), presentationRequestUrl, queryValue(router.query.orgTenantId));
+                                        const lines = shareWithLines({
+                                            orgName: withName,
                                             mode: currentMode,
-                                            purpose: queryValue(router.query.purpose),
+                                            purpose: fromMatch || queryValue(router.query.purpose),
                                             reference: queryValue(router.query.reference),
                                             amount: queryValue(router.query.amount),
                                             currency: queryValue(router.query.currency),
+                                            stage: queryValue(router.query.stage),
                                         });
-                                        return line ? <Text fw={600}>{line}</Text> : null;
-                                    })()}
-                                    {(() => {
-                                        const asker = requesterName(queryValue(router.query.orgName), presentationRequestUrl, queryValue(router.query.orgTenantId));
-                                        if (!asker) return null;
                                         return (
-                                            <Paper withBorder radius="md" p="sm">
-                                                <Group gap="sm" wrap="nowrap">
+                                            <Paper withBorder radius="md" p="sm" data-testid="share-with">
+                                                <Group gap="sm" wrap="nowrap" align="flex-start">
                                                     <ThemeIcon size={36} radius="xl" color="violet" variant="light">
                                                         <IconShieldCheck size={20} />
                                                     </ThemeIcon>
                                                     <Box style={{ flex: 1, minWidth: 0 }}>
-                                                        <Text size="xs" c="dimmed">Who is asking</Text>
-                                                        <Text fw={700} size="sm" lineClamp={1}>{asker}</Text>
+                                                        <Text size="xs" c="dimmed">Who receives this</Text>
+                                                        <Text fw={700} size="sm">{lines.who.charAt(0).toUpperCase() + lines.who.slice(1)}</Text>
+                                                        {lines.why && (
+                                                            <>
+                                                                <Text size="xs" c="dimmed" mt={6}>What it is for</Text>
+                                                                <Text fw={600} size="sm">{lines.why}</Text>
+                                                            </>
+                                                        )}
                                                     </Box>
                                                 </Group>
                                                 <Text size="xs" c="dimmed" mt={6}>Nothing is sent until you tap Share.</Text>

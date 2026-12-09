@@ -424,6 +424,7 @@ export function sharePurposeLine(input: {
   reference?: string
   amount?: string
   currency?: string
+  stage?: string
 }): string {
   const given = String(input.purpose || '').trim()
   if (given) return given
@@ -441,12 +442,34 @@ export function sharePurposeLine(input: {
               ? 'Confirm this supplier bill'
               : mode === 'ar-collection-consent'
                 ? 'Agree to this collection'
-                : ''
+                : mode === 'request-staff-card'
+                  ? 'Confirm your step on this request'
+                  : mode === 'workflow-step'
+                    ? String(input.stage || '').replace(/_/g, ' ').trim() || 'Complete this step'
+                    : ''
   const reference = String(input.reference || '').trim()
   const human = reference && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(reference) ? `Job ${reference}` : ''
   const amount = String(input.amount || '').trim()
   const money = amount ? `${String(input.currency || '').trim()} ${amount}`.trim() : ''
   return [step, human, money].filter(Boolean).join(' · ')
+}
+
+/**
+ * The two lines that open every share screen: who receives the details, and what for.
+ * `orgName` is the organisation that asked (its name, never an id).
+ */
+export function shareWithLines(input: {
+  orgName?: string
+  mode?: string
+  purpose?: string
+  reference?: string
+  amount?: string
+  currency?: string
+  stage?: string
+}): { who: string; headline: string; why: string } {
+  const who = String(input.orgName || '').trim() || 'the organisation that asked'
+  const why = sharePurposeLine(input)
+  return { who, headline: `You are sharing with ${who}`, why }
 }
 
 export function getInboxDisplayTitle(item: InboxLikeItem): string {

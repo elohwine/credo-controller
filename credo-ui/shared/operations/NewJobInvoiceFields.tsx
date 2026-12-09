@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Button, FileButton, Group, Stack, Text, TextInput } from '@mantine/core'
+import { IconPlus } from '@tabler/icons-react'
 
 import {
   JOB_INVOICE_REF_LABELS,
@@ -6,6 +8,7 @@ import {
   invoiceProviders,
 } from '../../../src/config/jobClientInvoice'
 import { STAGE_ATTACHMENT_MAX_BYTES } from '../../../src/config/stageAttachment'
+import { ViewerFrame } from '../FileViewer'
 import type { OperationsApi } from './operationsApi'
 import { useConfiguredInvoiceProvider } from './useConfiguredInvoiceProvider'
 
@@ -40,41 +43,63 @@ export function NewJobInvoiceFields({
   surface: 'portal' | 'phone'
   api: Pick<OperationsApi, 'moneyConnected'> | null | undefined
 }) {
+  const [open, setOpen] = useState(false)
   const providers = invoiceProviders()
   const { provider: configured } = useConfiguredInvoiceProvider(api, providers.length > 0)
   if (providers.length === 0) return null
   const provider = configured || (providers.length === 1 ? providers[0] : null)
   const label = provider ? invoiceProviderLabel(provider) : 'your accounts software'
   const phone = surface === 'phone'
+  const summary = value.number.trim()
+    ? `${JOB_INVOICE_REF_LABELS.external}: ${value.number.trim()}${value.file ? ` \u00b7 ${value.file.name}` : ''}`
+    : ''
+  // One button on the form; the fields are in a dialog (a sheet on the phone) and stay filled when it is closed.
   return (
     <Stack gap="xs" data-new-job-invoice>
       <Text fw={500}>Client invoice (optional)</Text>
-      <Text size="sm" c="dimmed">
-        Already invoiced in {label}? Add its number and PDF now, or later with Add client invoice on the job. The invoice, job photos,
-        purchase order and completion record can then be emailed together.
-      </Text>
-      <TextInput
-        label={JOB_INVOICE_REF_LABELS.external}
-        description={`The number in ${label}, such as INV-0042.`}
-        value={value.number}
-        maxLength={40}
-        onChange={(event) => onChange({ ...value, number: event.currentTarget.value })}
-        styles={phone ? { input: { minHeight: 48 } } : undefined}
-      />
-      <Group gap="xs">
-        <FileButton onChange={(file) => onChange({ ...value, file })} accept="application/pdf">
-          {(props) => (
-            <Button {...props} variant="default" radius="xl" mih={phone ? 48 : undefined}>
-              {value.file ? value.file.name : 'Upload the invoice PDF'}
-            </Button>
-          )}
-        </FileButton>
-        {value.file && (
-          <Button variant="subtle" radius="xl" mih={phone ? 48 : undefined} onClick={() => onChange({ ...value, file: null })}>
-            Remove
+      {summary && <Text size="sm">{summary}</Text>}
+      <Button
+        variant="light"
+        radius="xl"
+        mih={phone ? 48 : undefined}
+        leftSection={<IconPlus size={phone ? 20 : 18} />}
+        onClick={() => setOpen(true)}
+      >
+        {summary ? 'Edit client invoice' : 'Add client invoice'}
+      </Button>
+      <ViewerFrame opened={open} onClose={() => setOpen(false)} title="Client invoice (optional)" surface={surface}>
+        <Stack gap="xs">
+          <Text size="sm" c="dimmed">
+            Already invoiced in {label}? Add its number and PDF now, or later with Add client invoice on the job. The invoice, job photos,
+            purchase order and completion record can then be emailed together.
+          </Text>
+          <TextInput
+            label={JOB_INVOICE_REF_LABELS.external}
+            description={`The number in ${label}, such as INV-0042.`}
+            value={value.number}
+            maxLength={40}
+            onChange={(event) => onChange({ ...value, number: event.currentTarget.value })}
+            styles={phone ? { input: { minHeight: 48 } } : undefined}
+          />
+          <Group gap="xs">
+            <FileButton onChange={(file) => onChange({ ...value, file })} accept="application/pdf">
+              {(props) => (
+                <Button {...props} variant="default" radius="xl" mih={phone ? 48 : undefined}>
+                  {value.file ? value.file.name : 'Upload the invoice PDF'}
+                </Button>
+              )}
+            </FileButton>
+            {value.file && (
+              <Button variant="subtle" radius="xl" mih={phone ? 48 : undefined} onClick={() => onChange({ ...value, file: null })}>
+                Remove
+              </Button>
+            )}
+          </Group>
+          <Button radius="xl" mih={phone ? 48 : undefined} onClick={() => setOpen(false)}>
+            Done
           </Button>
-        )}
-      </Group>
+        </Stack>
+      </ViewerFrame>
     </Stack>
   )
 }

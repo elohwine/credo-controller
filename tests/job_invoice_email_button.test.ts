@@ -85,3 +85,35 @@ describe('Email the invoice on the job’s Client billing section', () => {
     expect(read('credo-ui/shared/operations/OutsideInvoiceSheet.tsx')).toContain('useConfiguredInvoiceProvider')
   })
 })
+
+describe('Client billing and the New job invoice are behind a button, not a block of fields (2026-12-09)', () => {
+  test('the job shows a line and one button; the rows, Edit and Email the invoice are in a dialog', () => {
+    const section = read('credo-ui/shared/operations/JobBillingSection.tsx')
+    expect(section).toContain("import { ViewerFrame } from '../FileViewer'")
+    const page = section.slice(0, section.indexOf('<ViewerFrame'))
+    // Outside the dialog: the summary, the visible + (no invoice yet) and Review client billing. No rows, no Email button.
+    expect(page).toContain('{summary}')
+    expect(page).toContain('data-billing-add')
+    expect(page).toContain('Review client billing')
+    expect(page).not.toContain("row('Customer'")
+    expect(page).not.toContain('{onEmail && (')
+    const dialog = section.slice(section.indexOf('<ViewerFrame'))
+    expect(dialog).toContain("row('Customer', clientName)")
+    expect(dialog).toContain('{onEmail && (')
+    expect(dialog).toContain('disabled={!emailing.ready}')
+    expect(dialog).toContain('{JOB_EMAIL_INVOICE_LABEL}')
+    // Edit and Email step out of the dialog before their own sheet opens.
+    expect(dialog).toMatch(/setOpen\(false\)\s*onEdit\(\)/)
+    expect(dialog).toMatch(/setOpen\(false\)\s*onEmail\(\)/)
+  })
+
+  test('New job shows one button and the saved line; the fields are in a dialog and stay filled', () => {
+    const fields = read('credo-ui/shared/operations/NewJobInvoiceFields.tsx')
+    const form = fields.slice(fields.indexOf('data-new-job-invoice'), fields.indexOf('<ViewerFrame'))
+    expect(form).toContain("summary ? 'Edit client invoice' : 'Add client invoice'")
+    expect(form).not.toContain('<TextInput')
+    const dialog = fields.slice(fields.indexOf('<ViewerFrame'), fields.indexOf('export async function recordNewJobInvoice'))
+    expect(dialog).toContain('<TextInput')
+    expect(dialog).toContain('<FileButton')
+  })
+})
