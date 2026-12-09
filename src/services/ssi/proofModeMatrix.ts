@@ -119,6 +119,19 @@ export function stageProofModeFor(acceptedVcTypes: string[]): StageProofMode {
   return normalized.some((type) => isSelectiveDisclosureVcType(type)) ? 'sd_bound' : 'whole_card_identity'
 }
 
+export function stageProofModeForAvailableCredentials(
+  acceptedVcTypes: string[],
+  credentials: Array<{ type: string; format: string }>,
+): StageProofMode {
+  const accepted = new Set(acceptedVcTypes.map((entry) => String(entry || '').trim()).filter(Boolean))
+  return credentials.some(
+    (credential) =>
+      ['dc+sd-jwt', 'vc+sd-jwt'].includes(credential.format) && accepted.has(String(credential.type || '').trim()),
+  )
+    ? 'sd_bound'
+    : 'whole_card_identity'
+}
+
 export function shouldAllowWholeCardType(flow: ProofFlowKey, vcType: string): boolean {
   return allowsWholeCard(proofPolicyForFlow(flow), String(vcType || '').trim())
 }

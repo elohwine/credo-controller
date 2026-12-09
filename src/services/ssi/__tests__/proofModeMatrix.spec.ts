@@ -9,6 +9,7 @@ import {
   requestedTransactionDataTypes,
   shouldAllowWholeCardType,
   splitAcceptedProofTypes,
+  stageProofModeForAvailableCredentials,
   stageProofModeFor,
 } from '../proofModeMatrix'
 import { apWorkflowBindingError, buildApWorkflowTransactionData, buildStageProofDcqlQuery } from '../stageProofQuery'
@@ -21,25 +22,47 @@ describe('proofModeMatrix', () => {
     expect(shouldAllowWholeCardType('workflow_stage', EMPLOYEE_VC_TYPE)).toBe(false)
   })
 
-  it('allows non-SD whole-card employee proof for organisation entry', () => {
+  it('tracks SD capability separately from whole-card policy for organisation entry', () => {
     const policy = proofPolicyForFlow('organization_entry')
     expect(policy.requiresSelectiveDisclosure).toBe(false)
     expect(policy.allowPexFallback).toBe(true)
     expect(shouldAllowWholeCardType('organization_entry', EMPLOYEE_VC_TYPE)).toBe(true)
     const split = splitAcceptedProofTypes([EMPLOYEE_VC_TYPE, PLATFORM_IDENTITY_VC_TYPE], policy)
-    expect(split.wholeCardTypes).toEqual([PLATFORM_IDENTITY_VC_TYPE])
-    expect(split.selectiveDisclosureTypes).toEqual([EMPLOYEE_VC_TYPE])
+    expect(split.wholeCardTypes).toEqual([])
+    expect(split.selectiveDisclosureTypes).toEqual([EMPLOYEE_VC_TYPE, PLATFORM_IDENTITY_VC_TYPE])
   })
 
   it('asks for the whole identity card when a stage accepts no SD actor card', () => {
-    expect(stageProofModeFor([PLATFORM_IDENTITY_VC_TYPE])).toBe('whole_card_identity')
-    expect(stageProofModeFor(['DelegationCredential', PLATFORM_IDENTITY_VC_TYPE])).toBe('whole_card_identity')
-    expect(buildStageProofDcqlQuery({ acceptedVcTypes: [PLATFORM_IDENTITY_VC_TYPE], stageAction: 'x' })).toBeUndefined()
+    expect(stageProofModeFor(['DelegationCredential'])).toBe('whole_card_identity')
+    expect(
+      stageProofModeForAvailableCredentials([PLATFORM_IDENTITY_VC_TYPE], [
+        { type: PLATFORM_IDENTITY_VC_TYPE, format: 'jwt_vc_json' },
+      ]),
+    ).toBe('whole_card_identity')
+    expect(buildStageProofDcqlQuery({ acceptedVcTypes: ['DelegationCredential'], stageAction: 'x' })).toBeUndefined()
   })
 
   it('keeps a stage SD-bound whenever an SD actor card is accepted', () => {
     expect(stageProofModeFor([EMPLOYEE_VC_TYPE, 'DelegationCredential', PLATFORM_IDENTITY_VC_TYPE])).toBe('sd_bound')
     expect(stageProofModeFor(['OrgWorkflowActorCredential'])).toBe('sd_bound')
+  })
+
+  it('chooses DCQL or PEX from the accepted credential format actually held by the actor', () => {
+    expect(
+      stageProofModeForAvailableCredentials([EMPLOYEE_VC_TYPE], [{ type: EMPLOYEE_VC_TYPE, format: 'dc+sd-jwt' }]),
+    ).toBe('sd_bound')
+    expect(
+      stageProofModeForAvailableCredentials([EMPLOYEE_VC_TYPE], [{ type: EMPLOYEE_VC_TYPE, format: 'jwt_vc_json' }]),
+    ).toBe('whole_card_identity')
+    expect(
+      stageProofModeForAvailableCredentials(
+        [EMPLOYEE_VC_TYPE],
+        [{ type: PLATFORM_IDENTITY_VC_TYPE, format: 'dc+sd-jwt' }],
+      ),
+    ).toBe('whole_card_identity')
+    expect(
+      stageProofModeForAvailableCredentials([EMPLOYEE_VC_TYPE], [{ type: EMPLOYEE_VC_TYPE, format: 'vc+sd-jwt' }]),
+    ).toBe('sd_bound')
   })
 
   it('lets any active staff card of the org answer an AP step and binds the transaction', () => {

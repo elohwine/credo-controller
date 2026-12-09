@@ -483,6 +483,7 @@ export class WorkflowController extends Controller {
         idPrefix: config.idPrefix,
         descriptorName: config.descriptorName,
         purpose: config.purpose,
+        holderUserId: callerUserId,
       })
       return { runId, stage: body.stage, ...proofRequest }
     } catch (error: any) {

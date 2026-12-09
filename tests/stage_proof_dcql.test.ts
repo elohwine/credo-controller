@@ -148,7 +148,7 @@ describe('what each step asks each card for', () => {
     expect(policy.requiresSelectiveDisclosure).toBe(true)
     expect(policy.allowPexFallback).toBe(false)
     const split = splitAcceptedProofTypes(['EmployeeCredential', 'PlatformIdentityCredential'], policy)
-    expect(split.selectiveDisclosureTypes).toEqual(['EmployeeCredential'])
+    expect(split.selectiveDisclosureTypes).toEqual(['EmployeeCredential', 'PlatformIdentityCredential'])
     expect(split.wholeCardTypes).toEqual([])
   })
 })

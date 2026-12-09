@@ -13,8 +13,8 @@
  * Requests are DCQL first (OpenID4VP 1.0): the query names the one step, so a
  * selective-disclosure staff/role card (SD-JWT) reveals that step and the rest stays on the
  * phone. The request also carries the job and the amount, and the wallet signs them.
- * Presentation Exchange is kept only when `PROOF_REQUEST_QUERY=pex`, or when a DCQL request
- * cannot be built, for wallets that only speak that.
+ * The request uses DCQL when the acting holder has an accepted SD-JWT card, and Presentation
+ * Exchange when their accepted card is stored as a whole VC.
  *
  * The platform owns workflow state: a verified presentation is evidence that the
  * person holds the credential the organization issued for the stage. Authorization is
@@ -28,7 +28,7 @@ import type { RestMultiTenantAgentModules } from '../../cliAgent'
 import type { Agent } from '@credo-ts/core'
 import type { Request as ExRequest } from 'express'
 
-import { ClaimFormat, DcqlService, DifPresentationExchangeService } from '@credo-ts/core'
+import { ClaimFormat, DcqlService, DifPresentationExchangeService, W3cCredentialService } from '@credo-ts/core'
 import { randomUUID } from 'crypto'
 import { container } from 'tsyringe'
 
@@ -57,14 +57,15 @@ import {
 import { workEventService } from '../WorkEventService'
 import { credentialLifecycleService } from './CredentialLifecycleService'
 import { claimNamesOf, holderActivityService } from './HolderActivityService'
-import { defaultVerifierOf, SITE_VERIFIER_PREFIX } from './siteVerifier'
-import { withTenantHolder } from './TenantHolder'
 import {
   assertProofRequestAllowed,
   missingTransactionBindingError,
   proofPolicyForFlow,
   stageProofModeFor,
+  stageProofModeForAvailableCredentials,
 } from './proofModeMatrix'
+import { defaultVerifierOf, SITE_VERIFIER_PREFIX } from './siteVerifier'
+import { withTenantHolder } from './TenantHolder'
 import {
   buildStageProofDcqlQuery,
   DCQL_STAFF_CARD_QUERY_ID,
@@ -288,6 +289,8 @@ export class StageProofService {
     purpose: string
     /** The flow this step belongs to, when the caller knows it (a request's decision stage). */
     workflowType?: string
+    /** Holder whose wallet will answer the request, when the caller is acting for a named person. */
+    holderUserId?: string
   }): Promise<StageProofRequest> {
     const signerIdentity = await this.getOrCreateDidForAgent(params.verifierAgent)
     const verifierRegistration = await this.getOrCreateVerifierForAgent(params.verifierAgent, signerIdentity.didUrl)
@@ -305,18 +308,11 @@ export class StageProofService {
         : { method: 'did', didUrl: verifierRegistration.signerDidUrl },
     }
 
-    // DCQL names the one step, and the wallet signs the job it belongs to.
-    // Transaction-bound stage actions stay SD-only; there is no PEX downgrade path.
+    // Choose based on the credential this holder actually has, not only the accepted VC type:
+    // issuers may have stored the same VC type as either SD-JWT or a whole JWT VC.
     const stageAction = stageActionForProofAction(params.actionKey)
     const flowPolicy = proofPolicyForFlow('workflow_stage')
-    // Identity-only steps (no actor configured) cannot be bound to the step; ask for the whole card.
-    const proofMode = stageProofModeFor(acceptedVcTypes)
-    if (process.env.PROOF_REQUEST_QUERY === 'pex' && proofMode === 'sd_bound') {
-      throw new StatusException(
-        'This step requires selective-disclosure proof. PEX-only mode is not allowed for transaction-bound stage approvals.',
-        400,
-      )
-    }
+    const proofMode = await this.stageProofModeForHolder(params.holderUserId, acceptedVcTypes)
     const facts = this.shareFacts(params.reference, stageAction)
     const purposeLine = sharePurposeFromBinding({
       step: stageAction,
@@ -417,6 +413,37 @@ export class StageProofService {
       queryLanguage,
       purposeLine,
     }
+  }
+
+  private async stageProofModeForHolder(
+    holderUserId: string | undefined,
+    acceptedVcTypes: string[],
+  ): Promise<'sd_bound' | 'whole_card_identity'> {
+    const walletId = holderActivityService.walletOfUser(holderUserId)
+    if (!walletId) return stageProofModeFor(acceptedVcTypes)
+
+    return withTenantHolder(walletId, async (holderAgent) => {
+      const records = await holderAgent.sdJwtVc.getAll()
+      const availableCredentials = records.map((record: any) => ({
+        type: String(record.firstCredential?.payload?.vct || record.getTags?.()?.vct || ''),
+        format: 'dc+sd-jwt',
+      }))
+      const w3cCredentialService = holderAgent.dependencyManager.resolve(W3cCredentialService)
+      const w3cRecords = await w3cCredentialService.getAllCredentialRecords(holderAgent.context)
+      for (const record of w3cRecords) {
+        const credential: any = record.firstCredential
+        if (credential?.claimFormat !== ClaimFormat.SdJwtW3cVc) continue
+        const typeValues = credential.resolvedCredential?.type
+        const types = Array.isArray(typeValues) ? typeValues : typeValues ? [typeValues] : record.getTags().types
+        availableCredentials.push(
+          ...types.map((type: unknown) => ({
+            type: String(type),
+            format: String(credential.claimFormat),
+          })),
+        )
+      }
+      return stageProofModeForAvailableCredentials(acceptedVcTypes, availableCredentials)
+    })
   }
 
   /**
