@@ -977,7 +977,10 @@ export default function JobCardsBoard() {
                       { value: 'cancelled', label: 'Cancelled' },
                     ],
                     value: statusFilter,
-                    onChange: setStatusFilter,
+                    onChange: (value) => {
+                      setLimit((current) => Math.max(current, 1000))
+                      setStatusFilter(value)
+                    },
                   },
                   {
                     key: 'source',
