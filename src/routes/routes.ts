@@ -6255,7 +6255,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_JobIntakeInput.Exclude_keyofJobIntakeInput.attachments__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double","required":true},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["urgent"]},{"dataType":"enum","enums":["out_of_hours"]}]},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"practice":{"dataType":"boolean"},"practiceFor":{"dataType":"string"},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"},"detailsEdited":{"dataType":"boolean"},"documentSource":{"dataType":"nestedObjectLiteral","nestedProperties":{"accountNumber":{"dataType":"string"},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["lidl_po"]},{"dataType":"enum","enums":["hss_invoice"]}],"required":true},"file":{"dataType":"string","required":true}}},"sourceAttachmentsSkipped":{"dataType":"double"},"sourceFilesChecked":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"boolean"}]}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double"},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["urgent"]},{"dataType":"enum","enums":["out_of_hours"]}]},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"practice":{"dataType":"boolean"},"practiceFor":{"dataType":"string"},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"},"detailsEdited":{"dataType":"boolean"},"documentSource":{"dataType":"nestedObjectLiteral","nestedProperties":{"accountNumber":{"dataType":"string"},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["lidl_po"]},{"dataType":"enum","enums":["hss_invoice"]}],"required":true},"file":{"dataType":"string","required":true}}},"sourceAttachmentsSkipped":{"dataType":"double"},"sourceFilesChecked":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"boolean"}]}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Omit_JobIntakeInput.attachments_": {
@@ -6305,7 +6305,7 @@ const models: TsoaRoute.Models = {
             "clientPhone": {"dataType":"string"},
             "location": {"dataType":"string"},
             "scheduledDate": {"dataType":"string"},
-            "amount": {"dataType":"double","required":true},
+            "amount": {"dataType":"double"},
             "payoutAmount": {"dataType":"double"},
             "currency": {"dataType":"string","required":true},
             "vehicleReference": {"dataType":"string"},
@@ -6648,6 +6648,8 @@ const models: TsoaRoute.Models = {
         "properties": {
             "runId": {"dataType":"string","required":true},
             "reference": {"dataType":"string","required":true},
+            "storeNumber": {"dataType":"string"},
+            "poNumber": {"dataType":"string"},
             "filename": {"dataType":"string"},
             "receivedAt": {"dataType":"string"},
             "waived": {"dataType":"boolean"},

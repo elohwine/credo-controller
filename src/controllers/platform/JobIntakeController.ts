@@ -45,7 +45,9 @@ function validateInput(body: JobIntakeInput): void {
   if (typeof body.description !== 'string' || !body.description.trim() || body.description.length > 4000) {
     throw new StatusException('Description must be between 1 and 4000 characters', 400)
   }
-  if (!Number.isFinite(body.amount) || body.amount <= 0) throw new StatusException('A positive job amount is required', 400)
+  if (body.amount !== undefined && (!Number.isFinite(body.amount) || body.amount < 0)) {
+    throw new StatusException('The client amount cannot be negative', 400)
+  }
   if (body.callOut !== undefined && typeof body.callOut !== 'boolean') {
     throw new StatusException('callOut must be a boolean', 400)
   }
@@ -246,11 +248,12 @@ export class JobIntakeController {
         changes.vehicleReference = van.registration
       }
       if (body?.amount !== undefined) {
-        if (!Number.isFinite(body.amount) || body.amount <= 0) throw new StatusException('The client amount must be more than zero', 400)
-        changes.amount = body.amount
-      }
-      if (!(Number(changes.amount ?? payload.amount) > 0)) {
-        throw new StatusException('Add the client amount before starting this job.', 400)
+        if (body.amount === null || body.amount === '' || Number(body.amount) === 0) {
+          delete changes.amount
+        } else {
+          if (!Number.isFinite(body.amount) || body.amount < 0) throw new StatusException('The client amount cannot be negative', 400)
+          changes.amount = body.amount
+        }
       }
       if (Object.keys(changes).length) {
         jobIntakeRepository.updatePayload(intakeId, principal.tenantId, changes)

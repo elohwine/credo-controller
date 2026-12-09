@@ -18412,8 +18412,7 @@
 				},
 				"required": [
 					"description",
-					"currency",
-					"amount"
+					"currency"
 				],
 				"type": "object",
 				"description": "From T, pick a set of properties whose keys are in the union K"
@@ -18691,7 +18690,6 @@
 				},
 				"required": [
 					"description",
-					"amount",
 					"currency"
 				],
 				"type": "object",
@@ -19778,6 +19776,12 @@
 						"type": "string"
 					},
 					"reference": {
+						"type": "string"
+					},
+					"storeNumber": {
+						"type": "string"
+					},
+					"poNumber": {
 						"type": "string"
 					},
 					"filename": {

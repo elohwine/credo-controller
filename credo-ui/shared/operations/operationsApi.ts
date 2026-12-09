@@ -152,6 +152,8 @@ export interface StoreFile {
 export interface StoreAttendanceReport {
   runId: string
   reference: string
+  storeNumber?: string
+  poNumber?: string
   filename?: string
   receivedAt?: string
   waived?: boolean

@@ -74,7 +74,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                 evidenceHash: holdPhoto.sha256 || '',
             } : undefined,
             fixBy: fixBy === 'worker' ? 'worker' : 'organisation',
-        });
+        }, pauseReason);
         if ('riskAssessment' in answers) {
             const check = validateCheckpointPayload('risk_assessment', answers.riskAssessment, {
                 riskAssessment: { openHold: Boolean(safetyHold), waitingForOrganisation: holdWaitsForOrganisation(safetyHold) },
@@ -82,6 +82,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
             if (!check.ok && !check.blocked) throw new Error(check.error);
         }
         if (holding) return answers;
+        if (pauseReason !== 'await_evidence_before') return answers;
         const [primary, ...attachments] = photos;
         if (!primary) throw new Error('Take at least one before photo, before any work.');
         return { ...answers, ...fieldEvidenceResumePayload({ ...primary, notes, attachments }, 'before') };

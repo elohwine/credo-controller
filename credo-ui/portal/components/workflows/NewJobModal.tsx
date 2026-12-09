@@ -196,14 +196,6 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       notifications.show({ title: 'Describe the work', message: 'Say what needs to be done on site.', color: 'orange' })
       return
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      notifications.show({
-        title: 'Add the client amount',
-        message: 'Enter the amount the client is invoiced for this job.',
-        color: 'orange',
-      })
-      return
-    }
     const filesProblem = newJobFilesProblem(jobFiles)
     if (filesProblem) {
       notifications.show({ title: 'Check the files', message: filesProblem, color: 'orange' })
@@ -222,7 +214,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       const assigneeUserId = selectedJobMember(form.assigneeId, members)
       const ref = `FR-${Date.now()}`
       const body: Record<string, unknown> = {
-        amount,
+        ...(Number.isFinite(amount) && amount > 0 ? { amount } : {}),
         // Only a job that pays a worker or subcontractor has a payout step.
         ...(Number.isFinite(payoutAmount) && payoutAmount > 0 ? { payoutAmount } : {}),
         currency: form.currency,

@@ -39,6 +39,14 @@ export function needsJobPrice(input: Record<string, any> | undefined): boolean {
   return Boolean(String(input.bookedVia || '').trim()) || input.priceLater === true
 }
 
+/** A client invoice cannot be skipped just because the amount or payer details were missing at sign-off. */
+export function needsJobBillingDetails(input: Record<string, any> | undefined): boolean {
+  if (!input || input.noCharge === true) return false
+  // No client to charge means this is an internal/no-bill job, not a missing bill.
+  if (!clientReachable(input)) return false
+  return !positive(input.amount)
+}
+
 export function priceCardSourceId(runId: string): string {
   return `${runId}:price`
 }

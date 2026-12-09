@@ -5157,7 +5157,7 @@ export default function FinancePage() {
         }
         const holding = !answersDone && cpDecision === 'not_safe'
         const [first, ...more] = cpBeforePhotos
-        if (!holding && !first) {
+        if (reason === 'await_evidence_before' && !holding && !first) {
           feedback.warn('Take at least one before photo, before any work.', { title: 'Before photos needed' })
           return
         }
@@ -5173,8 +5173,8 @@ export default function FinancePage() {
                 holdReason: cpHoldReason,
                 holdPhoto: cpHoldPhoto || undefined,
                 fixBy: cpFixBy,
-              })),
-          ...(!holding && first
+              }, reason)),
+          ...(reason === 'await_evidence_before' && !holding && first
             ? {
                 phase: 'before',
                 evidenceHash: first.evidenceHash,

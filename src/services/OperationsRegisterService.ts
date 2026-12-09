@@ -214,6 +214,8 @@ export interface StoreFile {
 export interface StoreAttendanceReport {
   runId: string
   reference: string
+  storeNumber?: string
+  poNumber?: string
   filename?: string
   receivedAt?: string
   waived?: boolean
@@ -986,6 +988,8 @@ export class OperationsRegisterService {
       reports.push({
         runId: row.id,
         reference: job?.reference || job?.poNumber || row.id,
+        storeNumber: job?.storeNumber,
+        poNumber: job?.poNumber,
         filename: typeof report.filename === 'string' ? report.filename : undefined,
         receivedAt: typeof report.receivedAt === 'string' ? report.receivedAt : undefined,
         waived: report.waived === true,

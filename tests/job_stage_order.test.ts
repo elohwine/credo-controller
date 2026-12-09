@@ -7,6 +7,7 @@
 import { feptStages as portalStages } from '../credo-ui/portal/components/finance/financeStages'
 import { feptStages as mobileStages } from '../credo-ui/mobile/lib/uxCopy'
 import { STAGE_FILE_STEPS } from '../src/config/stageAttachment'
+import { onSiteCheckPayload } from '../src/services/workflow/actions/fieldCheckpoints'
 import { getTemplateById } from '../src/services/workflow/templates'
 
 const NEW_ORDER = [
@@ -95,5 +96,24 @@ describe('field job step order', () => {
     expect(values.indexOf('ATTENDANCE_REPORT')).toBeGreaterThan(values.indexOf('ACKNOWLEDGED'))
     expect(values).not.toContain('WORK')
     expect(new Set(values).size).toBe(values.length)
+  })
+
+  it('one on-site check submit contains only the current pause fields', () => {
+    const risk = onSiteCheckPayload({
+      found: 'Loose tile',
+      decision: 'safe',
+      controls: 'Barrier set',
+      ppeConfirmed: true,
+    }, 'await_risk_assessment')
+    expect(risk).toHaveProperty('riskAssessment')
+    expect(risk).not.toHaveProperty('siteInspection')
+    expect(risk).not.toHaveProperty('phase')
+
+    const photoStep = onSiteCheckPayload({
+      found: '',
+      decision: '',
+    }, 'await_evidence_before')
+    expect(photoStep).not.toHaveProperty('riskAssessment')
+    expect(photoStep).not.toHaveProperty('siteInspection')
   })
 })

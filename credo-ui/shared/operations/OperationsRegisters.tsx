@@ -510,7 +510,12 @@ function StoreFileView({
               {(file.attendanceReports || []).map((report) => (
                 <Group key={report.runId} justify="space-between" wrap="nowrap">
                   <Stack gap={0}>
-                    <Text size="sm" fw={500}>{report.reference}</Text>
+                    <Text size="sm" fw={500}>
+                      {[
+                        report.storeNumber ? `Store ${report.storeNumber}` : '',
+                        report.poNumber ? `PO ${report.poNumber}` : report.reference,
+                      ].filter(Boolean).join(' · ')}
+                    </Text>
                     <Text size="sm" c="dimmed">
                       {report.waived
                         ? report.reason || 'Not needed for this job'

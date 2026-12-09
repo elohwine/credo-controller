@@ -977,15 +977,14 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
     expect(reconciliationEvents('BK-PRICE-3')).toContain('JOB_CLOSED')
   })
 
-  test('a job that already closed without a bill is billed now and is no longer settled', async () => {
+  test('a job missing bill details does not close and can be billed later', async () => {
     const reference = 'BK-PRICE-4'
-    // Booked before this change: closed at sign-off with no amount and no bill.
+    // Missing billing details must remain waiting after sign-off, never reconcile by itself.
     const runId = await bookAndFinishWork(reference, { bookedVia: undefined })
-    expect(runStatus(runId).status).toBe('completed')
-    expect(runState(runId).startedWorkflows?.['tpl-payment-collection']?.status).toBe('not_needed')
-    expect(runState(runId).reconciliation?.status).toBe('reconciled')
-
-    expect(new ReconciliationService().getStatus(reference)?.status).toBe('RECONCILED')
+    expect(runStatus(runId).status).toBe('paused')
+    expect(runState(runId).pauseReason).toBe('await_job_price')
+    expect(runState(runId).reconciliation?.status).toBe('awaiting_billing')
+    expect(new ReconciliationService().getStatus(reference)?.status).not.toBe('RECONCILED')
 
     const result = await workflowService.setJobBilling(runId, { amount: 60 })
     expect(result.billing).toBe('billed')
@@ -1002,18 +1001,12 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
     expect(new ReconciliationService().getStatus(reference)?.status).toBe('RECONCILED')
   })
 
-  test('client details added after the job closed: the bill links to the job and closes it only with a receipt', async () => {
+  test('client details added after sign-off link the bill and close only after settlement', async () => {
     const reference = 'BK-PRICE-5'
-    const runId = await bookAndFinishWork(reference, { bookedVia: undefined, customerMsisdn: undefined })
-    expect(runStatus(runId).status).toBe('completed')
-    // An older closed job may have no reconciliation state saved at all.
-    const closed = runState(runId)
-    delete closed.reconciliation
-    DatabaseManager.getDatabase()
-      .prepare(`UPDATE workflow_runs SET output = ? WHERE id = ?`)
-      .run(JSON.stringify(closed), runId)
+    const runId = await bookAndFinishWork(reference, { bookedVia: undefined, customerMsisdn: '+263771112233' })
+    expect(runStatus(runId).status).toBe('paused')
+    expect(runState(runId).pauseReason).toBe('await_job_price')
 
-    await expect(workflowService.setJobBilling(runId, { amount: 45 })).rejects.toThrow(/client mobile/)
     const result = await workflowService.setJobBilling(runId, { amount: 45, clientName: 'Rudo', clientPhone: '+263771112233' })
     expect(result.billing).toBe('billed')
     expect(runState(runId).reconciliation?.status).toBe('awaiting_payment')
@@ -1029,8 +1022,8 @@ describe('FEPT chain — a booked job is priced by the office, then billed', () 
     // Paid, but no receipt yet: the job stays open.
     await settleBill(runId, false)
     expect(runState(runId).reconciliation?.status).toBe('awaiting_receipt')
-    // Only the original no-bill close is on the trail; the client bill adds no settlement without a receipt.
-    expect(reconciliationEvents(reference).filter((e) => e === 'SETTLEMENT_CONFIRMED')).toHaveLength(1)
+    // Billing after sign-off adds no settlement without a receipt.
+    expect(reconciliationEvents(reference).filter((e) => e === 'SETTLEMENT_CONFIRMED')).toHaveLength(0)
     expect(reconciliationEvents(reference)).not.toContain('RECEIPT_ISSUED')
     expect(new ReconciliationService().getStatus(reference)?.status).not.toBe('RECONCILED')
   })

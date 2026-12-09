@@ -131,8 +131,8 @@ export default function IntakePage() {
 
   const createIntake = async () => {
     if (!token) return
-    if (!form.description.trim() || !form.amount || form.amount <= 0) {
-      notify('Add what the job is and the client amount.', 'error')
+    if (!form.description.trim()) {
+      notify('Add what the job is.', 'error')
       return
     }
     setSaving(true)
@@ -152,7 +152,7 @@ export default function IntakePage() {
         '/api/platform/job-intake',
         {
           ...form,
-          amount: Number(form.amount),
+          ...(Number(form.amount) > 0 ? { amount: Number(form.amount) } : { amount: undefined }),
           ...(form.payoutAmount > 0 ? { payoutAmount: Number(form.payoutAmount) } : {}),
           storeNumber: form.storeNumber.trim() || undefined,
           callOut: form.callOut,

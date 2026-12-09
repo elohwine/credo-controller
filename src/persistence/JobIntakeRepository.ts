@@ -31,7 +31,7 @@ export interface JobIntakeInput {
   clientPhone?: string
   location?: string
   scheduledDate?: string
-  amount: number
+  amount?: number
   payoutAmount?: number
   currency: string
   vehicleReference?: string

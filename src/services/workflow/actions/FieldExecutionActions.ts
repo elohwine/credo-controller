@@ -36,6 +36,8 @@ import { outboxService } from '../../OutboxService'
 import { ReconciliationService } from '../../ReconciliationService'
 import { jobEventReference } from '../../WorkflowAuditService'
 import { routeWorkflowStageInbox } from '../../WorkflowStageInboxService'
+import { jobClientInvoiceOf } from '../../../config/jobClientInvoice'
+import { AWAIT_JOB_PRICE, needsJobBillingDetails, notifyJobNeedsPrice } from '../jobPrice'
 
 import {
   FEPT_CHECKPOINTS,
@@ -839,9 +841,15 @@ export class FieldExecutionActions {
     if (!row?.runId) return
     const run = workflowRunRepository.findRunById(row.runId)
     if (!run || run.output?.attendanceReport?.receivedAt) return
+    const input = (run.input && typeof run.input === 'object' ? run.input : {}) as Record<string, any>
+    const state = (run.output && typeof run.output === 'object' ? run.output : {}) as Record<string, any>
+    const workflowInput = (state.workflowInput && typeof state.workflowInput === 'object' ? state.workflowInput : {}) as Record<string, any>
     const attendanceReport = {
       receivedAt: new Date().toISOString(),
       filename: file.filename || undefined,
+      jobRunId: run.id,
+      storeNumber: String(workflowInput.storeNumber || input.storeNumber || '').trim() || undefined,
+      poNumber: String(workflowInput.poNumber || workflowInput.reference || input.poNumber || input.reference || '').trim() || undefined,
     }
     const output = { ...(run.output || {}), attendanceReport }
     workflowRunRepository.updateRun(run.id, { output })
@@ -871,6 +879,9 @@ export class FieldExecutionActions {
       filename: filename || undefined,
       attachmentId: attachmentId || undefined,
       orderNumber: String(context.input?.poNumber || context.input?.reference || '').trim() || undefined,
+      jobRunId: context.runId || undefined,
+      storeNumber: String(context.input?.storeNumber || '').trim() || undefined,
+      poNumber: String(context.input?.poNumber || context.input?.reference || '').trim() || undefined,
     }
   }
 
@@ -2272,6 +2283,21 @@ export class FieldExecutionActions {
 
     const mode = config.mode || context.input?.reconciliationMode || 'automatic'
     const invoiceOpen = clientInvoiceOpen(context)
+    const outsideInvoice = Boolean(jobClientInvoiceOf(context.state))
+
+    // Sign-off is Done, but it is not job closure/reconciliation when billing details are still missing.
+    if (!invoiceOpen && !outsideInvoice && !context.input?.noCharge && needsJobBillingDetails(context.input)) {
+      context.state.reconciliation = {
+        status: 'awaiting_billing',
+        mode,
+        reconciledAt: null,
+      }
+      context.state.pauseReason = AWAIT_JOB_PRICE
+      context.state.pauseRequestedAt = new Date().toISOString()
+      notifyJobNeedsPrice(context)
+      throw new Error('WORKFLOW_PAUSE')
+    }
+
     const closedAt = new Date().toISOString()
 
     context.state.reconciliation = {
