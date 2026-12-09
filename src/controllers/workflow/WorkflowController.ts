@@ -97,6 +97,8 @@ interface StageProofRequestResponse {
   stage: StageProofStage
   requestId: string
   presentationRequestUrl: string
+  fallbackRequestId?: string
+  fallbackPresentationRequestUrl?: string
   verifierDid: string
   acceptedVcTypes: string[]
 }
@@ -483,6 +485,7 @@ export class WorkflowController extends Controller {
         idPrefix: config.idPrefix,
         descriptorName: config.descriptorName,
         purpose: config.purpose,
+        workflowType: config.workflowType,
         holderUserId: callerUserId,
       })
       return { runId, stage: body.stage, ...proofRequest }

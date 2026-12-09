@@ -240,9 +240,7 @@ export function buildStageProofDcqlQuery(params: {
     { id: 'status', path: [STAFF_CARD_CLAIM_PATHS.status], values: ['active'] },
     { id: 'role', path: [STAFF_CARD_CLAIM_PATHS.role] },
     { id: 'flow', path: [STAFF_CARD_CLAIM_PATHS.flow] },
-    stageAction
-      ? { id: 'steps', path: [STAFF_CARD_CLAIM_PATHS.steps, null], values: [stageAction] }
-      : { id: 'steps', path: [STAFF_CARD_CLAIM_PATHS.steps] },
+    { id: 'steps', path: [STAFF_CARD_CLAIM_PATHS.steps] },
     ...(namedUserIds.length ? [{ id: 'person', path: [STAFF_CARD_CLAIM_PATHS.person], values: namedUserIds }] : []),
   ]
 
@@ -256,13 +254,17 @@ export function buildStageProofDcqlQuery(params: {
         // Every accepted combination names the step, or the person the job names for it.
         // A card with neither is not an answer. Role cards carry a workflow instead of a status.
         claim_sets: [
-          ['org', 'status', 'steps'],
+          ['org', 'status', 'role', 'steps'],
           ['org', 'role', 'steps', 'flow'],
-          ['org', 'role', 'steps'],
-          ...(namedUserIds.length ? [['org', 'status', 'person']] : []),
+          ...(namedUserIds.length
+            ? [
+                ['org', 'status', 'role', 'steps', 'person'],
+                ['org', 'role', 'steps', 'person'],
+              ]
+            : []),
           // No single step to name (AP transactions): an active staff card of this org answers,
           // and the transaction itself is what the wallet signs.
-          ...(stageAction ? [] : [['org', 'status']]),
+          ...(!stageAction ? [['org', 'status', 'role']] : []),
         ],
       },
     ],

@@ -2271,6 +2271,7 @@ export default function FinancePage() {
   const [fieldProofRequest, setFieldProofRequest] = useState<{
     requestId: string
     presentationRequestUrl: string
+    fallbackPresentationRequestUrl?: string
     purposeLine?: string
   } | null>(null)
   const [fieldProofCreating, setFieldProofCreating] = useState(false)
@@ -4666,6 +4667,9 @@ export default function FinancePage() {
       setFieldProofRequest({
         requestId: String(data.requestId),
         presentationRequestUrl: String(data.presentationRequestUrl),
+        ...(data.fallbackPresentationRequestUrl
+          ? { fallbackPresentationRequestUrl: String(data.fallbackPresentationRequestUrl) }
+          : {}),
         purposeLine: String(data.purposeLine || ''),
       })
     } catch (err: any) {
@@ -4685,6 +4689,9 @@ export default function FinancePage() {
     const params = new URLSearchParams({
       request_uri: fieldProofRequest.presentationRequestUrl,
       requestId: fieldProofRequest.requestId,
+      ...(fieldProofRequest.fallbackPresentationRequestUrl
+        ? { fallback_request_uri: fieldProofRequest.fallbackPresentationRequestUrl }
+        : {}),
       mode: fieldProofStage === 'payout' ? 'field-payout' : 'field-signoff',
       workflowRunId: fieldProofRunId,
       stage: fieldProofStage,

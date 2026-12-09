@@ -68,13 +68,20 @@ describe('proofModeMatrix', () => {
   it('lets any active staff card of the org answer an AP step and binds the transaction', () => {
     const query = buildStageProofDcqlQuery({ acceptedVcTypes: [EMPLOYEE_VC_TYPE], orgTenantId: 'org-1' })
     expect(query.credentials[0].format).toBe('dc+sd-jwt')
-    expect(query.credentials[0].claim_sets).toContainEqual(['org', 'status'])
+    expect(query.credentials[0].claim_sets).toContainEqual(['org', 'status', 'role'])
     const stepQuery = buildStageProofDcqlQuery({
       acceptedVcTypes: [EMPLOYEE_VC_TYPE],
       orgTenantId: 'org-1',
       stageAction: 'approve_requisition',
     })
     expect(stepQuery.credentials[0].claim_sets).not.toContainEqual(['org', 'status'])
+    expect(stepQuery.credentials[0].claim_sets.every((set: string[]) => set.includes('role'))).toBe(true)
+    expect(stepQuery.credentials[0].claim_sets.every((set: string[]) => set.includes('steps'))).toBe(true)
+    expect(stepQuery.credentials[0].claims.find((claim: any) => claim.id === 'steps')).toEqual({
+      id: 'steps',
+      path: ['stageActions'],
+    })
+    expect(JSON.stringify(stepQuery)).not.toContain('null')
 
     const tx = buildApWorkflowTransactionData({ transactionId: 'tx-1', requiredAction: 'approve_payment' })
     expect(tx).toMatchObject({ type: 'ap_workflow', credential_ids: ['staff_card'], job: 'tx-1' })

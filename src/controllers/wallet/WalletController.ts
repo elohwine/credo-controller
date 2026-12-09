@@ -1414,8 +1414,7 @@ export class WalletController extends Controller {
           ? JSON.parse(body)
           : body?.presentationDefinition || body
 
-      // DCQL request (the default for job and request steps): the query names the claims, so each
-      // match says what would be shared and what stays on the phone.
+      // For a DCQL request, each match says which claims would be shared and which stay on the phone.
       const dcqlQuery = resolved && !presentationDefinition ? stageProofService.dcqlQueryOf(resolved) : undefined
       if (dcqlQuery) {
         try {
@@ -1577,110 +1576,165 @@ export class WalletController extends Controller {
     const holderWalletId = this.holderWalletId(request, walletId)
     try {
       return await withTenantHolder(holderWalletId, async (holderAgent) => {
-        console.log('[usePresentationRequest] Resolving request for submission...')
-        const resolved = await (holderAgent as any).openid4vc?.holder?.resolveOpenId4VpAuthorizationRequest(
-          presentationRequest,
-        )
-
         // The review screen ticks record ids in the person's wallet.
         const selectedIds = new Set(
           (Array.isArray(selectedCredentials) ? selectedCredentials : [])
             .filter((value: unknown) => typeof value === 'string')
             .map((value: string) => value),
         )
-        const definition = resolved?.presentationExchange?.definition
-        let credentialsForRequest = resolved?.presentationExchange?.credentialsForRequest
-
-        // DCQL: the ticked record answers; a selective-disclosure card reveals only the named claims.
-        const dcqlQuery = definition ? undefined : stageProofService.dcqlQueryOf(resolved)
         const stageAction = stageActionFromClientStage(body?.stage)
-        let dcqlCredentials: Record<string, any[]> | undefined
-        let dcqlCandidates: DcqlWalletCandidate[] | undefined
-        if (dcqlQuery) {
-          const candidates = await stageProofService.dcqlCandidatesInWallet(holderAgent, undefined, dcqlQuery)
-          dcqlCandidates = candidates
-          dcqlCredentials = stageProofService.selectDcqlCredentials(candidates, {
-            preferIds: selectedIds,
-            orgTenantId: requestedOrgTenantId,
-            stageAction,
-            namedUserId: stageProofService.stageActorIds(body?.workflowRunId, stageAction, requestedOrgTenantId),
-          })
-          if (Object.keys(dcqlCredentials).length === 0) {
-            this.setStatus(400)
-            throw new Error('Your wallet does not hold a record this organisation accepts for this step.')
+        const clientIdOf = (requestUrl: string, resolved: any): string | undefined => {
+          const payloadClientId = resolved?.authorizationRequestPayload?.client_id
+          if (typeof payloadClientId === 'string' && payloadClientId) return payloadClientId
+          try {
+            const request = new URL(requestUrl.replace(/^(openid4vp|openid-vc|openid):\/\//, 'https://x/'))
+            return request.searchParams.get('client_id') || undefined
+          } catch {
+            return undefined
           }
         }
+        let primaryClientId: string | undefined
 
-        if (definition) {
-          const difPexService = holderAgent.dependencyManager.resolve(DifPresentationExchangeService)
-          credentialsForRequest = await difPexService.getCredentialsForRequest(holderAgent.context, definition)
-        }
-        const pexCredentials: Record<string, any[]> = {}
-        for (const requirement of credentialsForRequest?.requirements || []) {
-          const needed = Math.max(1, Number(requirement?.needsCount) || 1)
-          let taken = 0
-          for (const entry of requirement?.submissionEntry || []) {
-            if (taken >= needed) break
-            // Only this organisation's records are ever sent for its request, ticked or not.
-            const candidates: any[] = WalletController.keepForOrganisation(
-              (entry?.verifiableCredentials || []) as any[],
-              requestedOrgTenantId,
-              WalletController.recordOrgTenantId,
+        const submitRequest = async (requestUrl: string) => {
+          console.log('[usePresentationRequest] Resolving request for submission...')
+          const resolved = await (holderAgent as any).openid4vc?.holder?.resolveOpenId4VpAuthorizationRequest(
+            requestUrl,
+          )
+          if (requestUrl !== presentationRequest) {
+            const fallbackClientId = clientIdOf(requestUrl, resolved)
+            const expectedClientId = primaryClientId || clientIdOf(presentationRequest, undefined)
+            if (!expectedClientId || fallbackClientId !== expectedClientId) {
+              throw new Error('The fallback proof request is not from the same verifier.')
+            }
+            stageProofService.assertSameStageProofBinding(
+              stageProofService.requestIdOf(presentationRequest, undefined),
+              stageProofService.requestIdOf(requestUrl, resolved),
             )
-            const ticked = candidates.filter((vc) => selectedIds.has(String(vc?.credentialRecord?.id || '')))
-            const pick = ticked[0] || candidates[0]
-            if (pick && entry?.inputDescriptorId) {
-              pexCredentials[entry.inputDescriptorId] = [pick]
-              taken += 1
+          } else {
+            primaryClientId = clientIdOf(requestUrl, resolved)
+          }
+          const definition = resolved?.presentationExchange?.definition
+          let credentialsForRequest = resolved?.presentationExchange?.credentialsForRequest
+
+          // DCQL: the ticked record answers; a selective-disclosure card reveals only the named claims.
+          const dcqlQuery = definition ? undefined : stageProofService.dcqlQueryOf(resolved)
+          let dcqlCredentials: Record<string, any[]> | undefined
+          let dcqlCandidates: DcqlWalletCandidate[] | undefined
+          if (dcqlQuery) {
+            const candidates = await stageProofService.dcqlCandidatesInWallet(holderAgent, undefined, dcqlQuery)
+            dcqlCandidates = candidates
+            dcqlCredentials = stageProofService.selectDcqlCredentials(candidates, {
+              preferIds: selectedIds,
+              orgTenantId: requestedOrgTenantId,
+              stageAction,
+              namedUserId: stageProofService.stageActorIds(body?.workflowRunId, stageAction, requestedOrgTenantId),
+            })
+            if (Object.keys(dcqlCredentials).length === 0) {
+              throw new Error('Your wallet does not hold a record this organisation accepts for this step.')
             }
           }
-        }
-        console.log('[usePresentationRequest] selection', {
-          selected: selectedIds.size,
-          requirements: credentialsForRequest?.requirements?.length ?? 0,
-          descriptors: Object.keys(pexCredentials).length,
-          dcql: Boolean(dcqlCredentials),
-        })
 
-        console.log('[usePresentationRequest] Accepting request...')
-        const response = await (holderAgent as any).openid4vc?.holder?.acceptOpenId4VpAuthorizationRequest({
-          authorizationRequestPayload: resolved.authorizationRequestPayload,
-          presentationExchange:
-            resolved.presentationExchange && pexCredentials && Object.keys(pexCredentials).length > 0
-              ? { credentials: pexCredentials }
-              : undefined,
-          dcql:
-            dcqlCredentials && Object.keys(dcqlCredentials).length > 0 ? { credentials: dcqlCredentials } : undefined,
-          transactionData: transactionDataSigners(
-            resolved,
-            dcqlCredentials && Object.keys(dcqlCredentials).length > 0 ? dcqlCredentials : pexCredentials,
-          ),
-        })
+          if (definition) {
+            const difPexService = holderAgent.dependencyManager.resolve(DifPresentationExchangeService)
+            credentialsForRequest = await difPexService.getCredentialsForRequest(holderAgent.context, definition)
+          }
+          const pexCredentials: Record<string, any[]> = {}
+          for (const requirement of credentialsForRequest?.requirements || []) {
+            const needed = Math.max(1, Number(requirement?.needsCount) || 1)
+            let taken = 0
+            for (const entry of requirement?.submissionEntry || []) {
+              if (taken >= needed) break
+              // Only this organisation's records are ever sent for its request, ticked or not.
+              const candidates: any[] = WalletController.keepForOrganisation(
+                (entry?.verifiableCredentials || []) as any[],
+                requestedOrgTenantId,
+                WalletController.recordOrgTenantId,
+              )
+              const ticked = candidates.filter((vc) => selectedIds.has(String(vc?.credentialRecord?.id || '')))
+              const pick = ticked[0] || candidates[0]
+              if (pick && entry?.inputDescriptorId) {
+                pexCredentials[entry.inputDescriptorId] = [pick]
+                taken += 1
+              }
+            }
+          }
+          console.log('[usePresentationRequest] selection', {
+            selected: selectedIds.size,
+            requirements: credentialsForRequest?.requirements?.length ?? 0,
+            descriptors: Object.keys(pexCredentials).length,
+            dcql: Boolean(dcqlCredentials),
+          })
 
-        if (response?.ok === false) {
-          const detail = response?.serverResponse?.body
-          const message =
-            (typeof detail === 'object' && detail && (detail.error_description || detail.message || detail.error)) ||
-            (typeof detail === 'string' ? detail : '') ||
-            'The verifier did not accept this share. Start the step again.'
-          throw new Error(String(message))
+          console.log('[usePresentationRequest] Accepting request...')
+          const response = await (holderAgent as any).openid4vc?.holder?.acceptOpenId4VpAuthorizationRequest({
+            authorizationRequestPayload: resolved.authorizationRequestPayload,
+            presentationExchange:
+              resolved.presentationExchange && pexCredentials && Object.keys(pexCredentials).length > 0
+                ? { credentials: pexCredentials }
+                : undefined,
+            dcql:
+              dcqlCredentials && Object.keys(dcqlCredentials).length > 0 ? { credentials: dcqlCredentials } : undefined,
+            transactionData: transactionDataSigners(
+              resolved,
+              dcqlCredentials && Object.keys(dcqlCredentials).length > 0 ? dcqlCredentials : pexCredentials,
+            ),
+          })
+
+          if (response?.ok === false) {
+            const detail = response?.serverResponse?.body
+            const message =
+              (typeof detail === 'object' && detail && (detail.error_description || detail.message || detail.error)) ||
+              (typeof detail === 'string' ? detail : '') ||
+              'The verifier did not accept this share.'
+            throw new Error(String(message))
+          }
+          return { resolved, response, dcqlCandidates, dcqlCredentials, pexCredentials, requestUrl }
         }
+
+        let submission: Awaited<ReturnType<typeof submitRequest>>
+        let usedFallback = false
+        try {
+          submission = await submitRequest(presentationRequest)
+        } catch (primaryError: any) {
+          const fallbackRequestUrl = String(body?.fallbackPresentationRequest || '').trim()
+          if (!fallbackRequestUrl) throw primaryError
+          try {
+            console.warn('[usePresentationRequest] PEX submission failed; trying the DCQL fallback.')
+            submission = await submitRequest(fallbackRequestUrl)
+            usedFallback = true
+          } catch (fallbackError: any) {
+            throw new Error(
+              `PEX submission failed (${primaryError?.message || 'unknown error'}); DCQL fallback failed (${fallbackError?.message || 'unknown error'}).`,
+            )
+          }
+        }
+
         // The person's own record of this share: organisation, step, job, claim names sent and kept.
         stageProofService.recordShareFromWallet({
           walletTenantId: walletId,
-          presentationRequestUrl: presentationRequest,
-          resolved,
+          presentationRequestUrl: submission.requestUrl,
+          resolved: submission.resolved,
           orgTenantId: requestedOrgTenantId || undefined,
           stageAction: stageAction || undefined,
           workflowRunId: typeof body?.workflowRunId === 'string' ? body.workflowRunId : undefined,
-          candidates: dcqlCandidates,
-          dcqlCredentials,
-          pexCredentials: Object.keys(pexCredentials).length > 0 ? pexCredentials : undefined,
+          candidates: submission.dcqlCandidates,
+          dcqlCredentials: submission.dcqlCredentials,
+          pexCredentials: Object.keys(submission.pexCredentials).length > 0 ? submission.pexCredentials : undefined,
         })
         // direct_post sends the share to the verifier inside accept. There is no redirect to parse.
-        const directPost = Boolean(response?.ok) && !response?.redirectUri
-        console.log('[usePresentationRequest] accepted', { directPost, redirect: Boolean(response?.redirectUri) })
-        return { redirectUri: response?.redirectUri, directPost }
+        const directPost = Boolean(submission.response?.ok) && !submission.response?.redirectUri
+        const requestId = stageProofService.requestIdOf(submission.requestUrl, submission.resolved)
+        console.log('[usePresentationRequest] accepted', {
+          directPost,
+          redirect: Boolean(submission.response?.redirectUri),
+          usedFallback,
+        })
+        return {
+          redirectUri: submission.response?.redirectUri,
+          directPost,
+          requestId,
+          usedFallback,
+        }
       })
     } catch (error: any) {
       console.error('[usePresentationRequest] Error:', error.message)

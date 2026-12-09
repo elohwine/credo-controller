@@ -177,6 +177,35 @@ describe('a share is bound to its record and amount', () => {
     expect(() => check('unknown-share', first)).not.toThrow()
   })
 
+  test('a protocol fallback must be bound to the same organization, action and record', () => {
+    const org = purchaseOrg('Fallback Binding Ltd')
+    const reference = raisePurchase(org.orgTenantId, org.clerk, 80)
+    const db = DatabaseManager.getDatabase()
+    const bindRequest = (sessionId: string, tenantId: string, actionKey: string, boundReference: string) =>
+      db
+        .prepare(
+          `INSERT INTO stage_proof_bindings (session_id, org_tenant_id, action_key, reference, amount, currency, created_at)
+           VALUES (?, ?, ?, ?, '80', 'USD', ?)`,
+        )
+        .run(sessionId, tenantId, actionKey, boundReference, new Date().toISOString())
+
+    bindRequest('pex-request', org.orgTenantId, 'field_ack', reference)
+    bindRequest('dcql-request', org.orgTenantId, 'field_ack', reference)
+    bindRequest('other-org-request', 'other-org', 'field_ack', reference)
+    bindRequest('other-action-request', org.orgTenantId, 'field_payout', reference)
+
+    expect(() => stageProofService.assertSameStageProofBinding('pex-request', 'dcql-request')).not.toThrow()
+    expect(() => stageProofService.assertSameStageProofBinding('pex-request', 'other-org-request')).toThrow(
+      'The fallback proof request is not for the same organization and job.',
+    )
+    expect(() => stageProofService.assertSameStageProofBinding('pex-request', 'other-action-request')).toThrow(
+      'The fallback proof request is not for the same organization and job.',
+    )
+    expect(() => stageProofService.assertSameStageProofBinding('pex-request', 'missing-request')).toThrow(
+      'The fallback proof request is not for the same organization and job.',
+    )
+  })
+
   test('the request, amount and currency go into what the wallet signs', () => {
     const org = purchaseOrg('Share Facts Ltd')
     const requestId = raisePurchase(org.orgTenantId, org.clerk, 75)

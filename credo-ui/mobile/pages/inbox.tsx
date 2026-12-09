@@ -3513,6 +3513,9 @@ export default function InboxPage() {
         mode: 'workflow-step',
         workflowRunId: runId,
         stage,
+        ...(requestRes.data?.fallbackPresentationRequestUrl
+          ? { fallback_request_uri: String(requestRes.data.fallbackPresentationRequestUrl) }
+          : {}),
       });
       if (item.actingOrgTenantId) params.set('orgTenantId', item.actingOrgTenantId);
       if (requestRes.data?.requestId) params.set('requestId', String(requestRes.data.requestId));

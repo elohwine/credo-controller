@@ -10,11 +10,8 @@
  *   2. presentFromEmbeddedWallet → the holder wallet that runs on this server answers it
  *   3. verifyStageProof          → verifier reads the verified response and checks scope
  *
- * Requests are DCQL first (OpenID4VP 1.0): the query names the one step, so a
- * selective-disclosure staff/role card (SD-JWT) reveals that step and the rest stays on the
- * phone. The request also carries the job and the amount, and the wallet signs them.
- * The request uses DCQL when the acting holder has an accepted SD-JWT card, and Presentation
- * Exchange when their accepted card is stored as a whole VC.
+ * Job-close requests try PEX first, then an SD-bound DCQL fallback if submission is rejected.
+ * Other stages use DCQL for SD-JWT cards and Presentation Exchange for whole VCs.
  *
  * The platform owns workflow state: a verified presentation is evidence that the
  * person holds the credential the organization issued for the stage. Authorization is
@@ -83,6 +80,8 @@ type AnyAgent = Agent<RestMultiTenantAgentModules>
 export interface StageProofRequest {
   requestId: string
   presentationRequestUrl: string
+  fallbackRequestId?: string
+  fallbackPresentationRequestUrl?: string
   verifierDid: string
   acceptedVcTypes: string[]
   /** Query language the request was built with. DCQL is the default; PEX is the fallback. */
@@ -328,17 +327,10 @@ export class StageProofService {
             namedUserId: this.stageActorIds(params.reference, stageAction, params.orgTenantId),
           })
         : undefined
-    if (!dcqlQuery && proofMode === 'sd_bound' && flowPolicy.requiresSelectiveDisclosure) {
-      throw new StatusException(
-        'No selective-disclosure credential type is configured for this step. Add an SD-JWT actor credential to the proof policy.',
-        400,
-      )
-    }
-    let queryLanguage: 'dcql' | 'pex' = !dcqlQuery ? 'pex' : 'dcql'
-    const guardRequest = (language: 'dcql' | 'pex') => {
+    const guardRequest = (language: 'dcql' | 'pex', mode = proofMode) => {
       try {
         assertProofRequestAllowed('workflow_stage', {
-          mode: proofMode,
+          mode,
           queryLanguage: language,
           transactionDataTypes: language === 'dcql' ? ['workflow_stage'] : [],
         })
@@ -346,38 +338,27 @@ export class StageProofService {
         throw new StatusException(error.message, 400)
       }
     }
-    let result: any
-    if (queryLanguage === 'dcql' && dcqlQuery) {
+    const createDcqlRequest = () => {
+      if (!dcqlQuery) throw new StatusException('No DCQL query is available for this step.', 400)
       guardRequest('dcql')
-      try {
-        result = await verifierModule.createAuthorizationRequest({
-          ...baseOptions,
-          dcql: { query: dcqlQuery },
-          transactionData: [
-            {
-              type: 'workflow_stage',
-              credential_ids: [DCQL_STAFF_CARD_QUERY_ID],
-              step: stageAction,
-              ...(facts.job ? { job: facts.job } : {}),
-              ...(facts.request ? { request: facts.request } : {}),
-              ...(facts.amount ? { amount: facts.amount } : {}),
-              ...(facts.currency ? { currency: facts.currency } : {}),
-            },
-          ],
-        })
-      } catch (error: any) {
-        if (!flowPolicy.allowPexFallback) {
-          throw new StatusException(
-            `Could not create a selective-disclosure proof request for this step: ${error?.message || 'unknown error'}`,
-            500,
-          )
-        }
-        console.warn('[StageProofService] DCQL request failed, falling back to PEX:', error?.message)
-        queryLanguage = 'pex'
-      }
+      return verifierModule.createAuthorizationRequest({
+        ...baseOptions,
+        dcql: { query: dcqlQuery },
+        transactionData: [
+          {
+            type: 'workflow_stage',
+            credential_ids: [DCQL_STAFF_CARD_QUERY_ID],
+            step: stageAction,
+            ...(facts.job ? { job: facts.job } : {}),
+            ...(facts.request ? { request: facts.request } : {}),
+            ...(facts.amount ? { amount: facts.amount } : {}),
+            ...(facts.currency ? { currency: facts.currency } : {}),
+          },
+        ],
+      })
     }
-    if (queryLanguage === 'pex') {
-      guardRequest('pex')
+    const createPexRequest = () => {
+      guardRequest('pex', 'whole_card_identity')
       const presentationDefinition = {
         id: `${params.idPrefix}-${params.reference}-${Date.now()}`,
         input_descriptors: [
@@ -391,10 +372,51 @@ export class StageProofService {
           },
         ],
       }
-      result = await verifierModule.createAuthorizationRequest({
+      return verifierModule.createAuthorizationRequest({
         ...baseOptions,
         presentationExchange: { definition: presentationDefinition },
       })
+    }
+
+    let result: any
+    let fallbackResult: any
+    let queryLanguage: 'dcql' | 'pex'
+    if (params.actionKey === 'field_ack') {
+      try {
+        result = await createPexRequest()
+        queryLanguage = 'pex'
+      } catch (pexError: any) {
+        if (!dcqlQuery) {
+          throw new StatusException(
+            `Could not create a PEX proof request for this step: ${pexError?.message || 'unknown error'}`,
+            500,
+          )
+        }
+        console.warn('[StageProofService] PEX request failed, using DCQL:', pexError?.message)
+        result = await createDcqlRequest()
+        queryLanguage = 'dcql'
+      }
+
+      if (queryLanguage === 'pex' && dcqlQuery) {
+        try {
+          fallbackResult = await createDcqlRequest()
+        } catch (error: any) {
+          console.warn('[StageProofService] Could not prepare DCQL fallback for job close:', error?.message)
+        }
+      }
+    } else {
+      if (!dcqlQuery && proofMode === 'sd_bound' && flowPolicy.requiresSelectiveDisclosure) {
+        throw new StatusException(
+          'No selective-disclosure credential type is configured for this step. Add an SD-JWT actor credential to the proof policy.',
+          400,
+        )
+      }
+      queryLanguage = dcqlQuery ? 'dcql' : 'pex'
+      if (queryLanguage === 'dcql') {
+        result = await createDcqlRequest()
+      } else {
+        result = await createPexRequest()
+      }
     }
     const requestUrl = result.authorizationRequest
     if (typeof requestUrl !== 'string' || !requestUrl) {
@@ -405,9 +427,27 @@ export class StageProofService {
     const presentationRequestUrl = requestUrl.includes('?')
       ? `${requestUrl}&verification_session_id=${encodeURIComponent(requestId)}`
       : `${requestUrl}?verification_session_id=${encodeURIComponent(requestId)}`
+    const fallbackRequestUrl = fallbackResult?.authorizationRequest
+    const fallbackRequestId = fallbackResult?.verificationSession?.id
+    const fallbackPresentationRequestUrl =
+      typeof fallbackRequestUrl === 'string' && fallbackRequestUrl && typeof fallbackRequestId === 'string'
+        ? fallbackRequestUrl.includes('?')
+          ? `${fallbackRequestUrl}&verification_session_id=${encodeURIComponent(fallbackRequestId)}`
+          : `${fallbackRequestUrl}?verification_session_id=${encodeURIComponent(fallbackRequestId)}`
+        : undefined
+    if (fallbackRequestId && fallbackPresentationRequestUrl) {
+      this.rememberBinding(
+        fallbackRequestId,
+        { orgTenantId: params.orgTenantId, actionKey: params.actionKey, reference: params.reference },
+        facts,
+      )
+    }
     return {
       requestId,
       presentationRequestUrl,
+      ...(fallbackRequestId && fallbackPresentationRequestUrl
+        ? { fallbackRequestId, fallbackPresentationRequestUrl }
+        : {}),
       verifierDid: signerIdentity.did,
       acceptedVcTypes,
       queryLanguage,
@@ -577,6 +617,35 @@ export class StageProofService {
     const now = this.shareFacts(reference, stageAction)
     if ((binding.amount ?? undefined) !== now.amount || (binding.currency ?? undefined) !== now.currency) {
       throw new StatusException('The amount changed after this share was started. Share your staff card again.', 409)
+    }
+  }
+
+  public assertSameStageProofBinding(
+    primaryRequestId: string | undefined,
+    fallbackRequestId: string | undefined,
+  ): void {
+    if (!primaryRequestId || !fallbackRequestId) {
+      throw new StatusException('The fallback proof request is incomplete.', 400)
+    }
+    const db = DatabaseManager.getDatabase()
+    const primary = db
+      .prepare(
+        `SELECT org_tenant_id AS orgTenantId, action_key AS actionKey, reference FROM stage_proof_bindings WHERE session_id = ?`,
+      )
+      .get(primaryRequestId) as { orgTenantId?: string | null; actionKey: string; reference: string } | undefined
+    const fallback = db
+      .prepare(
+        `SELECT org_tenant_id AS orgTenantId, action_key AS actionKey, reference FROM stage_proof_bindings WHERE session_id = ?`,
+      )
+      .get(fallbackRequestId) as { orgTenantId?: string | null; actionKey: string; reference: string } | undefined
+    if (
+      !primary ||
+      !fallback ||
+      primary.orgTenantId !== fallback.orgTenantId ||
+      primary.actionKey !== fallback.actionKey ||
+      primary.reference !== fallback.reference
+    ) {
+      throw new StatusException('The fallback proof request is not for the same organization and job.', 403)
     }
   }
 

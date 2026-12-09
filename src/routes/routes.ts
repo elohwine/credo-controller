@@ -3847,6 +3847,8 @@ const models: TsoaRoute.Models = {
             "stage": {"ref":"StageProofStage","required":true},
             "requestId": {"dataType":"string","required":true},
             "presentationRequestUrl": {"dataType":"string","required":true},
+            "fallbackRequestId": {"dataType":"string"},
+            "fallbackPresentationRequestUrl": {"dataType":"string"},
             "verifierDid": {"dataType":"string","required":true},
             "acceptedVcTypes": {"dataType":"array","array":{"dataType":"string"},"required":true},
         },
@@ -4547,6 +4549,8 @@ const models: TsoaRoute.Models = {
         "properties": {
             "requestId": {"dataType":"string","required":true},
             "presentationRequestUrl": {"dataType":"string","required":true},
+            "fallbackRequestId": {"dataType":"string"},
+            "fallbackPresentationRequestUrl": {"dataType":"string"},
             "verifierDid": {"dataType":"string","required":true},
             "acceptedVcTypes": {"dataType":"array","array":{"dataType":"string"},"required":true},
             "queryLanguage": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["dcql"]},{"dataType":"enum","enums":["pex"]}],"required":true},

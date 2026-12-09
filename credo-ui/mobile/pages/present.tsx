@@ -553,14 +553,28 @@ export default function PresentPage() {
             const shareStage = queryValue(router.query.stage) || queryValue(router.query.mode);
             // The job id lets the server accept the card of the person this job names for the step.
             const shareRunId = queryValue(router.query.workflowRunId);
-            const res = await api.post(`/api/wallet/${wId}/exchange/matchCredentialsForPresentationDefinition`, {
+            const matchRequest = {
                 presentationRequest: reqUrlStr,
                 ...(queryOrgTenantId && { orgTenantId: queryOrgTenantId }),
                 ...(shareStage && { stage: shareStage }),
                 ...(shareRunId && { workflowRunId: shareRunId }),
-            }, { headers: { Authorization: `Bearer ${walletToken}` } });
+            };
+            const matchResponse = await api.post(
+                `/api/wallet/${wId}/exchange/matchCredentialsForPresentationDefinition`,
+                matchRequest,
+                { headers: { Authorization: `Bearer ${walletToken}` } },
+            );
 
-            const matchedCredentials = Array.isArray(res.data) ? res.data : [];
+            let matchedCredentials = Array.isArray(matchResponse.data) ? matchResponse.data : [];
+            const fallbackRequestUrl = queryValue(router.query.fallback_request_uri);
+            if (matchedCredentials.length === 0 && fallbackRequestUrl) {
+                const fallbackMatchResponse = await api.post(
+                    `/api/wallet/${wId}/exchange/matchCredentialsForPresentationDefinition`,
+                    { ...matchRequest, presentationRequest: fallbackRequestUrl },
+                    { headers: { Authorization: `Bearer ${walletToken}` } },
+                );
+                matchedCredentials = Array.isArray(fallbackMatchResponse.data) ? fallbackMatchResponse.data : [];
+            }
             const missingDetails = matchedCredentials.some((match: any) => !match?.claims || Object.keys(match.claims).length === 0);
             if (missingDetails && matchedCredentials.length > 0) {
                 try {
@@ -649,6 +663,7 @@ export default function PresentPage() {
             try {
                 const submissionRes = await api.post(`/api/wallet/${walletId}/exchange/usePresentationRequest`, {
                     presentationRequest: presentationRequestUrl,
+                    fallbackPresentationRequest: queryValue(router.query.fallback_request_uri) || undefined,
                     selectedCredentials: credentialsToSubmit,
                     ...(shareOrgTenantId && { orgTenantId: shareOrgTenantId }),
                     ...(shareStage && { stage: shareStage }),
@@ -701,7 +716,11 @@ export default function PresentPage() {
                 await ensureOrgContextForRequisitionFlow(orgTenantId);
             }
 
-            const requestId = queryValue(router.query.requestId) || parsePresentationRequestId(presentationRequestUrl) || state;
+            const requestId =
+                submissionData?.requestId
+                || queryValue(router.query.requestId)
+                || parsePresentationRequestId(presentationRequestUrl)
+                || state;
             const providerRef = queryValue(router.query.providerRef) || parseProviderRef(presentationRequestUrl) || undefined;
             const verifierTenantId = isOrgProofMode
                 ? (orgTenantId || undefined)
