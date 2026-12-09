@@ -166,7 +166,7 @@ function consentLabelForMode(mode?: string, stage?: string): string {
     }
 
     if (mode === 'field-signoff') {
-        return 'I agree to share my staff card to close this job'
+        return 'I agree to share my card to close this job'
     }
 
     if (normalizedMode === 'requisition-release') {
@@ -1199,7 +1199,7 @@ export default function PresentPage() {
                                 return (
                                     <>
                                         <Title order={3}>Close this job</Title>
-                                        <Text c="dimmed" size="sm">Share your staff card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.</Text>
+                                        <Text c="dimmed" size="sm">Share your staff or job assignment card to confirm you are the worker on this job. The store then emails the completion report, and that marks the job done.</Text>
                                     </>
                                 );
                             }

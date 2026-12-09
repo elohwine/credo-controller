@@ -29,12 +29,14 @@ import { ClaimFormat, DcqlService, DifPresentationExchangeService, W3cCredential
 import { randomUUID } from 'crypto'
 import { container } from 'tsyringe'
 
+import { JOB_ASSIGNMENT_VC_TYPE } from '../../config/credentials/JobAssignmentVC'
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { getTenantById } from '../../persistence/TenantRepository'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import {
   cardCoversStep,
+  evaluateJobAssignmentProof,
   evaluateOrgEvidenceProof,
   extractPresentedCredentials,
   hasVerifiedPresentation,
@@ -298,6 +300,9 @@ export class StageProofService {
       params.actionKey,
       params.workflowType ? [params.workflowType] : [],
     )
+    if (params.actionKey === 'field_ack' && !acceptedVcTypes.includes(JOB_ASSIGNMENT_VC_TYPE)) {
+      acceptedVcTypes.push(JOB_ASSIGNMENT_VC_TYPE)
+    }
     const verifierModule = verifierModuleOf(params.verifierAgent)
     const baseOptions = {
       verifierId: verifierRegistration.verifierId,
@@ -367,7 +372,18 @@ export class StageProofService {
             name: params.descriptorName,
             purpose: params.purpose,
             constraints: {
-              fields: [{ path: ['$.type', '$.vc.type'], filter: buildVcTypeArrayFilter(acceptedVcTypes) }],
+              fields: [
+                { path: ['$.type', '$.vc.type'], filter: buildVcTypeArrayFilter(acceptedVcTypes) },
+                ...(params.actionKey === 'field_ack'
+                  ? [
+                      {
+                        path: ['$.credentialSubject.jobId', '$.vc.credentialSubject.jobId'],
+                        filter: { const: params.reference },
+                        optional: true,
+                      },
+                    ]
+                  : []),
+              ],
             },
           },
         ],
@@ -1455,11 +1471,17 @@ export class StageProofService {
     } catch (error: any) {
       refuse(error?.message || 'This share was for a different step.', error?.status || 403)
     }
-    const actorProof = evaluateOrgEvidenceProof(verificationResult, {
+    let actorProof = evaluateOrgEvidenceProof(verificationResult, {
       orgTenantId: params.orgTenantId,
       stageAction,
       namedUserId: this.stageActorIds(params.workflowRunId, stageAction, params.orgTenantId),
     })
+    if (!actorProof.present && params.actionKey === 'field_ack' && params.workflowRunId) {
+      actorProof = evaluateJobAssignmentProof(verificationResult, {
+        workflowRunId: params.workflowRunId,
+        assigneeUserId: this.namedPersonOnRun(params.workflowRunId, stageAction),
+      })
+    }
     if (actorProof.present && !actorProof.valid) {
       refuse(
         `The credential you shared is not for this organization or this step (${actorProof.reason || 'scope mismatch'}).`,

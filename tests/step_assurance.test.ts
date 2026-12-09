@@ -7,8 +7,10 @@ import 'reflect-metadata'
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import { randomUUID } from 'crypto'
 
+import { JOB_ASSIGNMENT_VC_TYPE } from '../src/config/credentials/JobAssignmentVC'
 import { RequestController } from '../src/controllers/platform/RequestController'
 import { DatabaseManager } from '../src/persistence/DatabaseManager'
+import { evaluateJobAssignmentProof } from '../src/services/ActorCredentialProofService'
 import { orgWorkflowActorCredentialService } from '../src/services/OrgWorkflowActorCredentialService'
 import { platformRequestService } from '../src/services/PlatformRequestService'
 import { getOrCreateOrgProofVcPolicy, updateOrgProofVcPolicy } from '../src/services/ProofVcPolicyService'
@@ -29,6 +31,86 @@ beforeAll(() => {
 
 afterAll(() => databases.cleanup())
 afterEach(() => jest.restoreAllMocks())
+
+describe('job assignment proof for field close', () => {
+  const resultFor = (jobId: string, workflowRunId: string, assigneeId: string) => ({
+    presentation: {
+      verifiableCredential: [
+        {
+          type: ['VerifiableCredential', 'JobAssignmentVC'],
+          credentialSubject: {
+            jobId,
+            workflowRunId,
+            assignment: { assigneeId },
+          },
+        },
+      ],
+    },
+  })
+
+  test('accepts the current worker assignment for the exact run only', () => {
+    expect(
+      evaluateJobAssignmentProof(resultFor('run-1', 'run-1', 'worker-1'), {
+        workflowRunId: 'run-1',
+        assigneeUserId: 'worker-1',
+      }),
+    ).toMatchObject({ present: true, valid: true, userId: 'worker-1' })
+    expect(
+      evaluateJobAssignmentProof(resultFor('run-2', 'run-2', 'worker-1'), {
+        workflowRunId: 'run-1',
+        assigneeUserId: 'worker-1',
+      }),
+    ).toMatchObject({ present: true, valid: false })
+    expect(
+      evaluateJobAssignmentProof(resultFor('run-1', 'run-1', 'worker-2'), {
+        workflowRunId: 'run-1',
+        assigneeUserId: 'worker-1',
+      }),
+    ).toMatchObject({ present: true, valid: false })
+  })
+
+  test('requests PEX first and scopes a JobAssignmentVC to the exact run', async () => {
+    const org = purchaseOrg('Assignment PEX Ltd')
+    const requests: any[] = []
+    jest.spyOn(stageProofService, 'getOrCreateDidForAgent').mockResolvedValue({
+      did: 'did:key:verifier',
+      didUrl: 'did:key:verifier#key-1',
+    })
+    jest.spyOn(stageProofService, 'getOrCreateVerifierForAgent').mockResolvedValue({
+      verifierId: 'verifier-1',
+      signerDidUrl: 'did:key:verifier#key-1',
+    })
+    const createAuthorizationRequest = jest.fn(async (options: any) => {
+      requests.push(options)
+      return {
+        authorizationRequest: 'https://verifier.example/authorize?request_uri=request-1',
+        verificationSession: { id: 'request-1' },
+      }
+    })
+
+    const result = await stageProofService.createStageProofRequest({
+      verifierAgent: { openid4vc: { verifier: { createAuthorizationRequest } } } as any,
+      orgTenantId: org.orgTenantId,
+      actionKey: 'field_ack',
+      reference: 'run-1',
+      idPrefix: 'job-signoff',
+      descriptorName: 'Your staff card',
+      purpose: 'Confirm you are the worker on this job.',
+      workflowType: 'field_execution_fept',
+    })
+
+    expect(result.queryLanguage).toBe('pex')
+    expect(createAuthorizationRequest).toHaveBeenCalledTimes(2)
+    expect(requests[0].presentationExchange).toBeDefined()
+    const fields =
+      requests[0].presentationExchange.definition.input_descriptors[0].constraints.fields
+    expect(fields[0].filter.contains.enum).toContain(JOB_ASSIGNMENT_VC_TYPE)
+    expect(fields[1]).toMatchObject({
+      optional: true,
+      filter: { const: 'run-1' },
+    })
+  })
+})
 
 function purchaseOrg(name: string) {
   const org = seedOrganization({ name })

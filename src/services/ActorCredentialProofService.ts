@@ -12,6 +12,7 @@
 
 import { DELEGATION_VC_TYPE } from '../config/credentials/DelegationVC'
 import { EMPLOYEE_VC_TYPE } from '../config/credentials/EmployeeVC'
+import { JOB_ASSIGNMENT_VC_TYPE } from '../config/credentials/JobAssignmentVC'
 import { ORG_WORKFLOW_ACTOR_VC_TYPE } from '../config/credentials/OrgWorkflowActorVC'
 
 import { delegationCoversStage } from './WorkflowStageInboxService'
@@ -419,4 +420,39 @@ export function evaluateOrgEvidenceProof(
   }
 
   return { present: false, valid: false }
+}
+
+/** A job assignment can close only the exact job, for the current assignee. */
+export function evaluateJobAssignmentProof(
+  verificationResult: any,
+  scope: { workflowRunId: string; assigneeUserId?: string },
+): ActorCredentialProofEvaluation {
+  const assignments = credentialOfType(verificationResult, JOB_ASSIGNMENT_VC_TYPE)
+  if (assignments.length === 0) return { present: false, valid: false }
+
+  for (const credential of assignments) {
+    const subject = credential.subject || {}
+    const jobId = String(subject.jobId || '').trim()
+    const workflowRunId = String(subject.workflowRunId || '').trim()
+    const assigneeId = String(subject.assignment?.assigneeId || '').trim()
+    if (
+      jobId === scope.workflowRunId &&
+      workflowRunId === scope.workflowRunId &&
+      assigneeId &&
+      assigneeId === String(scope.assigneeUserId || '').trim()
+    ) {
+      return {
+        present: true,
+        valid: true,
+        userId: assigneeId,
+        role: 'field_worker',
+      }
+    }
+  }
+
+  return {
+    present: true,
+    valid: false,
+    reason: 'job assignment does not match this job or its current worker',
+  }
 }
