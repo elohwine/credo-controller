@@ -1,6 +1,6 @@
 /**
  * The worker's close step ("Closed by the worker (staff card)", stage key ACKNOWLEDGED) carries its body on
- * the step itself, on the website and on the phone: the purchase order code as an image, "Open the form here"
+ * the step itself (the timeline row, since 2026-12-09), on the website and on the phone: the purchase order code as an image, "Open the form here"
  * when the code is a web address, and the worker's own tick. The staff-card close stays disabled until the tick.
  * The server refuses the close without it (see fept_chain.test.ts, "contractor attendance report tick").
  */
@@ -25,17 +25,19 @@ describe('the worker close step shows the attendance report body', () => {
     expect(ATTENDANCE_TICK_LABEL).toBe('I have completed the contractor attendance report.')
   })
 
-  test('both apps show it first on Details, in one card, when the close step arrives (2026-12-08)', () => {
-    // The portal puts the step first on Details, in one card with the tick and the close.
-    expect(portal).toMatch(/data-testid="close-step-card">\s*<AttendanceReportStep/)
-    expect(phone).toMatch(/data-testid="close-step-card">\s*\{typeof closeStep === 'function'/)
-    expect(phone).toMatch(/<JobEvidenceTabs[\s\S]*?closeStep=\{[\s\S]*?<AttendanceReportStep/)
-    // One copy only: the old one in the action area is gone, so the code is not shown twice.
+  test('both apps put it on the sign-off step of the timeline, in one card, at the close pauses only (2026-12-09)', () => {
+    // The card is the body of the "Closed by the worker (staff card)" row, not a card above the timeline.
+    expect(portal).toMatch(
+      /ACKNOWLEDGED:\s*job\?\.status === 'paused' &&\s*\(pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*<AttendanceReportStep/,
+    )
+    expect(phone).toMatch(/ACKNOWLEDGED: closeStep \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*\{typeof closeStep === 'function'/)
+    // The phone builds it only at the close pauses.
+    expect(phone).toMatch(/<JobEvidenceTabs[\s\S]*?closeStep=\{\s*pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\s*\? \(poSource\?: PdfSource\) => \{[\s\S]*?<AttendanceReportStep/)
+    // One copy only: no second card above the timeline, so the code is not shown twice.
     expect(portal.match(/<AttendanceReportStep/g)).toHaveLength(1)
     expect(phone.match(/<AttendanceReportStep/g)).toHaveLength(1)
-    // It shows at the close pauses only, the current step.
-    expect(portal).toMatch(/pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) &&\s*<Box data-testid="close-step-card">/)
-    expect(phone).toMatch(/closeStep=\{\s*pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\s*\? \(poSource\?: PdfSource\) => \{[\s\S]*?<AttendanceReportStep/)
+    expect(portal.match(/data-testid="close-step-card"/g)).toHaveLength(1)
+    expect(phone.match(/data-testid="close-step-card"/g)).toHaveLength(1)
   })
 
   test('the close button is on the step itself, one copy, with the purchase order beside the code (2026-12-08)', () => {

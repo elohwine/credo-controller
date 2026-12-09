@@ -839,13 +839,6 @@ function JobEvidenceTabs({
         </Tabs.List>
         <Tabs.Panel value="details">
           <Stack gap="md">
-            {/* The close step is the first thing on Details: the code, the purchase order, the tick and the
-                staff-card close are one card, so the worker never scrolls back up after copying. */}
-            {closeStep ? (
-              <Box data-testid="close-step-card">
-                {typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep}
-              </Box>
-            ) : null}
             <Card withBorder radius="md">
               <StageActorTimeline
                 caption={jobWorkLine(jobInput) || undefined}
@@ -892,6 +885,13 @@ function JobEvidenceTabs({
                       refreshKey={`${run.status}:${String(run.output?.pauseReason || '')}:${String(run.updatedAt || '')}`}
                       onChanged={() => void onRefresh()}
                     />
+                  ) : null,
+                  // The sign-off step carries its own body: the code from the purchase order, the order itself, the
+                  // worker's tick and the staff-card close, so nobody has to look for them elsewhere on the job.
+                  ACKNOWLEDGED: closeStep ? (
+                    <Box data-testid="close-step-card" mt={6}>
+                      {typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep}
+                    </Box>
                   ) : null,
                   CLIENT_INVOICE:
                     run?.id && operations && notify && canNote && officeMayRecordClientInvoice(run) ? (
