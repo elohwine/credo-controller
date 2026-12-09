@@ -25,19 +25,37 @@ describe('the worker close step shows the attendance report body', () => {
     expect(ATTENDANCE_TICK_LABEL).toBe('I have completed the contractor attendance report.')
   })
 
-  test('both apps put it on the sign-off step of the timeline, in one card, at the close pauses only (2026-12-09)', () => {
-    // The card is the body of the "Closed by the worker (staff card)" row, not a card above the timeline.
+  test('both apps show the close card at the top of the job and on the sign-off row, built once, at the close pauses only (2026-12-09)', () => {
+    // Portal: one element, shown under Next step and as the body of the "Closed by the worker (staff card)" row.
     expect(portal).toMatch(
-      /ACKNOWLEDGED:\s*job\?\.status === 'paused' &&\s*\(pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*<AttendanceReportStep/,
+      /const closeStepCard =\s*job\?\.status === 'paused' &&\s*\(pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\) \? \(\s*<AttendanceReportStep/,
     )
-    expect(phone).toMatch(/ACKNOWLEDGED: closeStep \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*\{typeof closeStep === 'function'/)
+    expect(portal).toContain('{closeStepCard && <Box data-testid="close-step-top">{closeStepCard}</Box>}')
+    expect(portal).toMatch(/ACKNOWLEDGED: closeStepCard \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*\{closeStepCard\}/)
+    // Phone: JobEvidenceTabs builds it once and shows it above the tabs and on the sign-off row.
+    expect(phone).toContain("const closeNode = closeStep ? (typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep) : null")
+    expect(phone).toMatch(/<Box data-testid="close-step-top" mb="sm">\s*\{closeNode\}/)
+    expect(phone).toMatch(/ACKNOWLEDGED: closeNode \? \(\s*<Box data-testid="close-step-card" mt=\{6\}>\s*\{closeNode\}/)
     // The phone builds it only at the close pauses.
     expect(phone).toMatch(/<JobEvidenceTabs[\s\S]*?closeStep=\{\s*pauseReason === 'await_completion_review' \|\| pauseReason === 'await_acknowledgement'\s*\? \(poSource\?: PdfSource\) => \{[\s\S]*?<AttendanceReportStep/)
-    // One copy only: no second card above the timeline, so the code is not shown twice.
+    // One element on each app, so the code and the close button are written once.
     expect(portal.match(/<AttendanceReportStep/g)).toHaveLength(1)
     expect(phone.match(/<AttendanceReportStep/g)).toHaveLength(1)
-    expect(portal.match(/data-testid="close-step-card"/g)).toHaveLength(1)
-    expect(phone.match(/data-testid="close-step-card"/g)).toHaveLength(1)
+  })
+
+  test('ticking opens the staff card at once for whoever closes, and the code is always there to copy (2026-12-09)', () => {
+    expect(portal).toContain('closeOnTick={canCloseJob && !held}')
+    expect(portal).toContain('onTick={(done) => void handleAttendanceTick(done, canCloseJob && !held)}')
+    expect(portal).toContain('if (done && closeAfter) void handleCloseJob()')
+    expect(phone).toContain('closeOnTick={canClose && !stepsHeld}')
+    expect(phone).toContain('canClose && !stepsHeld ? { pauseReason } : undefined')
+    expect(phone).toContain('if (done && closeWith) void handleCloseFieldRun(runId, closeWith.pauseReason)')
+    const step = body.slice(body.indexOf('export function AttendanceReportStep'))
+    expect(step).toContain('closeOnTick')
+    expect(step).toContain('Ticking opens your staff card to close the job.')
+    // The copy button is for every code, not only one that is not a web address.
+    expect(step).toMatch(/\{report\.isWebAddress && \(\s*<Button[\s\S]*?>\s*Open the form here/)
+    expect(step).toMatch(/<CopyButton value=\{report\.code\}>/)
   })
 
   test('the close button is on the step itself, one copy, with the purchase order beside the code (2026-12-08)', () => {

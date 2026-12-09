@@ -684,6 +684,8 @@ function JobEvidenceTabs({
   const emailFiles = Array.isArray(jobInput.sourceAttachments) ? jobInput.sourceAttachments : []
   const sheets = jobSheetEvidence(run?.output)
   const poSources = jobPoSources(run?.output, emailFiles, String(jobInput.jobIntakeId || '') || undefined, operations)
+  // The close card is built once: it shows at the top of the job, where it opens, and on the sign-off row of the timeline.
+  const closeNode = closeStep ? (typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep) : null
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
@@ -784,6 +786,11 @@ function JobEvidenceTabs({
   )
   return (
     <Box id={`job-receipts-${run?.id || ''}`}>
+      {closeNode ? (
+        <Box data-testid="close-step-top" mb="sm">
+          {closeNode}
+        </Box>
+      ) : null}
       {canAttach && operations && notify && run?.id && (
         <Stack gap="xs" mb="sm">
           <Button
@@ -888,9 +895,9 @@ function JobEvidenceTabs({
                   ) : null,
                   // The sign-off step carries its own body: the code from the purchase order, the order itself, the
                   // worker's tick and the staff-card close, so nobody has to look for them elsewhere on the job.
-                  ACKNOWLEDGED: closeStep ? (
+                  ACKNOWLEDGED: closeNode ? (
                     <Box data-testid="close-step-card" mt={6}>
-                      {typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep}
+                      {closeNode}
                     </Box>
                   ) : null,
                   CLIENT_INVOICE:
@@ -4718,7 +4725,7 @@ export default function FinancePage() {
   }
 
   // The worker ticks that they completed the contractor attendance report before they close the job.
-  const handleAttendanceTick = async (runId: string, done: boolean) => {
+  const handleAttendanceTick = async (runId: string, done: boolean, closeWith?: { pauseReason?: string }) => {
     const normalizedRunId = normalizeRunId(runId)
     const token = getPreferredToken()
     if (!normalizedRunId || !token) return
@@ -4739,6 +4746,8 @@ export default function FinancePage() {
       } catch {
         // Keep the open job if the refresh fails.
       }
+      // Ticking is the last thing before the staff card: it opens at once, so the flow carries on.
+      if (done && closeWith) void handleCloseFieldRun(runId, closeWith.pauseReason)
     } catch (err: any) {
       feedback.error(String(err?.response?.data?.error || err?.message || 'Please try again.'), {
         title: 'Could not save the tick',
@@ -9755,7 +9764,14 @@ export default function FinancePage() {
                                     canTick={isWorker || isOrgAdmin}
                                     busy={attendanceBusy}
                                     doneByName={workerName === 'the worker' ? undefined : workerName}
-                                    onTick={(done) => void handleAttendanceTick(String(run.id), done)}
+                                    closeOnTick={canClose && !stepsHeld}
+                                    onTick={(done) =>
+                                      void handleAttendanceTick(
+                                        String(run.id),
+                                        done,
+                                        canClose && !stepsHeld ? { pauseReason } : undefined,
+                                      )
+                                    }
                                     poSource={poSource}
                                     notify={phoneNotify}
                                     closeAction={

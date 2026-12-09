@@ -403,6 +403,7 @@ export function AttendanceReportStep({
   notify,
   closeAction,
   closeNote,
+  closeOnTick,
 }: {
   report: AttendanceReportView
   surface: Surface
@@ -418,6 +419,8 @@ export function AttendanceReportStep({
   closeAction?: ReactNode
   /** What this person is waiting for when they cannot close the job. */
   closeNote?: string
+  /** Whoever ticking is for will close the job: the tick opens their staff card at once, as the last part of this step. */
+  closeOnTick?: boolean
 }) {
   const [pageOpen, setPageOpen] = useState(false)
   const phone = surface === 'phone'
@@ -481,27 +484,28 @@ export function AttendanceReportStep({
           <PoQrImage text={report.code} surface={surface} />
           {poSource && <PdfThumb source={poSource} surface={surface} width={96} notify={notify} />}
         </Group>
-        {report.isWebAddress ? (
+        {report.isWebAddress && (
           <Button variant="light" radius="xl" mih={phone ? 48 : undefined} onClick={() => setPageOpen(true)}>
             Open the form here
           </Button>
-        ) : (
-          <Stack gap={6}>
-            <Text size="sm" style={{ wordBreak: 'break-all' }}>
-              {report.code}
-            </Text>
-            <CopyButton value={report.code}>
-              {({ copied, copy }) => (
-                <Button variant="default" radius="xl" mih={phone ? 48 : undefined} onClick={copy}>
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-              )}
-            </CopyButton>
+        )}
+        <Stack gap={6}>
+          <Text size="sm" style={{ wordBreak: 'break-all' }}>
+            {report.code}
+          </Text>
+          <CopyButton value={report.code}>
+            {({ copied, copy }) => (
+              <Button variant="default" radius="xl" mih={phone ? 48 : undefined} onClick={copy}>
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            )}
+          </CopyButton>
+          {!report.isWebAddress && (
             <Text size="xs" c="dimmed">
               Open it in the other app, then come back to this job.
             </Text>
-          </Stack>
-        )}
+          )}
+        </Stack>
         {canTick ? (
           <Checkbox
             size={phone ? 'md' : 'sm'}
@@ -509,6 +513,7 @@ export function AttendanceReportStep({
             checked={Boolean(report.done)}
             disabled={busy}
             onChange={(event) => onTick?.(event.currentTarget.checked)}
+            description={closeOnTick && !report.done ? 'Ticking opens your staff card to close the job.' : undefined}
           />
         ) : (
           <Text size="sm" c="dimmed">
