@@ -259,8 +259,15 @@ function isLargeInlineFile(item: unknown): boolean {
  */
 export const LIST_INLINE_FILE_MAX = 2 * 1024
 
+/** What a job keeps in place of a file moved to the file store: `stored:<content type>,<key>`. */
+export const STORED_FILE_PREFIX = 'stored:'
+
+export function isStoredFileRef(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith(STORED_FILE_PREFIX) && value.includes(',')
+}
+
 function isListInlineFile(value: unknown): value is string {
-  return typeof value === 'string' && value.length > LIST_INLINE_FILE_MAX && value.startsWith('data:')
+  return (typeof value === 'string' && value.length > LIST_INLINE_FILE_MAX && value.startsWith('data:')) || isStoredFileRef(value)
 }
 
 /**

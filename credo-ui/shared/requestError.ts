@@ -9,12 +9,15 @@ function isLocalError(err: any): boolean {
   return !!err && !err.response && !err.request && !err.isAxiosError && err.code !== 'ECONNABORTED' && !!err.message
 }
 
-export function friendlyRequestError(err: any, fallback = 'Something went wrong. Try again.'): string {
+/** `reading`: the request only loaded something, so there are no entries to keep. */
+export function friendlyRequestError(err: any, fallback = 'Something went wrong. Try again.', options: { reading?: boolean } = {}): string {
   if (isLocalError(err)) return String(err.message)
   const status = Number(err?.response?.status || 0)
   const serverMessage = String(err?.response?.data?.error || err?.response?.data?.message || '').trim()
   if (err?.code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))) {
-    return 'The server took too long to answer. Your entries are kept; try again.'
+    return options.reading
+      ? 'This took too long to load. Check your connection and try again.'
+      : 'The server took too long to answer. Your entries are kept; try again.'
   }
   if (!err?.response) {
     return 'No connection to the server. Check your data or Wi-Fi; your entries are kept, try again.'

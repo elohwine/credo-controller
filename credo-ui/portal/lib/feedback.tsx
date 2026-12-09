@@ -76,10 +76,10 @@ export const feedback = {
    * Show a failed request in plain words. Retry is offered only when the network or server failed,
    * since resending a request the server rejected would fail the same way.
    */
-  fromError: (err: unknown, options: FeedbackOptions & { fallback?: string; retry?: () => void } = {}) => {
-    const { fallback, retry, ...rest } = options
+  fromError: (err: unknown, options: FeedbackOptions & { fallback?: string; retry?: () => void; reading?: boolean } = {}) => {
+    const { fallback, retry, reading, ...rest } = options
     const action = rest.action || (retry && isRetryableRequestError(err) ? { label: 'Retry', onClick: retry } : undefined)
-    return show('error', friendlyRequestError(err, fallback), { ...rest, action })
+    return show('error', friendlyRequestError(err, fallback, { reading }), { ...rest, action })
   },
   hide: (id: string) => notifications.hide(id),
 }

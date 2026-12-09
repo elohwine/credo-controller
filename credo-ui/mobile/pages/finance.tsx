@@ -2883,6 +2883,8 @@ export default function FinancePage() {
           {
           params: fieldTaskRunId ? undefined : { limit: fieldRunsLimit },
           headers: { Authorization: `Bearer ${token}` },
+          // One job carries its photos and files: give a slow connection longer than a list.
+          ...(fieldTaskRunId ? { timeout: 45_000 } : {}),
           },
         )
         const raw = fieldTaskRunId ? [res.data] : safeArray(res.data)
@@ -2906,7 +2908,7 @@ export default function FinancePage() {
         })
       } catch (err: any) {
         if (fieldTaskRunId) {
-          feedback.fromError(err, { title: 'Could not load the job' })
+          feedback.fromError(err, { title: 'Could not load the job', reading: true })
         }
         // Keep the jobs already shown; a failed refresh should not empty the list.
         throw err

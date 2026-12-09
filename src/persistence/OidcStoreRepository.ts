@@ -57,6 +57,7 @@ export function initOidcStore(dbPath?: string): Database {
   fs.mkdirSync(dir, { recursive: true })
   db = new DatabaseConstructor(resolvedPath)
   db.pragma('journal_mode = WAL')
+  db.pragma('busy_timeout = 5000')
   db.exec(OIDC_TABLES_SQL)
   return db
 }

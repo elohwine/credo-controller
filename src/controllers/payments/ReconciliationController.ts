@@ -20,6 +20,7 @@ import {
   type ReconciliationSummary,
 } from '../../services/ReconciliationService'
 import { managesWork, membershipFor } from '../../services/RunAccessPolicy'
+import { hydrateStoredFiles, isStoredFileRef } from '../../services/storage/storedFiles'
 
 function callerTenant(request: ExRequest, requestedTenantId?: string): string {
   const user = (request as any).user as Record<string, any> | undefined
@@ -115,10 +116,19 @@ export class ReconciliationController extends Controller {
   ): Promise<AuditTimelineResult> {
     const scoped = callerTenant(request)
     const orgRole = String(((request as any).user as Record<string, any> | undefined)?.orgRole || '')
-    return reconciliationService.getAuditTimeline(providerRef, {
+    const timeline = reconciliationService.getAuditTimeline(providerRef, {
       viewerTenantId: scoped,
       includeWorkflow: includeWorkflow !== false,
       includeSensitiveDetails: orgRole === 'owner' || orgRole === 'admin' || orgRole === 'issuer',
     })
+    // Photos moved to the file store come back as images; one the store cannot find is left out.
+    const items = await Promise.all(
+      timeline.items.map(async (item) => {
+        if (!item.evidenceImages?.some(isStoredFileRef)) return item
+        const images = await hydrateStoredFiles(item.evidenceImages)
+        return { ...item, evidenceImages: images.filter((image) => !isStoredFileRef(image)) }
+      }),
+    )
+    return { ...timeline, items }
   }
 }

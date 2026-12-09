@@ -65,6 +65,7 @@ import { paymentLinkService } from './PaymentLinkService'
 import { ReconciliationService } from './ReconciliationService'
 import { workEventService } from './WorkEventService'
 import { jobEventReference } from './WorkflowAuditService'
+import { storedFileBytes } from './storage/storedFiles'
 
 function parseJson(value: unknown): Record<string, any> {
   if (!value || typeof value !== 'string') return {}
@@ -198,7 +199,9 @@ export class FieldJobSheetService {
       if (waiting.length === 0) continue
       const read: Record<string, string> = {}
       for (const file of waiting) {
-        const text = await readPdfQr(Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'))
+        const bytes = await storedFileBytes(file.fileUri).catch(() => null)
+        if (!bytes) continue
+        const text = await readPdfQr(bytes)
         if (text !== null) read[file.id] = text || ''
       }
       if (Object.keys(read).length === 0) continue

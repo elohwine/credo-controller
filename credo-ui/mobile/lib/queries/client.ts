@@ -21,6 +21,8 @@ export const queryClient = new QueryClient({
         const status = httpStatus(error)
         if (status >= 400 && status < 500) return false
         if ((error as any)?.code === 'OFFLINE') return false
+        // A read that timed out is asked again only once: each try made a slow server slower.
+        if ((error as any)?.code === 'ECONNABORTED') return failureCount < 1
         return failureCount < 2
       },
       refetchOnWindowFocus: true,

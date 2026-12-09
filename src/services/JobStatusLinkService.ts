@@ -35,11 +35,16 @@ function appUrl(): string {
   return (process.env.MOBILE_APP_URL || process.env.WALLET_PUBLIC_URL || 'http://localhost:3005').replace(/\/+$/, '')
 }
 
+/** Inline photos, or photos moved to the file store (`stored:image/...`, read back by the controller). */
+function isPhoto(value: unknown): value is string {
+  return typeof value === 'string' && (value.startsWith('data:image/') || value.startsWith('stored:image/'))
+}
+
 function photosOf(evidence: any): string[] {
   const out: string[] = []
-  if (typeof evidence?.photoUri === 'string' && evidence.photoUri.startsWith('data:image/')) out.push(evidence.photoUri)
+  if (isPhoto(evidence?.photoUri)) out.push(evidence.photoUri)
   for (const item of Array.isArray(evidence?.attachments) ? evidence.attachments : []) {
-    if (typeof item?.photoUri === 'string' && item.photoUri.startsWith('data:image/')) out.push(item.photoUri)
+    if (isPhoto(item?.photoUri)) out.push(item.photoUri)
   }
   return out.slice(0, 8)
 }

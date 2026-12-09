@@ -516,6 +516,7 @@ export default function JobCardsBoard() {
       const credoBackend = env.NEXT_PUBLIC_VC_REPO
             const res = await axios.get(`${credoBackend}/workflows/runs/${encodeURIComponent(runId)}`, {
                 headers: { Authorization: `Bearer ${token}` },
+                timeout: 45_000,
       })
       setSelectedJob({ ...res.data, authToken: token, authContext: 'org' })
         } catch {

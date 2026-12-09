@@ -630,7 +630,8 @@ export class WorkflowService {
 
   private withCurrentBilling(run: WorkflowRun): WorkflowRun {
     const snapshot = run.output?.startedWorkflows?.['tpl-payment-collection']
-    const candidate = snapshot?.runId ? workflowRunRepository.findRunById(String(snapshot.runId)) : undefined
+    // Only the child's status, error, parent and bill are used here: read those, not its whole output.
+    const candidate = snapshot?.runId ? workflowRunRepository.findBillingChildRun(String(snapshot.runId)) : undefined
     const child =
       candidate?.tenantId === run.tenantId && candidate?.input?.parentRunId === run.id ? candidate : undefined
     const bill = child?.output?.clientBill || run.output?.clientBill
@@ -701,13 +702,14 @@ export class WorkflowService {
    */
   public async getRunStatus(
     runId: string,
+    options: { run?: WorkflowRun; withStepState?: boolean } = {},
   ): Promise<WorkflowRun & { steps?: any[]; people: ReturnType<typeof teamNames> }> {
-    const run = workflowRunRepository.findRunById(runId)
+    const run = options.run?.id === runId ? options.run : workflowRunRepository.findRunById(runId)
     if (!run) {
       throw new Error(`Run not found: ${runId}`)
     }
 
-    const steps = workflowRunRepository.listSteps(runId)
+    const steps = workflowRunRepository.listSteps(runId, { withState: options.withStepState })
     const current = this.withCurrentBilling(run)
     return { ...current, steps, people: teamNames(current.tenantId) }
   }
@@ -728,7 +730,15 @@ export class WorkflowService {
       .filter((run) => !visible || visible(run))
       .map((run) => {
         const current = this.withCurrentBilling(run)
-        return { ...current, output: withoutListFiles(current.output), people }
+        const output = withoutListFiles(current.output)
+        // The whole team on every row made a 50-job list several hundred KB: keep the people this job names.
+        const named = JSON.stringify([current.input, output])
+        return {
+          ...current,
+          output,
+          actionsSnapshot: listActionsSnapshot(current.actionsSnapshot),
+          people: people.filter((person) => named.includes(person.userId)),
+        }
       })
   }
 
@@ -1020,6 +1030,18 @@ export interface JobBillingTerms {
 }
 
 /** Names already stored on the organisation, so a job screen can say who did a step without a second directory call. */
+/**
+ * The template copy kept on each run was 85% of a job list (about 12 KB a row). A list row keeps
+ * only what the screens read from it: the steps that name a transaction type (`isSchoolFeeRun`).
+ * The job read on its own carries the whole copy.
+ */
+function listActionsSnapshot(snapshot: unknown): any[] | undefined {
+  if (!Array.isArray(snapshot)) return undefined
+  return snapshot
+    .filter((step: any) => step?.config?.transactionType)
+    .map((step: any) => ({ action: step.action, config: { transactionType: step.config.transactionType } }))
+}
+
 function teamNames(orgTenantId: string): Array<{ userId: string; role?: string; displayName?: string; phone?: string }> {
   try {
     return new OrganizationService(undefined as any).listOrgMembers(orgTenantId).map((member) => ({

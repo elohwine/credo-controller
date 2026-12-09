@@ -66,6 +66,7 @@ import { fieldJobSheetService } from '../../services/FieldJobSheetService'
 import { jobInvoiceEmailService } from '../../services/JobInvoiceEmailService'
 import { jobAuditLogService } from '../../services/JobAuditLogService'
 import { jobStatusLinkService } from '../../services/JobStatusLinkService'
+import { dataUrlOf, hydrateStoredFiles } from '../../services/storage/storedFiles'
 import { IdempotencyGuard } from '../../utils/IdempotencyGuard'
 import { requireDeviceTrust } from '../../services/deviceAssertion'
 
@@ -1309,11 +1310,12 @@ export class WorkflowController extends Controller {
         : /^[A-Za-z0-9_.-]{1,120}$/.test(key)
           ? key.split('.').reduce<any>((at, part) => (at && typeof at === 'object' ? at[part] : undefined), output)
           : undefined
-      if (typeof value !== 'string' || !value.startsWith('data:')) {
+      const fileUri = await dataUrlOf(value)
+      if (!fileUri) {
         this.setStatus(404)
         return { error: 'That file is not on this job.' }
       }
-      return { fileKey: key, fileUri: value }
+      return { fileKey: key, fileUri }
     } catch (error: any) {
       this.setStatus(this.statusOf(error) || 404)
       return { error: error.message }
@@ -1332,24 +1334,21 @@ export class WorkflowController extends Controller {
     @Query() includeStepState?: boolean,
   ): Promise<any> {
     try {
-      this.runForCaller(request, runId)
-      const run = await workflowService.getRunStatus(runId)
+      const { run: found } = this.runForCaller(request, runId)
       if (view === 'summary') {
-        const output = (run.output || {}) as Record<string, any>
+        const output = (found.output || {}) as Record<string, any>
         return {
-          id: run.id,
-          workflowId: run.workflowId,
-          tenantId: run.tenantId,
-          status: run.status,
+          id: found.id,
+          workflowId: found.workflowId,
+          tenantId: found.tenantId,
+          status: found.status,
           output: { workflowStage: output.workflowStage, pauseReason: output.pauseReason },
         }
       }
-      if (includeStepState) return run
-      // Each step keeps whole before/after snapshots (with photos), which made one job several MB.
-      return {
-        ...run,
-        steps: (run.steps || []).map(({ inputState: _input, outputState: _output, ...step }: any) => step),
-      }
+      // Each step keeps whole before/after snapshots (with photos): read only when asked for.
+      const run = await workflowService.getRunStatus(runId, { run: found, withStepState: Boolean(includeStepState) })
+      const [input, output] = await Promise.all([hydrateStoredFiles(run.input), hydrateStoredFiles(run.output)])
+      return { ...run, input, output }
     } catch (error: any) {
       this.setStatus(404)
       return { error: error.message }

@@ -1,5 +1,6 @@
 import { DatabaseManager } from '../persistence/DatabaseManager'
 import { workflowRunRepository } from '../persistence/WorkflowRunRepository'
+import { isStoredFileRef } from '../config/stageAttachment'
 
 import { orgWorkflowActorService } from './OrgWorkflowActorService'
 
@@ -96,7 +97,7 @@ function eventReferences(run: { id: string; input?: any; output?: any; triggerRe
 
 function safeReference(value: unknown): string {
   const reference = String(value || '').trim()
-  if (!reference || reference.startsWith('data:') || reference.length > 240) return ''
+  if (!reference || reference.startsWith('data:') || reference.length > 240 || isStoredFileRef(reference)) return ''
   return reference
 }
 

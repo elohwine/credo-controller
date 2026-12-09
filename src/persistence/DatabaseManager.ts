@@ -243,6 +243,8 @@ export class DatabaseManager {
       { version: 179, file: '179_joined_accounts.sql', name: 'joined_accounts' },
       { version: 180, file: '180_po_qr_code.sql', name: 'po_qr_code' },
       { version: 181, file: '181_workflow_runs_tenant_created_index.sql', name: 'workflow_runs_tenant_created_index' },
+      { version: 182, file: '182_file_offload_queue.sql', name: 'file_offload_queue' },
+      { version: 183, file: '183_job_loading_indexes.sql', name: 'job_loading_indexes' },
     ]
 
     for (const migration of migrationFiles) {

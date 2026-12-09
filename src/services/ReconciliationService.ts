@@ -174,6 +174,10 @@ export class ReconciliationService {
 
       const candidate = input.trim()
       if (!candidate) return
+      if (candidate.startsWith('stored:image/')) {
+        results.add(candidate)
+        return
+      }
 
       const lowered = candidate.toLowerCase()
       const isImageRef =

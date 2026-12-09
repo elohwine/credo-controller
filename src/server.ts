@@ -343,6 +343,15 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
   }
 
   try {
+    const { startRunFileOffloader } = await import('./services/storage/RunFileOffloader')
+    const { fileStoreName } = await import('./services/storage/FileStore')
+    if (startRunFileOffloader()) agent?.config?.logger?.info?.(`Job files move to the ${fileStoreName()} file store`)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    agent?.config?.logger?.warn?.(`File store not started: ${msg}`)
+  }
+
+  try {
     const { microsoftGraphMailIntakeService, missingMailIntakeSettings } = await import(
       './services/integrations/MicrosoftGraphMailIntakeService'
     )
@@ -636,9 +645,12 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
   app.use(async (req: ExRequest, res: ExResponse, next: NextFunction) => {
     // attach correlationId to locals so controllers can include it if desired
     res.locals.correlationId = req.correlationId
-    res.on('finish', async () => {
-      await endTenantSessionIfActive(req)
-    })
+    const release = () => {
+      endTenantSessionIfActive(req).catch(() => undefined)
+    }
+    res.on('finish', release)
+    // A phone that gives up (timeout, app closed) never gets `finish`; its wallet session must still end.
+    res.on('close', release)
     next()
   })
 
@@ -894,6 +906,9 @@ async function endTenantSessionIfActive(request: ExRequest) {
   if ('agent' in request) {
     const agent = request?.agent
     if (agent instanceof TenantAgent) {
+      // `finish` and `close` both arrive for a normal answer; a dropped request sends only `close`.
+      if ((request as any).tenantSessionEnded) return
+      ;(request as any).tenantSessionEnded = true
       agent.config.logger.debug(`Ending tenant session for tenant:: ${agent.context.contextCorrelationId}`)
       // TODO: we can also not wait for the ending of session
       // This can further imporve the response time

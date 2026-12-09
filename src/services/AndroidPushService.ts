@@ -15,10 +15,10 @@
  */
 
 import axios from 'axios'
-import jwt from 'jsonwebtoken'
 
 import { deleteDevicePushTokenValue, listAllDevicePushTokens, listDevicePushTokens } from '../persistence/DevicePushRepository'
 import { rootLogger } from '../utils/pinoLogger'
+import { googleAccessToken, serviceAccountFrom, type GoogleServiceAccount } from '../utils/googleServiceAccount'
 import { PRODUCT_NAME } from '../config/productEdition'
 
 const logger = rootLogger.child({ module: 'AndroidPushService' })
@@ -31,12 +31,6 @@ export interface AndroidPopup {
   path: string
 }
 
-interface FcmAccess {
-  token: string
-  exp: number
-}
-
-let cachedAccess: FcmAccess | null = null
 let missingConfigLogged = false
 
 export function popupForOffer(payload: Record<string, unknown>): AndroidPopup {
@@ -84,12 +78,8 @@ export function buildAndroidPopupMessage(deviceToken: string, popup: AndroidPopu
   }
 }
 
-function fcmConfig(): { projectId: string; clientEmail: string; privateKey: string } | null {
-  const projectId = process.env.FCM_PROJECT_ID?.trim()
-  const clientEmail = process.env.FCM_CLIENT_EMAIL?.trim()
-  const privateKey = process.env.FCM_PRIVATE_KEY?.replace(/\\n/g, '\n').trim()
-  if (!projectId || !clientEmail || !privateKey) return null
-  return { projectId, clientEmail, privateKey }
+function fcmConfig(): GoogleServiceAccount | null {
+  return serviceAccountFrom(process.env.FCM_PROJECT_ID, process.env.FCM_CLIENT_EMAIL, process.env.FCM_PRIVATE_KEY)
 }
 
 async function fcmAccessToken(): Promise<{ projectId: string; accessToken: string } | null> {
@@ -102,38 +92,8 @@ async function fcmAccessToken(): Promise<{ projectId: string; accessToken: strin
     return null
   }
 
-  const now = Math.floor(Date.now() / 1000)
-  if (cachedAccess && cachedAccess.exp - 60 > now) {
-    return { projectId: config.projectId, accessToken: cachedAccess.token }
-  }
-
-  const assertion = jwt.sign(
-    {
-      iss: config.clientEmail,
-      sub: config.clientEmail,
-      aud: 'https://oauth2.googleapis.com/token',
-      iat: now,
-      exp: now + 3600,
-      scope: 'https://www.googleapis.com/auth/firebase.messaging',
-    },
-    config.privateKey,
-    { algorithm: 'RS256' },
-  )
-
-  const { data } = await axios.post(
-    'https://oauth2.googleapis.com/token',
-    new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }).toString(),
-    { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 10000 },
-  )
-
-  const accessToken = typeof data?.access_token === 'string' ? data.access_token : ''
-  const expiresIn = Number(data?.expires_in) || 3600
-  if (!accessToken) return null
-  cachedAccess = { token: accessToken, exp: now + expiresIn }
-  return { projectId: config.projectId, accessToken }
+  const accessToken = await googleAccessToken(config, 'https://www.googleapis.com/auth/firebase.messaging')
+  return accessToken ? { projectId: config.projectId, accessToken } : null
 }
 
 /** A nudge that an update is published. Opening the app is what installs it. */

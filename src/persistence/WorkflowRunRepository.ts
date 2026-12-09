@@ -211,6 +211,33 @@ export class WorkflowRunRepository {
     }
   }
 
+  /**
+   * The few fields a job list needs from a payment child run (its status, error, parent and bill).
+   * A child run can carry photos in its output; reading the whole row for every listed job was the slow part.
+   */
+  findBillingChildRun(
+    id: string,
+  ): { id: string; tenantId: string; status: string; error?: string; input: { parentRunId?: string }; output: { clientBill?: any } } | undefined {
+    const db = DatabaseManager.getDatabase()
+    const row = db
+      .prepare(
+        `SELECT id, tenant_id AS tenantId, status, error,
+                json_extract(input, '$.parentRunId') AS parentRunId,
+                json_extract(output, '$.clientBill') AS clientBill
+           FROM workflow_runs WHERE id = ?`,
+      )
+      .get(id) as { id: string; tenantId: string; status: string; error?: string; parentRunId?: string; clientBill?: string } | undefined
+    if (!row) return undefined
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      status: row.status,
+      error: row.error ?? undefined,
+      input: { parentRunId: row.parentRunId ?? undefined },
+      output: { clientBill: row.clientBill ? JSON.parse(row.clientBill) : undefined },
+    }
+  }
+
   findRunByTriggerRef(tenantId: string, triggerRef: string): WorkflowRun | undefined {
     const db = DatabaseManager.getDatabase()
     this.ensureActionsSnapshotColumn()
@@ -368,14 +395,16 @@ export class WorkflowRunRepository {
     }
   }
 
-  listSteps(runId: string): WorkflowStep[] {
+  /** Steps of a run. The before/after snapshots are read only when asked for: they are the largest part of a run. */
+  listSteps(runId: string, options: { withState?: boolean } = {}): WorkflowStep[] {
     const db = DatabaseManager.getDatabase()
+    const state = options.withState ? 'input_state as inputState, output_state as outputState,' : ''
 
     const rows = db
       .prepare(
         `
             SELECT id, run_id as runId, step_index as stepIndex, action_name as actionName,
-                   config, status, input_state as inputState, output_state as outputState,
+                   config, status, ${state}
                    error, duration_ms as durationMs, started_at as startedAt, 
                    completed_at as completedAt, created_at as createdAt
             FROM workflow_steps WHERE run_id = ? ORDER BY step_index ASC

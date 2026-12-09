@@ -102,6 +102,10 @@ import { getTemplateById, type WorkflowTemplate } from './workflow/templates'
 
 const logger = rootLogger.child({ module: 'OrganizationService' })
 
+const MEMBER_NAME_RETRY_MS = 10 * 60 * 1000
+const MEMBER_NAME_WAIT_MS = 1500
+const memberNameTriedAt = new Map<string, number>()
+
 export interface OrgMembership {
   id: string
   userId: string
@@ -1237,14 +1241,22 @@ export class OrganizationService {
    * "Team member". Read the name from the wallet and store it, once.
    */
   async refreshMemberNames(orgTenantId: string): Promise<void> {
-    const members = this.listOrgMembers(orgTenantId)
-    for (const member of members) {
+    const now = Date.now()
+    const due = this.listOrgMembers(orgTenantId).filter((member) => {
       const stored = String(member.displayName || '').trim()
       const generic = !stored || /^(team member|organization owner)$/i.test(stored)
-      if (!generic) continue
-      if (member.role === 'owner' && /^organization owner$/i.test(stored)) continue
-      await this.syncMemberContact(orgTenantId, member.userId, member.role)
-    }
+      if (!generic) return false
+      if (member.role === 'owner' && /^organization owner$/i.test(stored)) return false
+      // Someone who never accepted their card has no name in their wallet: do not open it on every list.
+      const key = `${orgTenantId}:${member.userId}`
+      if (now - (memberNameTriedAt.get(key) ?? 0) < MEMBER_NAME_RETRY_MS) return false
+      memberNameTriedAt.set(key, now)
+      return true
+    })
+    if (!due.length) return
+    const work = Promise.all(due.map((member) => this.syncMemberContact(orgTenantId, member.userId, member.role)))
+    // A name read later shows on the next list; the list does not wait on slow wallets.
+    await Promise.race([work, new Promise((resolve) => setTimeout(resolve, MEMBER_NAME_WAIT_MS).unref())])
   }
 
   listOrgMembers(
@@ -3934,37 +3946,8 @@ export class OrganizationService {
 
     // Always keep the owner/member contact row in sync with their current wallet tenant.
     // This self-heals stale wallet_tenant_id caused by re-registration or wallet migration.
-    if (user?.tenant_id) {
-      try {
-        const contactId = role === 'owner' ? `${orgTenantId}:owner:${userId}` : `${orgTenantId}:member:${userId}`
-        if (role !== 'owner') deleteContact(`${orgTenantId}:owner:${userId}`, orgTenantId)
-        const existing = getContactById(contactId, orgTenantId)
-        const name = this.memberContactName(
-          role,
-          await this.resolveIdentityDisplayNameAsync(user.tenant_id),
-          existing?.name,
-        )
-        const roleWords = role.replace(/_/g, ' ')
-        upsertContact({
-          id: contactId,
-          orgTenantId,
-          contactScope: 'internal',
-          name,
-          phone: existing?.phone,
-          email: existing?.email,
-          did: user.did || existing?.did,
-          walletTenantId: user.tenant_id,
-          linkedAt: new Date().toISOString(),
-          notes: existing?.notes || (role === 'owner' ? 'Runs the organisation' : `On the team as ${roleWords}`),
-        })
-        this.offerEmployeeCredentialForWallet(orgTenantId, user.tenant_id, name)
-      } catch (err: any) {
-        logger.warn(
-          { error: err.message, orgTenantId, userId },
-          'generateOrgToken: failed to sync member contact (non-critical)',
-        )
-      }
-    }
+    // It opens the member's wallet, so it runs after the token is returned, not before.
+    if (user?.tenant_id) void this.refreshOpenerContact(orgTenantId, userId, role, user as { tenant_id: string; did?: string })
 
     return signToken({
       id: userId,
@@ -3973,6 +3956,36 @@ export class OrganizationService {
       role: 'RestTenantAgent',
       orgRole: role,
     })
+  }
+
+  private async refreshOpenerContact(
+    orgTenantId: string,
+    userId: string,
+    role: string,
+    user: { tenant_id: string; did?: string },
+  ): Promise<void> {
+    try {
+      const contactId = role === 'owner' ? `${orgTenantId}:owner:${userId}` : `${orgTenantId}:member:${userId}`
+      if (role !== 'owner') deleteContact(`${orgTenantId}:owner:${userId}`, orgTenantId)
+      const existing = getContactById(contactId, orgTenantId)
+      const name = this.memberContactName(role, await this.resolveIdentityDisplayNameAsync(user.tenant_id), existing?.name)
+      const roleWords = role.replace(/_/g, ' ')
+      upsertContact({
+        id: contactId,
+        orgTenantId,
+        contactScope: 'internal',
+        name,
+        phone: existing?.phone,
+        email: existing?.email,
+        did: user.did || existing?.did,
+        walletTenantId: user.tenant_id,
+        linkedAt: new Date().toISOString(),
+        notes: existing?.notes || (role === 'owner' ? 'Runs the organisation' : `On the team as ${roleWords}`),
+      })
+      this.offerEmployeeCredentialForWallet(orgTenantId, user.tenant_id, name)
+    } catch (err: any) {
+      logger.warn({ error: err.message, orgTenantId, userId }, 'generateOrgToken: failed to sync member contact (non-critical)')
+    }
   }
 
   /**
