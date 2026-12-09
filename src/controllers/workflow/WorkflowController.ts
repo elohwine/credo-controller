@@ -964,7 +964,8 @@ export class WorkflowController extends Controller {
    * The worker on the job ticks (or unticks) "I have completed the contractor attendance report."
    * It is kept on the job with who and when, so the office can see it. Closing the job with the
    * staff card is refused until it is ticked, when the purchase order carries an attendance code.
-   * Only the worker on the job; an owner or admin is refused.
+   * The worker ticks their own report. An owner, admin or manager may tick it for a worker who
+   * cannot; the tick is then recorded as the office's (`office`, `forWorker`).
    */
   @Post('runs/{runId}/attendance-report')
   @Security('jwt', ['tenant'])
