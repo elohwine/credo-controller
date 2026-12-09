@@ -248,11 +248,13 @@ export class JobIntakeController {
         changes.vehicleReference = van.registration
       }
       if (body?.amount !== undefined) {
-        if (body.amount === null || body.amount === '' || Number(body.amount) === 0) {
+        const rawAmount: unknown = body.amount as unknown
+        if (rawAmount == null || rawAmount === '' || Number(rawAmount) === 0) {
           delete changes.amount
         } else {
-          if (!Number.isFinite(body.amount) || body.amount < 0) throw new StatusException('The client amount cannot be negative', 400)
-          changes.amount = body.amount
+          const amount = Number(rawAmount)
+          if (!Number.isFinite(amount) || amount < 0) throw new StatusException('The client amount cannot be negative', 400)
+          changes.amount = amount
         }
       }
       if (Object.keys(changes).length) {
