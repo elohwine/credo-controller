@@ -165,4 +165,4 @@ To restore, stop the app and copy the files from the backup folder back to their
 
 Delete the `-wal` and `-shm` files next to each restored database before starting again.
 
-2026-12-09 — Deploy `4786d13` is live on the API and the portal; phone screens 1.0.76 (native 56) were published with `WEB_ONLY=1`. The next commit (Money in job links, no greyed Close, PO beside QR) is not pushed yet.
+2026-12-09 — Deploy `4786d13` is live on the API and the portal; phone screens 1.0.76 (native 56) were published with `WEB_ONLY=1`. Commit `10e9de4` (Money in job links, no greyed Close, PO beside QR) is live on both services (API dep-dcchk2942hec73ehr5h0, portal dep-dcchk2942hec73ehr5c0); phone screens 1.0.77 (native 56) were published after it.
