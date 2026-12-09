@@ -4894,6 +4894,7 @@ export default function FinancePage() {
       setSelectedFieldRun(fresh)
       setCheckpointRun(null)
       setFieldStepSavedRunId(null)
+      return fresh
     } catch (err) {
       setFieldStepRefreshError(err instanceof Error && !isAxiosError(err) ? err.message : friendlyRequestError(err))
     } finally {
@@ -5214,7 +5215,15 @@ export default function FinancePage() {
       })
       assertFieldStepSucceeded(data)
       feedback.success('This step is now on the job.', { title: 'Step saved' })
-      await openSavedFieldStep(normalizedRunId)
+      const refreshed = await openSavedFieldStep(normalizedRunId)
+      if (reason === 'await_evidence_before') {
+        const evidence = (refreshed as any)?.output?.evidenceBefore || (refreshed as any)?.output?.evidence?.before
+        if (!evidence?.evidenceHash) {
+          feedback.error('The server did not record the before photo. Open this step again and retry.', {
+            title: 'Photo not recorded',
+          })
+        }
+      }
     } catch (err: any) {
       const message = String(err.response?.data?.error || err.response?.data?.message || err.message || '')
       // A stop-work call is saved as a hold, so the server answers with the hold message. Not an error.

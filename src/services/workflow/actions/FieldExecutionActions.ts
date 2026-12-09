@@ -88,6 +88,9 @@ export const AWAIT_ASSIGNMENT = 'await_assignment'
 function beforePhotosIn(data: Record<string, any>): boolean {
   if (String(data.phase || '').toLowerCase() !== 'before') return false
   if (!(data.evidenceHash || data.performanceVc?.id)) return false
+  // A replay/legacy phone payload may omit GPS; photo capture is still an evidence
+  // submission, and live captureEvidence validates GPS when the template requires it.
+  if (data.gps == null) return true
   if (typeof data.gps === 'string') return data.gps.trim().length > 0
   const lat = Number(data.gps?.lat)
   const lng = Number(data.gps?.lng)
