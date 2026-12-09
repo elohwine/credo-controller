@@ -377,11 +377,52 @@ function PageSheet({ url, opened, onClose, surface }: { url: string; opened: boo
 }
 
 /** The purchase order's code as an image, large enough to scan from another device's screen. */
-function PoQrImage({ text, surface }: { text: string; surface: Surface }) {
+function PoQrImage({ text, surface, size }: { text: string; surface: Surface; size?: number }) {
   return (
     <Box p="sm" bg="white" style={{ borderRadius: 8, lineHeight: 0 }}>
-      <QRCode value={text} size={surface === 'phone' ? 220 : 200} />
+      <QRCode value={text} size={size ?? (surface === 'phone' ? 220 : 200)} />
     </Box>
+  )
+}
+
+/**
+ * The QR code and the purchase order it was read from, side by side, each with its name under it, so it is
+ * clear the code is the one printed on the PO. On a phone the code is a little smaller when the PDF sits beside it.
+ */
+function PoQrWithPreview({
+  code,
+  poSource,
+  surface,
+  notify,
+}: {
+  code: string
+  poSource?: PdfSource
+  surface: Surface
+  notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+}) {
+  const phone = surface === 'phone'
+  return (
+    <Stack gap={6} data-testid="po-qr-preview">
+      <Text size="xs" c="dimmed">
+        This QR code is printed on the purchase order (PO).
+      </Text>
+      <Group align="flex-start" gap="md" wrap="nowrap">
+        <Stack gap={4} align="flex-start">
+          <PoQrImage text={code} surface={surface} size={phone && poSource ? 150 : undefined} />
+          <Text size="xs" fw={500}>
+            QR code from the PO
+          </Text>
+        </Stack>
+        {poSource && (
+          <Stack gap={4} align="flex-start">
+            <PdfThumb source={poSource} surface={surface} width={phone ? 112 : 130} notify={notify} />
+            <Text size="xs" fw={500}>
+              The purchase order (PDF)
+            </Text>
+          </Stack>
+        )}
+      </Group>
+    </Stack>
   )
 }
 
@@ -491,8 +532,10 @@ function AttendanceReportBody({
 }) {
   const [pageOpen, setPageOpen] = useState(false)
   const phone = surface === 'phone'
+  // The tick is what starts the staff card, so until it is ticked there is no greyed-out Close button to look at.
+  const tickStartsClose = Boolean(closeOnTick) && report.tickRequired && !report.done
   const closeBlock =
-    closeAction || closeNote ? (
+    !tickStartsClose && (closeAction || closeNote) ? (
       <Stack gap={6}>
         {closeAction}
         {closeNote && (
@@ -547,10 +590,7 @@ function AttendanceReportBody({
       <Stack gap="sm">
         {heading}
         <Text size="sm">Complete the contractor attendance report before you close the job.</Text>
-        <Group align="flex-start" gap="md" wrap="wrap">
-          <PoQrImage text={report.code} surface={surface} />
-          {poSource && <PdfThumb source={poSource} surface={surface} width={96} notify={notify} />}
-        </Group>
+        <PoQrWithPreview code={report.code} poSource={poSource} surface={surface} notify={notify} />
         {report.isWebAddress && (
           <Button variant="light" radius="xl" mih={phone ? 48 : undefined} onClick={() => setPageOpen(true)}>
             Open the form here

@@ -111,6 +111,17 @@ export function moneyInReferenceLine(link: {
   return parts.length ? parts.join(' · ') : undefined
 }
 
+/**
+ * Money in, on a job's invoice row: whether the invoice PDF is on that job (uploaded by the office, or
+ * kept with the Xero/ERP record). A number read from the accounts software with no PDF says so. Same
+ * words on the website and the phone. `output` is the job run's output.
+ */
+export function moneyInJobPdfLine(output: unknown): string | undefined {
+  const invoice = jobClientInvoiceOf(output)
+  if (!invoice) return undefined
+  return invoice.attachmentId ? 'Invoice PDF on the job' : 'No invoice PDF on the job yet'
+}
+
 export const JOB_BILLING_EMPTY_WORDS =
   'No client or billing details on this job yet. Add them now or later; the work carries on without them.'
 

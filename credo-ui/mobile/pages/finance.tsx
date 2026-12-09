@@ -284,6 +284,7 @@ import {
   JOB_INVOICE_REF_LABELS,
   jobClientInvoiceOf,
   jobInvoiceRefs,
+  moneyInJobPdfLine,
   moneyInReferenceLine,
   officeMayRecordClientInvoice,
   outsideInvoiceWaitFor,
@@ -332,6 +333,8 @@ interface PaymentLink {
   /** The job this amount is owed for, and the number of its invoice made in the accounts software. */
   jobReference?: string
   externalInvoiceRef?: string
+  /** The job run this amount belongs to, when it was owed for a job. */
+  sourceRunId?: string
   status: 'active' | 'paid' | 'expired' | 'cancelled'
   expiry?: string
   shortlinkCode?: string
@@ -2643,7 +2646,7 @@ export default function FinancePage() {
     setError(null)
     try {
       const endpoint = hasArCollections ? '/api/finance/ar/collections' : '/api/payment-links'
-      const res = await api.get(endpoint)
+      const res = await api.get(endpoint, hasArCollections ? undefined : { params: { limit: 200 } })
       const rawLinks = hasArCollections ? res.data?.collections || [] : res.data?.links || []
       const normalized = safeArray(rawLinks).map((link: any) => {
         const shortlinkUrl = firstNonEmptyString(
@@ -5599,11 +5602,34 @@ export default function FinancePage() {
       status: financeStatusWord(link.status),
       statusColor: statusColor[link.status] || 'gray',
       dateLabel: formatTxnTime(link.createdAt) || undefined,
-      note: moneyInReferenceLine(link),
+      // A job invoice: the job reference, the invoice number, and whether its PDF is on the job.
+      note: [
+        moneyInReferenceLine(link),
+        (() => {
+          const jobRun = link.sourceRunId ? fieldRuns.find((item: any) => String(item.id) === String(link.sourceRunId)) : undefined
+          return jobRun ? moneyInJobPdfLine(jobRun.output) : undefined
+        })(),
+      ]
+        .filter(Boolean)
+        .join(' · ') || undefined,
       amountLabel: fmt(link.amount, link.currency),
       extra,
       trailing: (
         <Group gap={2} justify="flex-end" mt={4} wrap="nowrap">
+          {link.sourceRunId && (
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size="lg"
+              aria-label="Open job"
+              onClick={(e) => {
+                e.stopPropagation()
+                void router.push(`/finance?tab=field&runId=${encodeURIComponent(String(link.sourceRunId))}`)
+              }}
+            >
+              <IconBriefcase size={18} />
+            </ActionIcon>
+          )}
           <ActionIcon
             variant="subtle"
             color="gray"

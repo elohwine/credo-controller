@@ -22,7 +22,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core'
-import { IconCash, IconChartBar, IconHistory, IconPlus, IconReceipt, IconRefresh, IconUsers } from '@tabler/icons-react'
+import { IconBriefcase, IconCash, IconChartBar, IconHistory, IconPlus, IconReceipt, IconRefresh, IconUsers } from '@tabler/icons-react'
 import FormCard from '@/components/shared/FormCard'
 
 import Layout from '@/components/Layout'
@@ -31,7 +31,7 @@ import { ClientBillingDetails } from '@/components/finance/ClientBillingDetails'
 import { ContactPickerSelect, type PickerContact } from '@/components/finance/ContactPickerSelect'
 import { fieldJobBillingExceptions } from '../../../shared/fieldJobOutcomes'
 import { fieldJobStep } from '../../../../src/config/fieldJobCategory'
-import { JOB_INVOICE_REF_LABELS, jobInvoiceRefs, moneyInReferenceLine } from '../../../../src/config/jobClientInvoice'
+import { JOB_INVOICE_REF_LABELS, jobInvoiceRefs, moneyInJobPdfLine, moneyInReferenceLine } from '../../../../src/config/jobClientInvoice'
 import { captureOrganizationSwitchContext, isBoundTaskPath, registerLinkedTaskPath, TASK_CONTEXT_KEY } from '../../../shared/taskContext'
 import { FINANCE_TABLE_HEADERS, FinanceListRows, FinanceViewToggle, financeRowsToCells, useFinanceListView, type FinanceListRow } from '../../../shared/FinanceList'
 import { canExportReports, csvFrom, EXPORT_MIME, exportFileName, saveExport } from '@/lib/exportFile'
@@ -271,11 +271,11 @@ export default function FinanceModulesPage() {
         orgId ? safeGet(`${backendUrl}/api/organizations/${encodeURIComponent(orgId)}/workflows`) : null,
         orgId ? safeGet(`${backendUrl}/api/organizations/${encodeURIComponent(orgId)}/workflows/actors`) : null,
         safeGet(`${backendUrl}/api/finance/requisitions`),
-        safeGet(`${backendUrl}/workflows/runs`, { limit: 50 }),
+        safeGet(`${backendUrl}/workflows/runs`, { limit: 200 }),
         safeGet(`${backendUrl}/api/platform/requests`, { limit: 80 }),
         safeGet(`${backendUrl}/api/finance/ap/suppliers`),
         safeGet(`${backendUrl}/api/finance/ap/invoices`),
-        safeGet(`${backendUrl}/api/payment-links`),
+        safeGet(`${backendUrl}/api/payment-links`, { limit: 200 }),
         safeGet(`${backendUrl}/api/finance/ar/plans`),
       ])
 
@@ -662,24 +662,50 @@ export default function FinanceModulesPage() {
         status: financeStatusWord(row.status),
         statusColor: row.status === 'paid' ? 'green' : 'grape',
         dateLabel: formatTxnTime(row.paidAt || row.paid_at || row.createdAt || row.created_at) || undefined,
-        note: moneyInReferenceLine(row),
+        // A job invoice: the job reference, the invoice number, and whether its PDF is on the job.
+        note: [
+          moneyInReferenceLine(row),
+          (() => {
+            const jobRun = row.sourceRunId ? fieldRuns.find((item) => String(item.id) === String(row.sourceRunId)) : undefined
+            return jobRun ? moneyInJobPdfLine(jobRun.output) : undefined
+          })(),
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
         amountLabel: fmt(Number(row.amount || 0), row.currency || 'USD'),
         financeLine: row.obligationId
           ? `${moneyInKindWord(row)} · Owed ${fmt(Number(row.balanceDue ?? row.amount ?? 0), row.currency || 'USD')} · Received ${fmt(Number(row.settledAmount || 0), row.currency || 'USD')}${xeroLines[row.obligationId] ? ` · ${xeroLines[row.obligationId]}` : ''}`
           : undefined,
         trailing: (
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            aria-label="History"
-            onClick={(event) => {
-              event.stopPropagation()
-              setMoneyItem({ title: row.description || 'Client payment', trail: trailFromPaymentLink(row) })
-            }}
-          >
-            <IconHistory size={14} />
-          </ActionIcon>
+          <Group gap={2} wrap="nowrap">
+            {row.sourceRunId && (
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                aria-label="Open job"
+                title="Open the job"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  void router.push(`/finance/job-cards?runId=${encodeURIComponent(String(row.sourceRunId))}`)
+                }}
+              >
+                <IconBriefcase size={14} />
+              </ActionIcon>
+            )}
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size="sm"
+              aria-label="History"
+              onClick={(event) => {
+                event.stopPropagation()
+                setMoneyItem({ title: row.description || 'Client payment', trail: trailFromPaymentLink(row) })
+              }}
+            >
+              <IconHistory size={14} />
+            </ActionIcon>
+          </Group>
         ),
         onClick: () => setBillingItem({ link: row }),
       })),

@@ -18,11 +18,20 @@ const body = read('credo-ui/shared/FileViewer.tsx')
 describe('the worker close step shows the attendance report body', () => {
   test('the step body holds the QR image, Open the form here and the tick', () => {
     const step = body.slice(body.indexOf('export function AttendanceReportStep'))
-    expect(step).toContain('<PoQrImage text={report.code}')
+    expect(step).toContain('<PoQrWithPreview code={report.code}')
     expect(step).toContain('Open the form here')
     expect(step).toContain('<Checkbox')
     expect(step).toContain('label={ATTENDANCE_TICK_LABEL}')
     expect(ATTENDANCE_TICK_LABEL).toBe('I have completed the contractor attendance report.')
+  })
+
+  test('the PO PDF preview sits beside the QR and says the QR is from the PO (2026-12-09)', () => {
+    const preview = body.slice(body.indexOf('function PoQrWithPreview'), body.indexOf('export function AttendanceReportStep'))
+    expect(preview).toContain('data-testid="po-qr-preview"')
+    expect(preview).toContain('This QR code is printed on the purchase order (PO).')
+    expect(preview).toContain('QR code from the PO')
+    expect(preview).toContain('The purchase order (PDF)')
+    expect(preview).toMatch(/<Group align="flex-start" gap="md" wrap="nowrap">[\s\S]*?<PoQrImage[\s\S]*?<PdfThumb/)
   })
 
   test('both apps show the close card at the top of the job and on the sign-off row, built once, at the close pauses only (2026-12-09)', () => {
@@ -70,8 +79,7 @@ describe('the worker close step shows the attendance report body', () => {
     expect(wrapper).not.toContain('<Checkbox')
     expect(wrapper).not.toContain('<CopyButton')
     const dialogBody = body.slice(body.indexOf('function AttendanceReportBody('))
-    expect(dialogBody).toContain('<PoQrImage text={report.code}')
-    expect(dialogBody).toContain('<PdfThumb source={poSource}')
+    expect(dialogBody).toContain('<PoQrWithPreview code={report.code} poSource={poSource}')
     expect(dialogBody).toContain('<CopyButton value={report.code}>')
     expect(dialogBody).toContain('<Checkbox')
     // Ticking closes the dialog as the staff card opens; pressing the close button closes it too.
@@ -119,4 +127,14 @@ describe('the worker close step shows the attendance report body', () => {
     )
     expect(ticked.done).toMatchObject({ done: true, by: 'u1' })
   })
+
+  test('no greyed-out Close button: until the tick starts the staff card the dialog shows the tick only (2026-12-09)', () => {
+    const viewer = read('credo-ui/shared/FileViewer.tsx')
+    expect(viewer).toContain('const tickStartsClose = Boolean(closeOnTick) && report.tickRequired && !report.done')
+    expect(viewer).toContain('!tickStartsClose && (closeAction || closeNote)')
+    // The call to action on the job itself is never disabled.
+    const wrapper = viewer.slice(viewer.indexOf('export function AttendanceReportStep('), viewer.indexOf('function AttendanceReportBody'))
+    expect(wrapper).not.toContain('disabled')
+  })
+
 })

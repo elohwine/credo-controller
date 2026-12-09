@@ -164,3 +164,5 @@ To restore, stop the app and copy the files from the backup folder back to their
 - `shared-controller-agent-sqlite.db` → the Askar path above
 
 Delete the `-wal` and `-shm` files next to each restored database before starting again.
+
+2026-12-09 — Deploy `4786d13` is live on the API and the portal; phone screens 1.0.76 (native 56) were published with `WEB_ONLY=1`. The next commit (Money in job links, no greyed Close, PO beside QR) is not pushed yet.
