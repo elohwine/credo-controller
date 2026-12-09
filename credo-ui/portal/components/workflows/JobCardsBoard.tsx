@@ -498,7 +498,7 @@ export default function JobCardsBoard() {
     const status = String(router.query.status || '').trim()
     if (status) {
       setStatusFilter(status)
-      setLimit((current) => Math.max(current, 500))
+      setLimit((current) => Math.max(current, 1000))
     }
         if (router.query.report === '1') {
       setBoardView('reports')
@@ -1060,7 +1060,10 @@ export default function JobCardsBoard() {
                         value={item.count}
                         icon={item.icon}
                         alert={Boolean(item.alert && Number(item.count) > 0)}
-                        onClick={() => setStatusFilter(item.filter)}
+                        onClick={() => {
+                            setLimit((current) => Math.max(current, 1000))
+                            setStatusFilter(item.filter)
+                        }}
                     />
                 ))}
             </SimpleGrid>

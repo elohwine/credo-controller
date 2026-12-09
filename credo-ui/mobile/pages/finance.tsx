@@ -2939,7 +2939,7 @@ export default function FinancePage() {
     if (router.query.urgent === '1' || status === 'urgent') setFieldUrgentOnly(true)
     if (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed') {
       setFieldStatus(status)
-      setFieldRunsLimit((current) => Math.max(current, 500))
+      setFieldRunsLimit((current) => Math.max(current, 1000))
     }
     if (router.query.report === '1') setFieldView('reports')
   }, [router.isReady, router.query.attention, router.query.urgent, router.query.status, router.query.report])
@@ -6681,7 +6681,10 @@ export default function FinancePage() {
                         ...Object.entries(FIELD_JOB_CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
                       ],
                       value: fieldStatus,
-                      onChange: setFieldStatus,
+                        onChange: (value) => {
+                          setFieldRunsLimit((current) => Math.max(current, 1000))
+                          setFieldStatus(value)
+                        },
                     },
                     {
                       key: 'source',

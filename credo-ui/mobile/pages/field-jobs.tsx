@@ -133,24 +133,21 @@ export default function FieldJobsPage() {
 
       // Wallet-context workflow list is already scoped to assigned runs server-side.
       const runRes = await api.get('/workflows/runs', {
-        params: { limit: 100 },
+        params: { limit: 1000 },
         headers: { Authorization: `Bearer ${walletToken}` },
       });
       const listed = Array.isArray(runRes.data) ? runRes.data as RunRow[] : [];
       const assignedRuns = listed
         .filter((run) => assignedRunIds.has(String(run.id || '')))
         .filter(isFieldWorkflow);
-      const mine = seesJobOffice(getOrgRoleClaim())
-        ? assignedRuns
-        : assignedRuns.filter((run) => {
-            const stage = toStage(run);
-            return !['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'RECONCILED', 'COMPLETED', 'CANCELLED', 'REVOKED'].includes(stage);
-          });
-      const running = mine.filter((run) => toStage(run) === 'IN_PROGRESS');
+      const mine = assignedRuns.filter((run) => {
+        const stage = toStage(run);
+        return !['CANCELLED', 'REVOKED'].includes(stage);
+      });
 
       setHasAccess(true);
       setAccessReason('');
-      setRuns(seesJobOffice(getOrgRoleClaim()) ? mine : running.length > 0 ? running.slice(0, 1) : mine.slice(0, 1));
+      setRuns(mine.slice(0, 50));
     } catch (err: any) {
       setHasAccess(false);
       setAccessReason(err.response?.data?.message || err.message || 'Could not load your jobs.');
