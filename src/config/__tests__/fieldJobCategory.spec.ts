@@ -67,6 +67,15 @@ describe('fieldJobOnWorkingList', () => {
     expect(fieldJobOnWorkingList({ status: 'paused', output: { workflowStage: 'REQUEST_CREATED' } })).toBe(true)
     expect(fieldJobOnWorkingList({ status: 'cancelled', output: { workflowStage: 'CANCELLED' } })).toBe(false)
   })
+
+  describe('fieldJobCategory: worker sign-off and reconciliation', () => {
+    it('counts every stage after worker sign-off as Done while keeping reconciliation Closed', () => {
+      for (const stage of ['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'COMPLETED']) {
+        expect(fieldJobCategory({ status: 'running', output: { ...assigned, workflowStage: stage } })).toBe('completed')
+      }
+      expect(fieldJobCategory({ status: 'running', output: { ...assigned, workflowStage: 'RECONCILED' } })).toBe('reconciled')
+    })
+  })
 })
 
 describe('isFieldJobRun', () => {

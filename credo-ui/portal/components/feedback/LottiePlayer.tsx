@@ -1,5 +1,5 @@
 import { ThemeIcon } from '@mantine/core'
-import { IconChecks, IconCircleCheck, IconConfetti, IconCreditCard, IconFingerprint, IconInbox, IconUserCheck } from '@tabler/icons-react'
+import { IconAlertCircle, IconChecks, IconCircleCheck, IconConfetti, IconCreditCard, IconFingerprint, IconInbox, IconUserCheck } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   MILESTONE_ANIMATION,
@@ -19,6 +19,7 @@ const STILL_ICON = {
   onboarding_receive: IconCreditCard,
   onboarding_share: IconUserCheck,
   security: IconFingerprint,
+  error: IconAlertCircle,
 }
 
 type Player = { destroy: () => void; play: () => void; pause: () => void }

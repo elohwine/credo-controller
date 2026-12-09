@@ -496,7 +496,10 @@ export default function JobCardsBoard() {
     useEffect(() => {
     if (!router.isReady) return
     const status = String(router.query.status || '').trim()
-    if (status) setStatusFilter(status)
+    if (status) {
+      setStatusFilter(status)
+      setLimit((current) => Math.max(current, 500))
+    }
         if (router.query.report === '1') {
       setBoardView('reports')
       setShowBoard(true)

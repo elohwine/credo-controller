@@ -2937,7 +2937,10 @@ export default function FinancePage() {
     const status = String(router.query.status || '').trim()
     if (router.query.attention === '1' || status === 'failed') setFieldAttentionOnly(true)
     if (router.query.urgent === '1' || status === 'urgent') setFieldUrgentOnly(true)
-    if (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed') setFieldStatus(status)
+    if (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed') {
+      setFieldStatus(status)
+      setFieldRunsLimit((current) => Math.max(current, 500))
+    }
     if (router.query.report === '1') setFieldView('reports')
   }, [router.isReady, router.query.attention, router.query.urgent, router.query.status, router.query.report])
   useEffect(() => {

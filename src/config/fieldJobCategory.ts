@@ -105,7 +105,8 @@ export function fieldJobCategory(job: FieldJobRunLike): FieldJobCategory {
   if (status === 'failed' || stage === 'DISPUTED') return 'failed'
   if (status === 'cancelled' || ['CANCELLED', 'REVOKED'].includes(stage)) return 'cancelled'
   if (stage === 'RECONCILED') return 'reconciled'
-  if (status === 'completed' || stage === 'COMPLETED') return 'completed'
+  if (status === 'completed' || ['ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED', 'COMPLETED'].includes(stage))
+    return 'completed'
   if (openFailedVisit(state)) return 'failed'
   if (
     pauseReason.startsWith('await_handoff:') ||
@@ -118,7 +119,7 @@ export function fieldJobCategory(job: FieldJobRunLike): FieldJobCategory {
   if (stage === 'ASSIGNED') return 'assigned'
   if (
     ['running', 'paused'].includes(status) ||
-    ['IN_PROGRESS', 'EVIDENCE_CAPTURED', 'ACKNOWLEDGED', 'PAYMENT_TRIGGERED', 'RECEIPT_ISSUED'].includes(stage)
+    ['IN_PROGRESS', 'EVIDENCE_CAPTURED'].includes(stage)
   ) {
     return 'active'
   }

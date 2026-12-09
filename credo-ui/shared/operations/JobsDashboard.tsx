@@ -1000,7 +1000,7 @@ function MyJobs({
       filter: 'attention',
       alert: attentionCount > 0,
     },
-    { label: 'Done', value: count('completed'), color: 'teal', icon: IconCircleCheck, filter: 'completed' },
+    { label: 'Done', value: count('completed', 'reconciled'), color: 'teal', icon: IconCircleCheck, filter: 'completed' },
   ]
   // Booked day and time first, so today's work leads; a job with no booked day goes last.
   const bookedKey = (row: JobRegisterRow) =>
@@ -1008,6 +1008,7 @@ function MyJobs({
   const inPicked = (row: JobRegisterRow) => {
     if (picked === 'attention') return row.category === 'failed' || stuckIds.has(row.id)
     if (picked === 'active') return row.category === 'active' || row.category === 'arrived'
+    if (picked === 'completed') return row.category === 'completed' || row.category === 'reconciled'
     return row.category === picked
   }
   const pickedTile = picked ? tiles.find((tile) => tile.filter === picked) : undefined

@@ -49,18 +49,7 @@ function isLoopbackHost(hostname: string): boolean {
 
 export function resolveMobileApiBaseUrl(): string {
   const productionLike = isProductionLikeRuntime()
-
-  // When the browser is served from a loopback address (dev browser, not Capacitor),
-  // always route to the local API. Tunnel URLs (ngrok etc.) in NEXT_PUBLIC_API_URL
-  // are only reachable from Capacitor native builds and deployed environments.
-  //
-  // IMPORTANT: On Android, Capacitor hosts the webview at http://localhost internally.
-  // We must NOT short-circuit to localhost when running inside Capacitor native —
-  // that would send every request to the device's loopback, causing network errors.
   const isCapacitorNative = isCapacitorNativeRuntime()
-  if (typeof window !== 'undefined' && !isCapacitorNative && isLoopbackHost(window.location.hostname)) {
-    return 'http://localhost:3000'
-  }
 
   const runtimeUrl = typeof window !== 'undefined' ? (window as any).__CAPACITOR_CONFIG__?.server?.url : undefined
   const candidates = [
@@ -83,6 +72,17 @@ export function resolveMobileApiBaseUrl(): string {
     }
 
     return normalized
+  }
+
+  // A browser preview on localhost must stay local unless an explicit API URL was
+  // configured. This lets visual/dev previews use the live API while preserving
+  // the normal no-env local development fallback.
+  if (
+    typeof window !== 'undefined'
+    && !isCapacitorNative
+    && isLoopbackHost(window.location.hostname)
+  ) {
+    return 'http://localhost:3000'
   }
 
   if (!productionLike) {

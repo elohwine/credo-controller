@@ -31,6 +31,7 @@ import { removeRunningProofResume } from '@/lib/runningActions';
 import { requireSensitiveOrgReauth } from '@/lib/offline/localReauth';
 import { confirmWithDevice } from '@/lib/deviceTrust';
 import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBundle } from '@/lib/offline/orgContextBundle';
+import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 
 function formatType(type: unknown): string {
     if (Array.isArray(type)) {
@@ -983,13 +984,17 @@ export default function PresentPage() {
                 }, 2000); // 2s delay to show success state
             } else if ((mode === 'field-signoff' || mode === 'field-payout') && workflowRunId) {
                 setTimeout(() => {
+                    if (mode === 'field-signoff') {
+                        router.push(`/activity?ref=${encodeURIComponent(workflowRunId)}${orgTenantId ? `&orgTenantId=${encodeURIComponent(orgTenantId)}` : ''}`);
+                        return;
+                    }
                     const params = new URLSearchParams({
                         tab: 'field',
                         runId: workflowRunId,
                         ...(orgTenantId && { orgTenantId }),
                     });
                     router.push(`/finance?${params.toString()}`);
-                }, 1500);
+                }, 1800);
             } else if (mode === 'workflow-step') {
                 // Back to the inbox: the person came from a card and may have more waiting.
                 setTimeout(() => router.push('/inbox'), 1500);
@@ -1499,25 +1504,32 @@ export default function PresentPage() {
                     {submitStage === 'success' && (
                         <Paper p="xl" radius="md" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
                             <Center mb="md">
-                                <ThemeIcon size={64} radius="50%" color="green" variant="filled">
-                                    <IconCheck size={32} />
-                                </ThemeIcon>
+                                <LottiePlayer kind="workflow_complete" size={140} loop={false} />
                             </Center>
-                            <Title order={4} ta="center" mb="xs">Shared</Title>
+                            <Title order={4} ta="center" mb="xs">
+                                {normalizePresentationMode(queryValue(router.query.mode)) === 'field-signoff' ? 'Job closed' : 'Shared'}
+                            </Title>
                             <Text ta="center" size="sm" c="dimmed">
-                                The selected details were shared. You can return to the page that requested them.
+                                {normalizePresentationMode(queryValue(router.query.mode)) === 'field-signoff'
+                                    ? 'Your sign-off was saved. Opening the job in your personal activity.'
+                                    : 'The selected details were shared. You can return to the page that requested them.'}
                             </Text>
-                            <Button fullWidth variant="light" color="green" mt="xl" radius="md" onClick={() => {
-                                const demoReturn = queryValue(router.query.returnTo);
-                                router.push(demoReturn && demoReturn.startsWith('/demo/') ? demoReturn : '/proofs');
-                            }}>
-                                {queryValue(router.query.returnTo)?.startsWith('/demo/') ? 'Back to the site' : 'Return to Wallet'}
-                            </Button>
+                            {normalizePresentationMode(queryValue(router.query.mode)) !== 'field-signoff' && (
+                                <Button fullWidth variant="light" color="green" mt="xl" radius="md" onClick={() => {
+                                    const demoReturn = queryValue(router.query.returnTo);
+                                    router.push(demoReturn && demoReturn.startsWith('/demo/') ? demoReturn : '/proofs');
+                                }}>
+                                    {queryValue(router.query.returnTo)?.startsWith('/demo/') ? 'Back to the site' : 'Return to Wallet'}
+                                </Button>
+                            )}
                         </Paper>
                     )}
 
                     {submitStage === 'error' && (
                         <Stack gap="sm">
+                            <Center>
+                                <LottiePlayer kind="action_failed" size={140} loop={false} />
+                            </Center>
                             <ErrorAlert title="Not shared" message={errorText} />
                             <Button fullWidth variant="light" color="red" size="xs" onClick={() => setSubmitStage('idle')}>
                                 Try Again

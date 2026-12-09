@@ -13,8 +13,9 @@ export type MilestoneKind =
   | 'onboarding_receive'
   | 'onboarding_share'
   | 'security_on'
+  | 'action_failed'
 
-export type MilestoneAnimation = 'success' | 'payment' | 'celebration' | 'welcome' | 'completion' | 'empty' | 'onboarding_receive' | 'onboarding_share' | 'security'
+export type MilestoneAnimation = 'success' | 'payment' | 'celebration' | 'welcome' | 'completion' | 'empty' | 'onboarding_receive' | 'onboarding_share' | 'security' | 'error'
 
 export const MILESTONE_ANIMATION: Record<MilestoneKind, MilestoneAnimation> = {
   card_saved: 'success',
@@ -27,6 +28,7 @@ export const MILESTONE_ANIMATION: Record<MilestoneKind, MilestoneAnimation> = {
   onboarding_receive: 'onboarding_receive',
   onboarding_share: 'onboarding_share',
   security_on: 'security',
+  action_failed: 'error',
 }
 
 /** Loops for in-place states; everything else plays once. */
@@ -53,6 +55,8 @@ export function loadMilestoneAnimation(kind: MilestoneKind): Promise<object> {
       return import('./empty.json').then((m) => m.default as object)
     case 'security':
       return import('./security.json').then((m) => m.default as object)
+    case 'error':
+      return import('./error.json').then((m) => m.default as object)
     default:
       return import('./success.json').then((m) => m.default as object)
   }
