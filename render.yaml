@@ -39,12 +39,13 @@ services:
         value: /data/askar
       - key: CONFIG_DATA_DIR
         value: /data
-      # Photos, signatures and PDFs of jobs move to Firebase Storage (the LDK service account, the
-      # same names as the camera service). Unset: files stay in the database as before.
+      # Photos, signatures and PDFs of jobs move to the SGK Firebase Storage bucket (its own Firebase
+      # project and service account; same variable names as the camera service). Until those are
+      # set on Render, files stay in the database as before.
       - key: FILE_STORE
         value: firebase
       - key: FILE_STORE_PREFIX
-        value: ldk-ifacilities/
+        value: sgk/
       - key: FIREBASE_ADMIN_PROJECT_ID
         sync: false
       - key: FIREBASE_ADMIN_CLIENT_EMAIL

@@ -30,6 +30,7 @@ import { workflowRepository } from '../../../persistence/WorkflowRepository'
 import { workflowRunRepository } from '../../../persistence/WorkflowRunRepository'
 import { rootLogger } from '../../../utils/pinoLogger'
 import { businessTransactionService } from '../../BusinessTransactionService'
+import { membershipFor, managesWork } from '../../RunAccessPolicy'
 import { orgWorkflowActorService } from '../../OrgWorkflowActorService'
 import { outboxService } from '../../OutboxService'
 import { ReconciliationService } from '../../ReconciliationService'
@@ -735,7 +736,7 @@ export class FieldExecutionActions {
     // for them (options.officeTick, decided by the controller); the tick is then recorded as the office's.
     if (!userId || (!byWorker && !options.officeTick)) {
       throw new StatusException(
-        'Only the worker on this job ticks the contractor attendance report. An owner or admin cannot tick it for them.',
+        'Only the worker on this job, or an owner or admin when the worker cannot, ticks the contractor attendance report.',
         403,
       )
     }
@@ -1992,8 +1993,15 @@ export class FieldExecutionActions {
     if (!receiverId) {
       throw new Error('Assign a worker to this job. The worker on the job closes it with their staff card.')
     }
-    if (context.input?.acknowledgementPresentation && actedBy && actedBy !== receiverId) {
-      throw new Error('Only the worker on this job closes it, with their staff card.')
+    // A stand-in closes only when the worker cannot: an owner or admin (the same people
+    // `OrgWorkflowActorService.mayAct` lets through on the close), proven with their own staff card.
+    // Supervisors and other roles still wait. The job still names the worker; the close records who did it.
+    const standIn = Boolean(actedBy) && actedBy !== receiverId
+    if (context.input?.acknowledgementPresentation && standIn) {
+      const role = membershipFor(context.tenantId, actedBy)?.role || ''
+      if (!['owner', 'admin'].includes(role)) {
+        throw new Error('Only the worker on this job, or an owner or admin when the worker cannot, closes it with a staff card.')
+      }
     }
     if (context.input?.receiverId !== receiverId) {
       context.input = { ...(context.input || {}), receiverId }
@@ -2036,9 +2044,13 @@ export class FieldExecutionActions {
 
     context.state.ack = {
       receiverId,
+      // Set only when someone other than the worker closed it (an owner or admin standing in).
+      ...(standIn && ackPresentation ? { closedBy: actedBy } : {}),
       notes: context.input?.ackNotes || config.notes,
       acknowledgedAt: new Date().toISOString(),
       status: 'acknowledged',
+      // Set only when an owner, admin or manager closed the job for the worker.
+      ...(isVcAck && standIn ? { closedBy: actedBy, closedFor: receiverId } : {}),
       isVerifiable: isVcAck,
       presentationId: ackPresentation?.id,
       holderDid: ackPresentation?.holderDid,

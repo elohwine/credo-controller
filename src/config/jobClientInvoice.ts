@@ -17,7 +17,7 @@ import {
   isConnectedProvider,
   type ConnectedProvider,
 } from './connectedCapabilities'
-import { editionInvoicesKeptOutside } from './productEdition'
+import { editionAllowsProvider, editionInvoicesKeptOutside } from './productEdition'
 
 /** Any provider that is not this platform. */
 export type InvoiceProvider = Exclude<ConnectedProvider, 'native'>
@@ -145,10 +145,15 @@ export function jobInvoiceEmailReadiness(state: unknown): { ready: boolean; word
   return { ready, words: ready ? '' : JOB_EMAIL_INVOICE_MISSING_WORDS }
 }
 
-/** Providers this organisation can keep customer invoices with, other than this platform. */
+/**
+ * Providers this organisation can keep customer invoices with, other than this platform. On SGK the edition
+ * allows Xero only, so Zoho Books is not offered for a job's invoice (`EDITION_CONNECTED_PROVIDERS`).
+ */
 export function invoiceProviders(): InvoiceProvider[] {
   const info = CONNECTED_CAPABILITY_INFO.find((entry) => entry.capability === 'customer_invoicing')
-  return (info?.providers || []).filter((provider): provider is InvoiceProvider => provider !== 'native')
+  return (info?.providers || []).filter(
+    (provider): provider is InvoiceProvider => provider !== 'native' && editionAllowsProvider(provider),
+  )
 }
 
 export function invoiceProviderLabel(provider?: string): string {
