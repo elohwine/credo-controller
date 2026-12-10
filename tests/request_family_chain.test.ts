@@ -11,6 +11,7 @@ import { container } from 'tsyringe'
 
 import { DatabaseManager } from '../src/persistence/DatabaseManager'
 import { orgEntitlementService } from '../src/services/OrgEntitlementService'
+import { orgWorkflowActorService } from '../src/services/OrgWorkflowActorService'
 import { orgSetupProfileService } from '../src/services/OrgSetupProfileService'
 import { platformRequestService } from '../src/services/PlatformRequestService'
 import { credentialIssuanceService } from '../src/services/CredentialIssuanceService'
@@ -101,10 +102,20 @@ async function waitForChild(parentId: string, requestType: string) {
 describe('field request family — readiness plus site access follow-on', () => {
   test('a disabled template is still gated by prerequisites, and approval starts inspection then maintenance', async () => {
     const org = seedOrganization({ name: 'SGK Sites' })
+    const approverUserId = 'user-office-admin-inspection'
     const approverPersonId = addMember({
       orgTenantId: org.orgTenantId,
       organizationId: org.organizationId,
+      userId: approverUserId,
       role: 'admin',
+    })
+    // Site inspection is a field-job step (2026-12-07): no role or admin stands in for it, so the office
+    // names who decides the inspection request. The site access request above it still goes to any admin.
+    orgWorkflowActorService.upsertDefault({
+      orgTenantId: org.orgTenantId,
+      workflowType: 'field_execution_fept',
+      stageAction: 'inspect_site',
+      defaultUserId: approverUserId,
     })
 
     // enabled: false must not be what blocks or allows the workflow.
