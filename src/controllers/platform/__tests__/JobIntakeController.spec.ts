@@ -4,6 +4,7 @@ import fs from 'fs'
 
 import { DatabaseManager } from '../../../persistence/DatabaseManager'
 import { JobIntakeRepository } from '../../../persistence/JobIntakeRepository'
+import { jobIntakeOpeningService } from '../../../services/JobIntakeOpeningService'
 import { operationsRegisterService } from '../../../services/OperationsRegisterService'
 import { workflowService } from '../../../services/WorkflowService'
 import { JobIntakeController } from '../JobIntakeController'
@@ -37,6 +38,7 @@ describe('JobIntakeController', () => {
       .spyOn(workflowService, 'executeWorkflow')
       .mockImplementation(async () => ({ runId: `run-${++runs}`, status: 'paused' }) as any)
     jest.spyOn(operationsRegisterService, 'memberNamesSafe').mockReturnValue(new Map())
+    jest.spyOn(operationsRegisterService, 'linkIntake').mockReturnValue({})
     db.prepare('INSERT INTO org_memberships (id, user_id, org_tenant_id, role, status) VALUES (?, ?, ?, ?, ?)')
       .run('membership-a', 'dispatcher-a', 'org-a', 'dispatcher', 'active')
   })
@@ -59,11 +61,13 @@ describe('JobIntakeController', () => {
 
     expect(intake).toMatchObject({
       tenantId: 'org-a',
-      status: 'assigned',
-      workflowRunId: expect.stringMatching(/^run-/),
+      status: 'pending',
       payload: { poNumber: 'CLIENT-PO-41', description: 'Fix the leaking basin' },
     })
     expect(intake.payload.reference).toMatch(/^FR-/)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const opened = repository.getForTenant(intake.id, 'org-a')
+    expect(opened).toMatchObject({ status: 'assigned', workflowRunId: expect.stringMatching(/^run-/) })
     const [workflow, input] = executeWorkflow.mock.calls[0]
     expect(workflow).toBe('field_execution_fept')
     expect(input).toMatchObject({ awaitAssignment: true, sourceType: 'manual', poNumber: 'CLIENT-PO-41' })
@@ -119,8 +123,27 @@ describe('JobIntakeController', () => {
       currency: 'USD',
     })
 
+    await new Promise<void>((resolve) => setImmediate(resolve))
     expect(intake).toMatchObject({ status: 'pending' })
-    expect(intake.workflowRunId).toBeFalsy()
+    expect(repository.getForTenant(intake.id, 'org-a')?.workflowRunId).toBeFalsy()
+  })
+
+  it('returns the saved intake without waiting for the job workflow to open', async () => {
+    let finishOpening!: () => void
+    const opening = jest
+      .spyOn(jobIntakeOpeningService, 'openQuietly')
+      .mockImplementation(() => new Promise<void>((resolve) => { finishOpening = resolve }))
+
+    const intake = await controller.create(requestFor('org-a', 'dispatcher-a', 'dispatcher'), {
+      description: 'Replace the damaged door',
+      amount: 80,
+      currency: 'USD',
+    })
+
+    expect(intake).toMatchObject({ status: 'pending', payload: { description: 'Replace the damaged door' } })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(opening).toHaveBeenCalledWith(expect.objectContaining({ id: intake.id }))
+    finishOpening()
   })
 
   it('denies non-dispatch roles and rejects invalid field-worker assignment roles', async () => {

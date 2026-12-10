@@ -8,6 +8,7 @@ import {
   FileInput,
   Group,
   NumberInput,
+  Progress,
   Select,
   Stack,
   Text,
@@ -60,6 +61,8 @@ export default function IntakePage() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [uploadStatus, setUploadStatus] = useState('')
   const [hasFeptEnabled, setHasFeptEnabled] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [form, setForm] = useState({
@@ -140,6 +143,8 @@ export default function IntakePage() {
       if (files.length > 6 || files.reduce((total, file) => total + file.size, 0) > 20 * 1024 * 1024) {
         throw new Error('Choose up to 6 source files with a combined size below 20 MB.')
       }
+      setUploadProgress(null)
+      setUploadStatus(files.length ? 'Preparing PO and source files...' : 'Saving job...')
       const attachments = await Promise.all(
         files.map(async (file) => {
           if (!ALLOWED_TYPES.has(file.type) || file.size > 5 * 1024 * 1024) {
@@ -148,6 +153,7 @@ export default function IntakePage() {
           return { filename: file.name, mediaType: file.type, contentBase64: await toBase64(file) }
         }),
       )
+      if (files.length) setUploadStatus('Uploading PO and source files...')
       await api.post(
         '/api/platform/job-intake',
         {
@@ -168,11 +174,23 @@ export default function IntakePage() {
           requireConcealedWorkPhoto: form.requireConcealedWorkPhoto,
           attachments,
         },
-        { headers: { Authorization: `Bearer ${token}` } },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          onUploadProgress: (event) => {
+            if (event.total) setUploadProgress(Math.round((event.loaded / event.total) * 100))
+          },
+        },
       )
-      notify('Job saved. It is on the Jobs list with nobody on it yet: open it and choose who does it.', 'success')
+      notify(
+        files.length
+          ? 'Job and PO saved. The job is being prepared for the Jobs list.'
+          : 'Job saved. It is being prepared for the Jobs list.',
+        'success',
+      )
       setCreating(false)
       setFiles([])
+      setUploadProgress(null)
+      setUploadStatus('')
       setForm({
         storeNumber: '',
         callOut: false,
@@ -195,6 +213,8 @@ export default function IntakePage() {
       notify(error.response?.data?.message || error.response?.data?.error || error.message, 'error')
     } finally {
       setSaving(false)
+      setUploadProgress(null)
+      setUploadStatus('')
     }
   }
 
@@ -345,8 +365,14 @@ export default function IntakePage() {
                   onChange={(value) => setFiles(value || [])}
                   clearable
                 />
+                {saving && (
+                  <Stack gap={4} aria-live="polite">
+                    <Text size="sm">{uploadStatus}</Text>
+                    {uploadProgress !== null && <Progress value={uploadProgress} size="sm" aria-label="Upload progress" />}
+                  </Stack>
+                )}
                 <Group justify="flex-end">
-                  <Button variant="default" onClick={() => setCreating(false)}>Cancel</Button>
+                  <Button variant="default" disabled={saving} onClick={() => setCreating(false)}>Cancel</Button>
                   <Button loading={saving} onClick={() => void createIntake()}>Save job</Button>
                 </Group>
               </Stack>

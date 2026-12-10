@@ -140,8 +140,10 @@ export class JobIntakeController {
       }
       throw error
     }
-    // It goes onto the Jobs list as unassigned straight away; a possible repeat waits to be checked.
-    await jobIntakeOpeningService.openQuietly(created)
+    // Saving a source PDF should not wait for workflow setup; the intake is already persisted.
+    setImmediate(() => {
+      void jobIntakeOpeningService.openQuietly(created)
+    })
     const saved = jobIntakeRepository.getForTenant(created.id, principal.tenantId) || created
     if (idempotency.key) IdempotencyGuard.record(db, idempotency.key, principal.tenantId, action, saved)
     return saved
