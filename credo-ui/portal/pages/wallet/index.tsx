@@ -53,12 +53,14 @@ import { cardLife, readArchivedCardIds, setCardArchived } from '@/lib/cardLife';
 import { formatTxnTime, openInboxOffers } from '@/lib/inboxAttention';
 import { CLAIM_LABELS, HIDDEN_CLAIMS, credentialClaimRows, plainStep } from '@/lib/recordCheck';
 import RecordCheckPanel from '@/components/records/RecordCheckPanel';
+import StepShareCards from '@/components/workflows/StepShareCards';
 import BrandedDocumentView from '@/components/documents/BrandedDocumentView';
 import { DOCUMENT_TITLES, documentFromClaims, documentKindOf } from '@/lib/brandedDocument';
 import { clearStoredOrganizationContext, getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext';
 import { shareWithLines } from '@/components/finance/financeStages';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { plainProofError } from '@/components/workflows/StageProofModal';
+import { formatCredentialType, matchStepCards, parseCredentialSummary, resolveCredentialId, shareAndFinishStep, splitShareClaims, stepConsentOf } from '@/lib/stepProofShare';
 import { switchToPersonalPortalContext } from '@/lib/portalContext';
 import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../../shared/jobActivity';
 import {
@@ -136,24 +138,6 @@ const CREDENTIAL_ICONS: Record<string, React.ReactNode> = {
 
 
 /** Cards the team list already names in plain words. Same labels on portal and phone. */
-const CARD_LABELS: Record<string, string> = {
-    EmployeeCredential: 'Staff card',
-    PlatformIdentityCredential: 'Identity card',
-    PlatformIdentityVC: 'Identity card',
-    OrgWorkflowActorCredential: 'Role card (older)',
-    LeaveApprovalVC: 'Leave approved',
-    ExpenseApprovalVC: 'Expense approved',
-};
-
-function formatCredentialType(type: string): string {
-    if (CARD_LABELS[type]) return CARD_LABELS[type];
-    return type
-        .replace(/VC$/, '')
-        .replace(/Credential$/, '')
-        .replace(/([A-Z])/g, ' $1')
-        .trim();
-}
-
 /** Who gave the person this record: the organisation, school or shop named on the card. */
 function credentialIssuerLabel(subject: Record<string, any> | undefined, issuer?: string | null): string {
     const named = subject?.orgName || subject?.merchantName || subject?.schoolName || subject?.organizationName || subject?.platformName;
@@ -189,169 +173,6 @@ function parseWalletQueryParams(asPath: string): Record<string, string> {
     } catch {
         return {};
     }
-}
-
-function parseRedirectUri(redirectUri: string): { vpToken?: string; idToken?: string; presentationSubmission?: any; state?: string } {
-    try {
-        const parsed = new URL(redirectUri, 'http://localhost');
-        const searchParams = new URLSearchParams(parsed.search || '');
-        const hashParams = new URLSearchParams(parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash || '');
-        const params = new URLSearchParams();
-        for (const [key, value] of searchParams.entries()) params.append(key, value);
-        for (const [key, value] of hashParams.entries()) params.append(key, value);
-
-        const presentationSubmission = params.get('presentation_submission');
-        const rawPresentationSubmission = params.get('presentation_submission');
-        return {
-            vpToken: params.get('vp_token') || undefined,
-            idToken: params.get('id_token') || undefined,
-            state: params.get('state') || undefined,
-            presentationSubmission: rawPresentationSubmission ? (() => {
-                try { return JSON.parse(rawPresentationSubmission); } catch { return undefined; }
-            })() : undefined,
-        };
-    } catch {
-        return {};
-    }
-}
-
-function decodeJwtPayloadLoose(token: string): any | null {
-    const parts = String(token || '').split('.');
-    if (parts.length < 2) return null;
-    try {
-        const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-        const json = atob(padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), '='));
-        return JSON.parse(json);
-    } catch {
-        return null;
-    }
-}
-
-function credentialDocument(match: any): any | null {
-    const raw = match?.document ?? match?.disclosures ?? null;
-    if (raw == null || raw === '') return null;
-    if (typeof raw === 'string') {
-        const trimmed = raw.trim();
-        if (trimmed.startsWith('{')) {
-            try { return JSON.parse(trimmed); } catch { return null; }
-        }
-        const payload = decodeJwtPayloadLoose(trimmed);
-        return payload?.vc || payload || null;
-    }
-    if (typeof raw === 'object') {
-        if (typeof raw.compact === 'string') return credentialDocument({ document: raw.compact });
-        if (typeof raw.jwt === 'string') return credentialDocument({ document: raw.jwt });
-        return raw.vc || raw;
-    }
-    return null;
-}
-
-function issuerLabel(issuer: unknown): string {
-    if (!issuer) return 'Your organization';
-    if (typeof issuer === 'string') return issuer.startsWith('did:') ? 'Your organization' : issuer;
-    if (typeof issuer === 'object') {
-        const named = (issuer as any).name || (issuer as any).id;
-        if (typeof named === 'string' && named && !named.startsWith('did:')) return named;
-    }
-    return 'Your organization';
-}
-
-/** The identity card is issued by the platform itself, not by an organisation. */
-const isPlatformIdentity = (type: unknown) =>
-    (Array.isArray(type) ? type : [type]).some((value) => String(value || '').includes('PlatformIdentity'));
-
-function parseCredentialSummary(match: any): { type: unknown; issuer: string } {
-    if (match?.type) return { type: match.type, issuer: isPlatformIdentity(match.type) ? PRODUCT_NAME : 'Your organization' };
-    const document = credentialDocument(match);
-    if (!document) return { type: 'Record', issuer: 'Your organization' };
-    const type = document.type || document.vct || 'Record';
-    return { type, issuer: isPlatformIdentity(type) ? PRODUCT_NAME : issuerLabel(document.issuer || document.issuerDid) };
-}
-
-function resolveCredentialId(match: any): string | undefined {
-    if (!match) return undefined;
-    if (typeof match.id === 'string' && match.id.length > 0) return match.id;
-    if (typeof match.submissionCredential === 'string' && match.submissionCredential.length > 0) return match.submissionCredential;
-    if (typeof match.credentialRecord?.id === 'string' && match.credentialRecord.id.length > 0) return match.credentialRecord.id;
-    if (typeof match.credential?.id === 'string' && match.credential.id.length > 0) return match.credential.id;
-    return undefined;
-}
-
-function prettyClaimValue(key: string, value: string): string {
-    if (key === 'stageActions') {
-        return value.split(',').map((step) => plainStep(step)).filter(Boolean).join(', ');
-    }
-    if (key === 'permissions') {
-        return value
-            .split(',')
-            .map((permission) => {
-                const [noun, verb] = permission.trim().split('.');
-                if (!verb) return permission.trim().replace(/[_.-]+/g, ' ');
-                const thing = noun.replace(/[_.-]+/g, ' ').toLowerCase();
-                return `${verb.replace(/[_.-]+/g, ' ').toLowerCase()} ${thing.endsWith('s') ? thing : `${thing}s`}`;
-            })
-            .filter(Boolean)
-            .join(', ');
-    }
-    if (key === 'orgAccess') return value === 'manage' ? 'Runs the organisation' : value.replace(/[_.-]+/g, ' ');
-    if ((key === 'role' || key === 'memberRole') && value.includes('_')) return value.replace(/_/g, ' ');
-    if (key === 'issuedAt' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
-        const when = new Date(value);
-        if (!Number.isNaN(when.getTime())) return formatTxnTime(value);
-    }
-    return value;
-}
-
-/**
- * The wallet server decides the split: `claims` are the details this request asked for and the
- * record will reveal; `withheld` are the details that stay with the person (a selective-disclosure
- * card). A whole card (older record, or a request that cannot name claims) has nothing withheld.
- */
-function splitShareClaims(match: any): { shared: Array<{ label: string; value: string }>; withheld: Array<{ label: string; value: string }>; basisLine?: string; wholeCard: boolean } {
-    const serverRows = (rows: unknown): Array<{ label: string; value: string }> | null =>
-        Array.isArray(rows)
-            ? rows
-                .filter((row: any) => row && typeof row.label === 'string' && typeof row.value === 'string' && row.value.trim())
-                .map((row: any) => ({ label: row.label, value: row.value }))
-            : null;
-    const sharedRows = serverRows(match?.sharedRows);
-    if (sharedRows) {
-        return {
-            shared: sharedRows,
-            withheld: serverRows(match?.withheldRows) || [],
-            basisLine: typeof match?.basisLine === 'string' && match.basisLine.trim() ? match.basisLine : undefined,
-            wholeCard: match?.basis === 'whole_card' || match?.selective === false,
-        };
-    }
-    const toRows = (source: unknown, held = false): Array<{ label: string; value: string }> => {
-        const entries: Array<[string, unknown]> = source && typeof source === 'object' && !Array.isArray(source)
-            ? Object.entries(source as Record<string, unknown>)
-            : [];
-        const rows: Array<{ label: string; value: string }> = [];
-        const seen = new Set<string>();
-        for (const [key, raw] of entries) {
-            if (raw == null || HIDDEN_CLAIMS.test(key)) continue;
-            const value = prettyClaimValue(String(key), String(raw)).trim();
-            if (!value || value.startsWith('did:')) continue;
-            const label = key === 'stageActions' && held
-                ? 'Other steps on your card'
-                : key === 'stageActions' && !value.includes(',')
-                ? 'This step'
-                : key === 'permissions'
-                ? 'Allowed to'
-                : key === 'orgAccess'
-                ? 'Access'
-                : CLAIM_LABELS[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (char) => char.toUpperCase());
-            const stamp = `${label}:${value}`;
-            if (seen.has(stamp)) continue;
-            seen.add(stamp);
-            rows.push({ label, value });
-        }
-        return rows;
-    };
-    const shared = toRows(match?.claims);
-    const withheld = toRows(match?.withheld, true);
-    return { shared, withheld, wholeCard: match?.selective === false || withheld.length === 0 };
 }
 
 function CredentialCard({ credential, onView, detail = false }: { credential: WalletCredential; onView?: () => void; detail?: boolean }) {
@@ -732,59 +553,14 @@ export default function WalletPage() {
             }
 
             try {
-                const payload = JSON.parse(atob(walletToken.split('.')[1] || ''));
-                const walletId = getPersonalWalletTenantId() || payload.walletId || payload.tenantId || payload.sub;
-                if (!walletId) throw new Error('Personal wallet identity is missing');
-
-                const res = await axios.post(
-                    `${holderBackend}/api/wallet/${walletId}/exchange/matchCredentialsForPresentationDefinition`,
-                    {
-                        presentationRequest: presentationRequestUrl,
-                        ...(shareOrgTenantId && { orgTenantId: shareOrgTenantId }),
-                        ...((proofStage || presentationMode) && { stage: proofStage || presentationMode }),
-                    },
-                    { headers: { Authorization: `Bearer ${walletToken}` }, signal: controller.signal },
-                );
-
-                if (!Array.isArray(res.data)) throw new Error('Invalid wallet matching response');
-                const matches = res.data;
-                const missingDetails = matches.some((match: any) => !match?.claims || Object.keys(match.claims).length === 0);
-                if (missingDetails && matches.length > 0) {
-                    try {
-                        const listRes = await axios.get(
-                            `${holderBackend}/api/wallet/${walletId}/credentials`,
-                            { headers: { Authorization: `Bearer ${walletToken}` } },
-                        );
-                        const rows = Array.isArray(listRes.data) ? listRes.data : [];
-                        const byId = new Map(rows.map((row: any) => [String(row.id), row]));
-                        for (const match of matches) {
-                            // A record the server already split (shared vs not shared) keeps that split.
-                            if ((match?.claims && Object.keys(match.claims).length > 0) || match?.withheld) continue;
-                            const row = byId.get(String(match.id));
-                            if (!row) continue;
-                            if (!match.type && row.type) match.type = row.type;
-                            const subject = row.parsedDocument?.credentialSubject || {};
-                            const nested = subject.claims && typeof subject.claims === 'object' ? subject.claims : {};
-                            const claims: Record<string, string> = {};
-                            for (const [key, value] of Object.entries({ ...subject, ...nested })) {
-                                // Internal references (ids, tenant keys) mean nothing to the person reviewing; keep readable facts.
-                                if (key === 'claims' || /id$/i.test(key) || /^(workflowType|assignmentMode|requestType|stageAction|templateId)$/i.test(key) || value == null) continue;
-                                if (Array.isArray(value)) {
-                                    const joined = value.map((item) => String(item).trim()).filter(Boolean).join(', ');
-                                    if (joined) claims[key] = joined;
-                                    continue;
-                                }
-                                if (typeof value === 'object') continue;
-                                const text = String(value).trim();
-                                if (!text || text.startsWith('did:')) continue;
-                                claims[key] = text;
-                            }
-                            if (Object.keys(claims).length > 0) match.claims = claims;
-                        }
-                    } catch {
-                        // The review still lists the records if the extra details cannot be loaded.
-                    }
-                }
+                const matches = await matchStepCards({
+                    backend: holderBackend,
+                    requestUrl: presentationRequestUrl,
+                    stage: proofStage || presentationMode,
+                    orgTenantId: shareOrgTenantId || undefined,
+                    workflowRunId: workflowRunId || undefined,
+                    signal: controller.signal,
+                });
                 if (cancelled) return;
                 setApprovalMatches(matches);
                 setSelectedApprovalCredentialIds(
@@ -848,101 +624,23 @@ export default function WalletPage() {
         try {
             setApprovalSubmitting(true);
             setFieldProofResult(null);
-            const payload = JSON.parse(atob(walletToken.split('.')[1] || ''));
-            const walletId = getPersonalWalletTenantId() || payload.walletId || payload.tenantId || payload.sub;
-            if (!walletId) throw new Error('Wallet ID is missing from your session.');
-
-            const submissionRes = await axios.post(
-                `${holderBackend}/api/wallet/${walletId}/exchange/usePresentationRequest`,
-                {
-                    presentationRequest: presentationRequestUrl,
-                    selectedCredentials: credentialsToSubmit,
-                    ...(shareOrgTenantId && { orgTenantId: shareOrgTenantId }),
-                    ...((proofStage || presentationMode) && { stage: proofStage || presentationMode }),
+            await shareAndFinishStep({
+                backend: holderBackend,
+                requestUrl: presentationRequestUrl,
+                requestId,
+                selectedCredentials: credentialsToSubmit,
+                review: {
+                    workflowRunId: workflowRunId || undefined,
+                    proofStage: proofStage || undefined,
+                    platformRequestId: platformRequestId || undefined,
+                    toStatus: requestToStatus,
+                    requisitionId: requisitionId || undefined,
+                    requisitionAction: requisitionAction || undefined,
+                    amount: queryValue(router.query.amount) || fallbackQuery.amount,
+                    currency: queryValue(router.query.currency) || fallbackQuery.currency,
+                    orgTenantId: shareOrgTenantId || undefined,
                 },
-                { headers: { Authorization: `Bearer ${walletToken}` } },
-            );
-
-            const directPost = Boolean(submissionRes.data?.directPost);
-            const redirectUri = submissionRes.data?.redirectUri;
-            if (!directPost && !redirectUri) throw new Error('Wallet did not return a verifier submission payload.');
-
-            // Shared with the requisition approve call below (direct-post submissions leave them empty).
-            let vpToken: string | undefined;
-            let idToken: string | undefined;
-            let presentationSubmission: any;
-            let effectiveState: string | undefined = requestId;
-            if (!directPost) {
-                const parsedRedirect = parseRedirectUri(redirectUri);
-                vpToken = parsedRedirect.vpToken;
-                idToken = parsedRedirect.idToken;
-                presentationSubmission = parsedRedirect.presentationSubmission;
-                effectiveState = parsedRedirect.state || requestId;
-                if ((!vpToken && !idToken) || !effectiveState) {
-                    throw new Error('Wallet submission is missing vp_token/id_token or verification state.');
-                }
-
-                const verifierToken = localStorage.getItem('credoTenantToken') || walletToken;
-                const verifyRes = await axios.post(
-                    `${holderBackend}/oidc/verifier/verify`,
-                    {
-                        requestId,
-                        state: effectiveState,
-                        verifiablePresentation: vpToken,
-                        idToken,
-                        presentationSubmission,
-                    },
-                    { headers: { Authorization: `Bearer ${verifierToken}` } },
-                );
-
-                if (!verifyRes?.data?.verified) {
-                    throw new Error(verifyRes?.data?.error || 'Presentation verification failed on verifier.');
-                }
-            }
-
-            const orgToken = getOrgScopedToken() || localStorage.getItem('credoTenantToken') || walletToken;
-            // Any step a workflow is waiting at: a job's sign-off and payout, and the steps other
-            // workflows name for themselves. The server checks the step before it moves the work.
-            if (workflowRunId && proofStage) {
-                const done = await axios.post(
-                    `${holderBackend}/workflows/runs/${encodeURIComponent(workflowRunId)}/proof/complete`,
-                    { stage: proofStage, requestId },
-                    {
-                        headers: {
-                            Authorization: `Bearer ${orgToken}`,
-                            'x-idempotency-key': `wallet-step:${workflowRunId}:${proofStage}:${requestId}`,
-                        },
-                    },
-                );
-                if (done.data?.status === 'failed' || done.data?.error) {
-                    throw new Error(String(done.data?.error || 'This step was not accepted.'));
-                }
-            } else if (platformRequestId) {
-                await axios.post(
-                    `${holderBackend}/api/platform/requests/${encodeURIComponent(platformRequestId)}/proof/complete`,
-                    { toStatus: requestToStatus, requestId, vpToken, idToken, presentationSubmission },
-                    { headers: { Authorization: `Bearer ${orgToken}`, 'x-idempotency-key': `wallet-request-card:${platformRequestId}:${requestToStatus}:${requestId}` } },
-                );
-            } else if (requisitionId && requisitionAction === 'release') {
-                const amountRaw = queryValue(router.query.amount) || fallbackQuery.amount;
-                const currency = queryValue(router.query.currency) || fallbackQuery.currency;
-                const releasePayload: Record<string, unknown> = { requestId, vpToken, idToken, presentationSubmission };
-                const parsedAmount = amountRaw !== undefined ? Number(amountRaw) : undefined;
-                if (typeof parsedAmount === 'number' && Number.isFinite(parsedAmount)) releasePayload.amount = parsedAmount;
-                if (currency) releasePayload.currency = currency;
-                const released = await axios.post(
-                    `${holderBackend}/api/finance/requisitions/${encodeURIComponent(requisitionId)}/release`,
-                    releasePayload,
-                    { headers: { Authorization: `Bearer ${orgToken}`, 'x-idempotency-key': `wallet-release:${requisitionId}:${requestId}` } },
-                );
-                if (released.data?.error) throw new Error(String(released.data.error));
-            } else if (requisitionId) {
-                await axios.post(
-                    `${holderBackend}/api/finance/requisitions/${encodeURIComponent(requisitionId)}/approve`,
-                    { requestId, state: effectiveState, vpToken, idToken, presentationSubmission },
-                    { headers: { Authorization: `Bearer ${orgToken}`, 'x-idempotency-key': `wallet-approve:${requisitionId}:${requestId}` } },
-                );
-            }
+            });
 
             if (isFieldSignoffApproval) {
                 setFieldProofResult({ status: 'success' });
@@ -1147,62 +845,11 @@ export default function WalletPage() {
                                         </Paper>
                                     );
                                 })()}
-                                {approvalMatches.map((match, index) => {
-                                    const cred = parseCredentialSummary(match);
-                                    const credentialId = resolveCredentialId(match);
-                                    const { shared, withheld, basisLine, wholeCard } = splitShareClaims(match);
-                                    const checked = !!credentialId && selectedApprovalCredentialIds.includes(credentialId);
-
-                                    return (
-                                        <Paper key={credentialId || index} p="md" radius="md" withBorder>
-                                            <Group gap="sm" wrap="nowrap">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={checked}
-                                                    onChange={(event) => {
-                                                        if (!credentialId) return;
-                                                        setSelectedApprovalCredentialIds((prev) =>
-                                                            event.target.checked ? Array.from(new Set([...prev, credentialId])) : prev.filter((id) => id !== credentialId),
-                                                        );
-                                                    }}
-                                                    aria-label="Select credential for proof"
-                                                />
-                                                <Box style={{ flex: 1 }}>
-                                                    <Text fw={600}>{formatCredentialType(String(cred.type || 'Credential'))}</Text>
-                                                    <Text size="xs" c="dimmed">Issuer: {cred.issuer}</Text>
-                                                    {basisLine ? <Text size="xs" mt={6}>{basisLine}</Text> : null}
-                                                    {wholeCard && shared.length > 0 ? (
-                                                        <Text size="xs" c="dimmed" mt={6}>Whole card is shared</Text>
-                                                    ) : null}
-                                                    <Text size="xs" fw={700} mt={8}>Shared</Text>
-                                                    <Stack gap={2} mt={2}>
-                                                        {shared.length > 0 ? shared.map((claim) => (
-                                                            <Text key={`${credentialId || index}-shared-${claim.label}`} size="xs">
-                                                                {claim.label}: {claim.value}
-                                                            </Text>
-                                                        )) : (
-                                                            <Text size="xs" c="dimmed">No details from this record are needed for this step.</Text>
-                                                        )}
-                                                    </Stack>
-                                                    {withheld.length > 0 ? (
-                                                        <>
-                                                            <Text size="xs" fw={700} c="dimmed" mt={8}>Not shared</Text>
-                                                            <Stack gap={2} mt={2}>
-                                                                {withheld.map((claim) => (
-                                                                    <Text key={`${credentialId || index}-held-${claim.label}`} size="xs" c="dimmed">
-                                                                        {claim.label}: {claim.value}
-                                                                    </Text>
-                                                                ))}
-                                                            </Stack>
-                                                        </>
-                                                    ) : shared.length > 0 && wholeCard && !basisLine ? (
-                                                        <Text size="xs" c="dimmed" mt={6}>This card cannot share part of itself, so every detail above is sent.</Text>
-                                                    ) : null}
-                                                </Box>
-                                            </Group>
-                                        </Paper>
-                                    );
-                                })}
+                                <StepShareCards
+                                    matches={approvalMatches}
+                                    selectedIds={selectedApprovalCredentialIds}
+                                    onChange={setSelectedApprovalCredentialIds}
+                                />
                             </Stack>
 
                             <Paper p="sm" radius="md" withBorder>
@@ -1228,7 +875,7 @@ export default function WalletPage() {
                                     checked={approvalConsentChecked}
                                     onChange={(event) => setApprovalConsentChecked(event.target.checked)}
                                 />
-                                <Text size="sm">I agree to share the selected details and continue.</Text>
+                                <Text size="sm">{stepConsentOf({ proofStage: proofStage || undefined, platformRequestId: platformRequestId || undefined, toStatus: requestToStatus, requisitionId: requisitionId || undefined, requisitionAction: requisitionAction || undefined })}</Text>
                             </label>
 
                             <Button

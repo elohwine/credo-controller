@@ -320,6 +320,8 @@ export default function RequisitionDetailPage() {
                 description="Review what your wallet will share, then confirm you are the person chosen to approve."
                 requestUrl={approvalRequestUrl}
                 requestId={approvalRequestId}
+                onFinished={() => void fetchRequisition()}
+                onStartAgain={() => void handleOpenApprovalModal()}
                 review={{ requisitionId: String(id || ''), requisitionAction: 'approve' }}
                 creating={creatingApprovalRequest}
                 error={stepError}
@@ -332,6 +334,8 @@ export default function RequisitionDetailPage() {
                 description="Review what your wallet will share, then confirm you are the person chosen to release the money."
                 requestUrl={releaseRequestUrl}
                 requestId={releaseRequestId}
+                onFinished={() => void fetchRequisition()}
+                onStartAgain={() => void handleOpenReleaseModal()}
                 review={{
                     requisitionId: String(id || ''),
                     requisitionAction: 'release',

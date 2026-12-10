@@ -1942,7 +1942,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     return runId && stageAction ? { runId, stageAction } : null
   }
   const [staffCardRow, setStaffCardRow] = useState<RequestRow | null>(null)
-  const [staffCardRequest, setStaffCardRequest] = useState<{ requestId: string; presentationRequestUrl: string } | null>(null)
+  const [staffCardRequest, setStaffCardRequest] = useState<{ requestId: string; presentationRequestUrl: string; fallbackPresentationRequestUrl?: string } | null>(null)
   const [staffCardCreating, setStaffCardCreating] = useState(false)
   const [staffCardError, setStaffCardError] = useState<string | null>(null)
   const approveWithStaffCard = async (row: RequestRow) => {
@@ -1970,7 +1970,11 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
             { headers: { Authorization: `Bearer ${access.token}` } },
           )
       if (data?.error) throw new Error(String(data.error))
-      setStaffCardRequest({ requestId: String(data.requestId), presentationRequestUrl: String(data.presentationRequestUrl) })
+      setStaffCardRequest({
+        requestId: String(data.requestId),
+        presentationRequestUrl: String(data.presentationRequestUrl),
+        ...(data.fallbackPresentationRequestUrl ? { fallbackPresentationRequestUrl: String(data.fallbackPresentationRequestUrl) } : {}),
+      })
     } catch (err: any) {
       // Workflow steps answer with `error`, requests with `message`; read both so the person sees why.
       setStaffCardError(
@@ -3386,7 +3390,10 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
           title={STAFF_CARD_APPROVE_LABEL}
           description={`Share your staff card to approve ${staffCardRow.title ? `"${staffCardRow.title}"` : 'this request'}. We check you are the person chosen for this step.`}
           requestUrl={staffCardRequest?.presentationRequestUrl || null}
+          fallbackRequestUrl={staffCardRequest?.fallbackPresentationRequestUrl || null}
           requestId={staffCardRequest?.requestId || null}
+          onFinished={() => void loadRequests(null, false)}
+          onStartAgain={() => void approveWithStaffCard(staffCardRow)}
           review={
             workflowStepOf(staffCardRow)
               ? {

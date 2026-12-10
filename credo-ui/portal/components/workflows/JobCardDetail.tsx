@@ -193,7 +193,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [actionError, setActionError] = useState<string | null>(null)
   const [holdResolveNote, setHoldResolveNote] = useState('')
   const [proofStage, setProofStage] = useState<ProofStage | null>(null)
-  const [proofRequest, setProofRequest] = useState<{ requestId: string; presentationRequestUrl: string } | null>(null)
+  const [proofRequest, setProofRequest] = useState<{ requestId: string; presentationRequestUrl: string; fallbackPresentationRequestUrl?: string } | null>(null)
   const [proofCreating, setProofCreating] = useState(false)
   const [proofError, setProofError] = useState<string | null>(null)
   // True while the job waits on related work (a purchase or quote); step buttons are disabled.
@@ -514,6 +514,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       setProofRequest({
         requestId: String(data.requestId),
         presentationRequestUrl: String(data.presentationRequestUrl),
+        ...(data.fallbackPresentationRequestUrl ? { fallbackPresentationRequestUrl: String(data.fallbackPresentationRequestUrl) } : {}),
       })
     } catch (error: any) {
       setProofError(String(error?.response?.data?.error || error?.message || 'This step could not be prepared.'))
@@ -1729,7 +1730,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           title={proofCopy(proofStage, readActiveOrganization()?.name).title}
           description={proofCopy(proofStage, readActiveOrganization()?.name).description}
           requestUrl={proofRequest?.presentationRequestUrl || null}
+          fallbackRequestUrl={proofRequest?.fallbackPresentationRequestUrl || null}
           requestId={proofRequest?.requestId || null}
+          onFinished={onRefresh}
+          onStartAgain={() => void openProof(proofStage)}
           review={{
             workflowRunId: String(job?.id || ''),
             proofStage,

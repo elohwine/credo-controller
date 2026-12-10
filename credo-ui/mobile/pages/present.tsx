@@ -34,6 +34,7 @@ import { confirmWithDevice } from '@/lib/deviceTrust';
 import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBundle } from '@/lib/offline/orgContextBundle';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../shared/jobActivity';
+import { stepConsentLabel } from '../../shared/stepConsent';
 
 const SIGNOFF_REDIRECT_SECONDS = Math.round(JOB_SIGNOFF_REDIRECT_DELAY_MS / 1000);
 
@@ -143,44 +144,7 @@ function stageWords(stage?: string): string {
 }
 
 function consentLabelForMode(mode?: string, stage?: string): string {
-    const normalizedMode = normalizePresentationMode(mode);
-
-    if (mode === 'workflow-step') {
-        const words = stageWords(stage);
-        return words
-            ? `I agree to share my staff card to ${words}`
-            : 'I agree to share my staff card for this step';
-    }
-
-    if (mode === 'ar-collection-consent') {
-        return 'I agree to share the selected details for this collection step'
-    }
-
-    if (mode === 'request-staff-card') {
-        return stage === 'approved'
-            ? 'I agree to share my staff card to approve this request'
-            : 'I agree to share my staff card to finish this request'
-    }
-
-    if (mode === 'ap-workflow-transition') {
-        return 'I agree to share the selected details for this supplier-bill step'
-    }
-
-    if (mode === 'field-payout') {
-        return 'I agree to share the selected details to release payment for this job'
-    }
-
-    if (mode === 'field-signoff') {
-        return 'I agree to share my card to close this job'
-    }
-
-    if (normalizedMode === 'requisition-release') {
-        return 'I agree to share the selected details to release the money'
-    }
-
-    return normalizedMode === 'requisition-approve'
-        ? 'I agree to share the selected details to approve this request'
-        : 'I agree to share the selected details for this request'
+    return stepConsentLabel(normalizePresentationMode(mode), stage);
 }
 
 async function ensureRequisitionApprovalAllowed(requisitionId: string): Promise<void> {
