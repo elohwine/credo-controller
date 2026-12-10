@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, Checkbox, Group, Image, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Image, Modal, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { fieldEvidenceResumePayload, type EvidencePhase, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
 import { ON_SITE_CHECK_PAUSES, onSiteCheckPayload, validateCheckpointPayload } from '../../../../src/services/workflow/actions/fieldCheckpoints';
@@ -33,6 +33,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     const [photos, setPhotos] = useState<FieldEvidencePayload[]>([]);
     const [notes, setNotes] = useState('');
     const [finished, setFinished] = useState(false);
+    const [onSiteCheckOpen, setOnSiteCheckOpen] = useState(false);
     // The before photos belong to the one on-site check, with the site and the safety check.
     const onSiteCheck = ON_SITE_CHECK_PAUSES.has(pauseReason);
     const answersDone = pauseReason === 'await_evidence_before';
@@ -49,6 +50,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         try {
             await resume(await payload());
             notifications.show({ title: 'Step saved', message: 'This step is now on the job.', color: 'green' });
+            if (onSiteCheck) setOnSiteCheckOpen(false);
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Could not save this step.';
             if (isHold && /on hold/i.test(message)) {
@@ -87,7 +89,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         return { ...answers, ...fieldEvidenceResumePayload({ ...primary, notes, attachments }, 'before') };
     }, holding);
 
-    return <Card withBorder radius="md">
+    const stepContent = <Card withBorder radius="md">
         <Stack gap="sm">
             {held && <Alert color="orange">This job is waiting for related work. Its next step is held.</Alert>}
             {error && <Alert color="red">{error}</Alert>}
@@ -205,4 +207,33 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
             </>}
         </Stack>
     </Card>;
+
+    if (onSiteCheck) {
+        return <>
+            <Button
+                color="teal"
+                variant="light"
+                disabled={held}
+                onClick={() => setOnSiteCheckOpen(true)}
+            >
+                {answersDone ? 'Add before photos' : 'Complete on-site check'}
+            </Button>
+            <Modal
+                opened={onSiteCheckOpen}
+                onClose={() => {
+                    if (!busy) setOnSiteCheckOpen(false);
+                }}
+                title="On-site check (site, safety, before photos)"
+                centered
+                size="lg"
+                closeOnClickOutside={!busy}
+                closeOnEscape={!busy}
+                withCloseButton={!busy}
+            >
+                {stepContent}
+            </Modal>
+        </>;
+    }
+
+    return stepContent;
 }
