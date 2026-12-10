@@ -160,6 +160,82 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     expect(workflowReadinessService.evaluateTemplate(org.orgTenantId, 'tpl-payment-collection').ready).toBe(true)
   })
 
+  test('one on-site submission records site, safety, and before-photo evidence and advances past all three pauses', async () => {
+    const intake = new JobIntakeRepository().create(org.orgTenantId, org.ownerUserId, {
+      reference: 'PO-FEPT-COMBINED',
+      poNumber: 'PO-FEPT-COMBINED',
+      description: 'Combined on-site check regression',
+      amount: 100,
+      currency: 'USD',
+    })
+    const dispatch = await new JobIntakeController().assign(
+      { user: { tenantId: org.orgTenantId, id: org.ownerUserId, orgRole: 'owner' }, headers: {} } as any,
+      intake.id,
+      { assigneeId: workerUserId },
+    )
+    const runId = dispatch.runId
+    await workflowService.resumeWorkflow(runId, {
+      arrival: { gps: { lat: -17.8, lng: 31.0, accuracy: 10 } },
+    })
+    expect(runState(runId).pauseReason).toBe('await_site_inspection')
+
+    await workflowService.resumeWorkflow(
+      runId,
+      {
+        siteInspection: {
+          outcome: 'passed_with_notes',
+          accessConfirmed: true,
+          findings: 'Loose tile; barrier installed',
+        },
+        riskAssessment: {
+          decision: 'safe',
+          hazards: ['Loose tile'],
+          controls: 'Barrier installed',
+          ppeConfirmed: true,
+          safeToProceed: true,
+        },
+        phase: 'before',
+        evidenceHash: 'combined-before-hash',
+        photoUri: 'data:image/jpeg;base64,AAA',
+        gps: { lat: -17.8, lng: 31.0, accuracy: 10 },
+        deviceCapturedAt: '2026-12-10T00:00:00.000Z',
+        attachments: [
+          {
+            photoUri: 'data:image/jpeg;base64,BBB',
+            evidenceHash: 'combined-before-extra-hash',
+            gps: { lat: -17.8, lng: 31.0, accuracy: 10 },
+            deviceCapturedAt: '2026-12-10T00:00:01.000Z',
+            kind: 'photo',
+          },
+        ],
+      },
+      workerUserId,
+    )
+
+    const state = runState(runId)
+    expect(state.pauseReason).toBe('await_worker_start')
+    expect(state.checkpoints?.site_inspection?.status).toBe('completed')
+    expect(state.checkpoints?.risk_assessment?.status).toBe('completed')
+    expect(state.evidenceBefore).toMatchObject({
+      evidenceHash: 'combined-before-hash',
+      gps: { lat: -17.8, lng: 31.0 },
+      attachments: [{ evidenceHash: 'combined-before-extra-hash' }],
+    })
+    expect(state.evidenceBefore.photoUri).toContain('data:image/jpeg;base64,AAA')
+    expect(state.completedStages).toEqual(
+      expect.arrayContaining(['await_site_inspection', 'await_risk_assessment', 'await_evidence_before']),
+    )
+    const persistedRun = workflowRunRepository.findRunById(runId)!
+    for (const trail of [buildPortalTrail(persistedRun), buildMobileTrail(persistedRun)]) {
+      expect(trail.steps.find((step) => step.id === 'before')?.photos).toEqual(
+        expect.arrayContaining([
+          'data:image/jpeg;base64,AAA',
+          'data:image/jpeg;base64,BBB',
+        ]),
+      )
+    }
+  })
+
   test('runs the full checkpoint chain with VC issuance and a follow-on payment workflow', async () => {
     issued.length = 0
 

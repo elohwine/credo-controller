@@ -691,50 +691,52 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const whoDid = whoDidStages(auditTrail)
   const mediaByStage = stageMedia(auditTrail)
 
-  // One card for the close: the code from the purchase order, the order itself, the code as text to copy, the worker's
-  // tick and the staff-card close. It sits under Next step at the top of the job and on the sign-off row, and ticking
-  // opens the staff card at once, so nobody scrolls to tick and back up to close.
+  // The top action opens the report and consent flow; the sign-off row shows that same flow inline.
+  // Ticking opens the staff card at once, so nobody scrolls back up to close.
   const closeLabel =
     assigneeId === currentUserId ? 'Close job with your staff card' : 'Close job for the worker with your staff card'
-  const closeStepCard =
+  const buildCloseStepCard = (inline = false) =>
     job?.status === 'paused' &&
     (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') ? (
       <AttendanceReportStep
-                          report={attendanceReport}
-                          surface="portal"
-                          // The worker ticks; when they cannot, the office (owner, admin, supervisor) ticks for them.
-                          canTick={Boolean(currentUserId) && (assigneeId === currentUserId || jobOffice)}
-                          busy={attendanceBusy}
-                          doneByName={workerName}
-                          closeOnTick={canCloseJob && !held}
-                          ctaLabel={closeLabel}
-                          onTick={(done) => void handleAttendanceTick(done, canCloseJob && !held)}
-                          poSource={poSources[0]}
-                          notify={notify}
-                          closeAction={
-                            canCloseJob ? (
-                              <Button
-                                color="teal"
-                                leftSection={<IconWallet size={16} />}
-                                loading={submitting || (proofCreating && proofStage === 'acknowledgement')}
-                                disabled={held || attendanceBlocksClose}
-                                onClick={() => void handleCloseJob()}
-                              >
-                                {closeLabel}
-                              </Button>
-                            ) : undefined
-                          }
-                          closeNote={
-                            !canCloseJob
-                              ? `Waiting for ${assigneeName || 'the worker'} to close the job with their staff card.`
-                              : attendanceBlocksClose
-                                ? 'Tick that the contractor attendance report is completed to close the job.'
-                                : assigneeId !== currentUserId
-                                  ? `${assigneeName || 'The worker'} normally closes this. If they cannot, close it with your own staff card.`
-                                  : undefined
-                          }
-                        />
+        report={attendanceReport}
+        surface="portal"
+        // The worker ticks; when they cannot, the office (owner, admin, supervisor) ticks for them.
+        canTick={Boolean(currentUserId) && (assigneeId === currentUserId || jobOffice)}
+        busy={attendanceBusy}
+        doneByName={workerName}
+        closeOnTick={canCloseJob && !held}
+        onTick={(done) => void handleAttendanceTick(done, canCloseJob && !held)}
+        poSource={poSources[0]}
+        notify={notify}
+        inline={inline}
+        ctaLabel={closeLabel}
+        closeAction={
+          canCloseJob ? (
+            <Button
+              color="teal"
+              leftSection={<IconWallet size={16} />}
+              loading={submitting || (proofCreating && proofStage === 'acknowledgement')}
+              disabled={held || attendanceBlocksClose}
+              onClick={() => void handleCloseJob()}
+            >
+              {closeLabel}
+            </Button>
+          ) : undefined
+        }
+        closeNote={
+          !canCloseJob
+            ? `Waiting for ${assigneeName || 'the worker'} to close the job with their staff card.`
+            : attendanceBlocksClose
+              ? 'Tick that the contractor attendance report is completed to close the job.'
+              : assigneeId !== currentUserId
+                ? `${assigneeName || 'The worker'} normally closes this. If they cannot, close it with your own staff card.`
+                : undefined
+        }
+      />
     ) : null
+  const closeStepCard = buildCloseStepCard()
+  const closeStepTimeline = buildCloseStepCard(true)
 
   return (
     <Drawer
@@ -1192,9 +1194,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   ) : null,
                   // The sign-off step carries its own body: the code from the purchase order, the order itself, the
                   // worker's tick and the staff-card close, so nobody has to look for them elsewhere on the job.
-                  ACKNOWLEDGED: closeStepCard ? (
+                  ACKNOWLEDGED: closeStepTimeline ? (
                     <Box data-testid="close-step-card" mt={6}>
-                      {closeStepCard}
+                      {closeStepTimeline}
                     </Box>
                   ) : null,
                   CLIENT_INVOICE:

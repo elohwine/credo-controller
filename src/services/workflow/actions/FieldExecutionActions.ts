@@ -1675,9 +1675,8 @@ export class FieldExecutionActions {
 
   /**
    * The on-site check: the site check, the safety check and the before photos, in one answer.
-   * Every part it carries is checked before the job moves, so a bad part never fails the run
-   * halfway. "Not safe" holds the job whatever else came with it. A part left out (an older
-   * phone sends one part at a time) is asked for when the job reaches it.
+   * Every unfinished site/safety part is checked before the job moves. "Not safe" holds the
+   * job whatever else came with it. A legacy run at the photo pause keeps its saved checks.
    */
   private static async prepareOnSiteCheck(
     run: { id: string; tenantId: string; input?: Record<string, any> | null },
@@ -1689,13 +1688,14 @@ export class FieldExecutionActions {
     const input = (run.input || {}) as Record<string, any>
     const data = resumeData && typeof resumeData === 'object' ? resumeData : {}
     const parts: Array<{ def: FeptCheckpointDef; current: boolean }> = [
-      { def: FEPT_CHECKPOINTS.risk_assessment, current: pause === 'await_risk_assessment' },
       { def: FEPT_CHECKPOINTS.site_inspection, current: pause === 'await_site_inspection' },
+      { def: FEPT_CHECKPOINTS.risk_assessment, current: pause === 'await_risk_assessment' },
     ]
     for (const { def, current } of parts) {
       if (state.checkpoints?.[def.name]?.status === 'completed') continue
       if (!isCheckpointRequired(input, def)) continue
       const raw = data[def.inputKey]
+      // Older runs can still submit one part per pause; the combined form sends both parts together.
       if (raw === undefined && !current) continue
       const check = validateCheckpointPayload(def.name, raw, {
         riskAssessment: FieldExecutionActions.riskAssessmentOptions(state),

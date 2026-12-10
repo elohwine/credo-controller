@@ -443,21 +443,21 @@ export type AttendanceReportStepProps = {
   closeNote?: string
   /** Whoever ticking is for will close the job: the tick opens their staff card at once, as the last part of this step. */
   closeOnTick?: boolean
-  /** The words on the call to action for whoever closes the job. */
+  /** Show the report body directly in the sign-off timeline instead of behind the top action. */
+  inline?: boolean
+  /** The words on the top action for whoever closes the job. */
   ctaLabel?: string
 }
 
 /**
- * The close step on the job's page is one call to action, not a block of controls. The code from the purchase order, the
- * order itself, the code as text to copy, the tick and the staff-card close are in a dialog (a bottom sheet on the phone)
- * that the button opens. Ticking in the dialog closes it and opens the staff card for whoever closes the job.
+ * The existing top action opens the report and consent flow. The timeline can show the same flow inline.
+ * Ticking in the top action closes its dialog and opens the staff card for whoever closes the job.
  */
 export function AttendanceReportStep(props: AttendanceReportStepProps) {
-  const { report, surface, closeAction, closeNote, closeOnTick, onTick, ctaLabel } = props
+  const { report, surface, closeAction, closeNote, closeOnTick, onTick, ctaLabel, inline } = props
   const [open, setOpen] = useState(false)
   const phone = surface === 'phone'
-  // A job with no purchase order has nothing to review: its close button stays on the step.
-  if (!report.hasOrder) return <AttendanceReportBody {...props} />
+  if (inline || !report.hasOrder) return <AttendanceReportBody {...props} />
   const canClose = Boolean(closeAction)
   return (
     <Paper withBorder radius="md" p="md" data-testid="close-step-cta">
@@ -496,7 +496,6 @@ export function AttendanceReportStep(props: AttendanceReportStepProps) {
           bare
           onTick={(done) => {
             onTick?.(done)
-            // Ticking is the last thing before the staff card, which opens on its own: the dialog steps aside.
             if (done && closeOnTick) setOpen(false)
           }}
           closeAction={closeAction ? <Box onClick={() => setOpen(false)}>{closeAction}</Box> : undefined}
@@ -526,10 +525,7 @@ function AttendanceReportBody({
   closeNote,
   closeOnTick,
   bare,
-}: AttendanceReportStepProps & {
-  /** Inside the dialog: no box of its own. */
-  bare?: boolean
-}) {
+}: AttendanceReportStepProps & { bare?: boolean }) {
   const [pageOpen, setPageOpen] = useState(false)
   const phone = surface === 'phone'
   // The tick is what starts the staff card, so until it is ticked there is no greyed-out Close button to look at.

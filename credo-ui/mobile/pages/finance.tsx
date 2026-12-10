@@ -654,12 +654,8 @@ function JobEvidenceTabs({
   closeStep,
 }: {
   run: any
-  /**
-   * The body of the worker's close step (the purchase order code as an image, Open the form here, the worker's tick).
-   * It is the first card on Details, the same place as on the website.
-   */
-  /** The close step; a function gets the job's purchase order PDF to show beside its code. */
-  closeStep?: React.ReactNode | ((poSource?: PdfSource) => React.ReactNode)
+  /** The top close action and inline sign-off body; a function gets the PO PDF and presentation mode. */
+  closeStep?: React.ReactNode | ((poSource?: PdfSource, inline?: boolean) => React.ReactNode)
   orgMembers: Array<{ userId: string; role?: string; displayName?: string; phone?: string }>
   actors?: JobActorStage[]
   assigneeName?: string
@@ -687,8 +683,11 @@ function JobEvidenceTabs({
   const emailFiles = Array.isArray(jobInput.sourceAttachments) ? jobInput.sourceAttachments : []
   const sheets = jobSheetEvidence(run?.output)
   const poSources = jobPoSources(run?.output, emailFiles, String(jobInput.jobIntakeId || '') || undefined, operations)
-  // The close card is built once: it shows at the top of the job, where it opens, and on the sign-off row of the timeline.
-  const closeNode = closeStep ? (typeof closeStep === 'function' ? closeStep(poSources[0]) : closeStep) : null
+  // The top action opens the report; the sign-off row keeps its report and consent body visible inline.
+  const buildCloseNode = (inline: boolean) =>
+    closeStep ? (typeof closeStep === 'function' ? closeStep(poSources[0], inline) : closeStep) : null
+  const closeNode = buildCloseNode(false)
+  const closeTimelineNode = buildCloseNode(true)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPurpose, setAttachPurpose] = useState<StageAttachmentPurpose | undefined>(undefined)
   const [attachStage, setAttachStage] = useState<string | undefined>(undefined)
@@ -898,9 +897,9 @@ function JobEvidenceTabs({
                   ) : null,
                   // The sign-off step carries its own body: the code from the purchase order, the order itself, the
                   // worker's tick and the staff-card close, so nobody has to look for them elsewhere on the job.
-                  ACKNOWLEDGED: closeNode ? (
+                  ACKNOWLEDGED: closeTimelineNode ? (
                     <Box data-testid="close-step-card" mt={6}>
-                      {closeNode}
+                      {closeTimelineNode}
                     </Box>
                   ) : null,
                   CLIENT_INVOICE:
@@ -5158,7 +5157,7 @@ export default function FinancePage() {
         }
         const holding = !answersDone && cpDecision === 'not_safe'
         const [first, ...more] = cpBeforePhotos
-        if (reason === 'await_evidence_before' && !holding && !first) {
+        if (!holding && !first) {
           feedback.warn('Take at least one before photo, before any work.', { title: 'Before photos needed' })
           return
         }
@@ -5174,8 +5173,8 @@ export default function FinancePage() {
                 holdReason: cpHoldReason,
                 holdPhoto: cpHoldPhoto || undefined,
                 fixBy: cpFixBy,
-              }, reason)),
-          ...(reason === 'await_evidence_before' && !holding && first
+              })),
+          ...(!holding && first
             ? {
                 phase: 'before',
                 evidenceHash: first.evidenceHash,
@@ -5216,7 +5215,7 @@ export default function FinancePage() {
       assertFieldStepSucceeded(data)
       feedback.success('This step is now on the job.', { title: 'Step saved' })
       const refreshed = await openSavedFieldStep(normalizedRunId)
-      if (reason === 'await_evidence_before') {
+      if (payload.phase === 'before') {
         const evidence = (refreshed as any)?.output?.evidenceBefore || (refreshed as any)?.output?.evidence?.before
         if (!evidence?.evidenceHash) {
           feedback.error('The server did not record the before photo. Open this step again and retry.', {
@@ -9790,7 +9789,7 @@ export default function FinancePage() {
                         run={run}
                         closeStep={
                           pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement'
-                            ? (poSource?: PdfSource) => {
+                            ? (poSource?: PdfSource, inline = false) => {
                                 const workerName =
                                   namedPeople.find((person) => person.userId === assigneeId)?.displayName || 'the worker'
                                 // The worker closes it. An owner or admin may close it with their own staff card when
@@ -9808,6 +9807,7 @@ export default function FinancePage() {
                                     busy={attendanceBusy}
                                     doneByName={workerName === 'the worker' ? undefined : workerName}
                                     closeOnTick={canClose && !stepsHeld}
+                                    inline={inline}
                                     ctaLabel={closeLabel}
                                     onTick={(done) =>
                                       void handleAttendanceTick(

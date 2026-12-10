@@ -5,7 +5,7 @@ import { DatabaseManager } from '../persistence/DatabaseManager'
 
 import { orgWorkflowActorService } from './OrgWorkflowActorService'
 import { stageGateOf } from './workflow/stageGate'
-import { FEPT_CHECKPOINT_BY_PAUSE_REASON } from './workflow/actions/fieldCheckpoints'
+import { FEPT_CHECKPOINT_BY_PAUSE_REASON, ON_SITE_CHECK_PAUSES } from './workflow/actions/fieldCheckpoints'
 
 /**
  * Who may see a job (workflow run).
@@ -191,8 +191,22 @@ export function assignedWorker(run: Pick<WorkflowRun, 'input' | 'output'>): stri
   return state.assignment?.assigneeId || state.jobActors?.assigneeId || input.assigneeUserId || input.assigneeId
 }
 
+const ON_SITE_CHECK_RESUME_FIELDS = [
+  'siteInspection',
+  'riskAssessment',
+  'phase',
+  'evidenceHash',
+  'photoUri',
+  'gps',
+  'notes',
+  'deviceCapturedAt',
+  'attachments',
+  'performanceVc',
+]
+
 export function resumeFieldsForRun(run: Pick<WorkflowRun, 'output'>): readonly string[] | undefined {
   const reason = String(parsed(run.output).pauseReason || '').toLowerCase()
+  if (ON_SITE_CHECK_PAUSES.has(reason)) return ON_SITE_CHECK_RESUME_FIELDS
   const checkpoint = FEPT_CHECKPOINT_BY_PAUSE_REASON[reason]
   if (checkpoint) return [checkpoint.inputKey]
   if (reason === 'await_worker_start') return []

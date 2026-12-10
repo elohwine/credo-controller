@@ -8,6 +8,7 @@ import { feptStages as portalStages } from '../credo-ui/portal/components/financ
 import { feptStages as mobileStages } from '../credo-ui/mobile/lib/uxCopy'
 import { STAGE_FILE_STEPS } from '../src/config/stageAttachment'
 import { onSiteCheckPayload } from '../src/services/workflow/actions/fieldCheckpoints'
+import { resumeFieldsForRun } from '../src/services/RunAccessPolicy'
 import { getTemplateById } from '../src/services/workflow/templates'
 
 const NEW_ORDER = [
@@ -98,22 +99,61 @@ describe('field job step order', () => {
     expect(new Set(values).size).toBe(values.length)
   })
 
-  it('one on-site check submit contains only the current pause fields', () => {
-    const risk = onSiteCheckPayload({
+  it('the on-site payload retains both the site and safety checks regardless of the legacy pause', () => {
+    const combined = onSiteCheckPayload({
       found: 'Loose tile',
       decision: 'safe',
       controls: 'Barrier set',
       ppeConfirmed: true,
-    }, 'await_risk_assessment')
-    expect(risk).toHaveProperty('riskAssessment')
-    expect(risk).not.toHaveProperty('siteInspection')
-    expect(risk).not.toHaveProperty('phase')
+    })
+    expect(combined).toMatchObject({
+      siteInspection: {
+        outcome: 'passed_with_notes',
+        accessConfirmed: true,
+        findings: 'Loose tile',
+      },
+      riskAssessment: {
+        decision: 'safe',
+        hazards: ['Loose tile'],
+        controls: 'Barrier set',
+        ppeConfirmed: true,
+        safeToProceed: true,
+      },
+    })
+    expect(combined).not.toHaveProperty('phase')
 
-    const photoStep = onSiteCheckPayload({
-      found: '',
-      decision: '',
-    }, 'await_evidence_before')
-    expect(photoStep).not.toHaveProperty('riskAssessment')
-    expect(photoStep).not.toHaveProperty('siteInspection')
+    const held = onSiteCheckPayload({
+      found: 'Live wire',
+      decision: 'not_safe',
+      holdReason: 'Exposed wire',
+      holdPhoto: { photoUri: 'data:image/jpeg;base64,AAA', evidenceHash: 'unsafe-hash' },
+    })
+    expect(held).toHaveProperty('riskAssessment')
+    expect(held).not.toHaveProperty('siteInspection')
+  })
+
+  it.each(['await_site_inspection', 'await_risk_assessment', 'await_evidence_before'])(
+    'allows only the combined on-site fields at %s',
+    (pauseReason) => {
+      const fields = resumeFieldsForRun({ output: { pauseReason } })
+      expect(fields).toEqual(
+        expect.arrayContaining([
+          'siteInspection',
+          'riskAssessment',
+          'phase',
+          'evidenceHash',
+          'photoUri',
+          'gps',
+          'attachments',
+        ]),
+      )
+      expect(fields).not.toContain('assigneeId')
+    },
+  )
+
+  it('keeps an evidence-before legacy run resumable with its existing photo fields', () => {
+    expect(resumeFieldsForRun({ output: { pauseReason: 'await_evidence_before' } })).toEqual(
+      expect.arrayContaining(['phase', 'evidenceHash', 'photoUri', 'gps', 'attachments']),
+    )
   })
 })

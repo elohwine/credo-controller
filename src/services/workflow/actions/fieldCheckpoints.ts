@@ -113,8 +113,7 @@ export interface OnSiteCheckAnswers {
  * One answer feeds the site check and the safety check, so nothing is asked twice. "Not safe"
  * sends the safety check only: it holds the job, and the site check is not passed.
  */
-export function onSiteCheckPayload(answers: OnSiteCheckAnswers, pauseReason?: string): Record<string, unknown> {
-  if (pauseReason === 'await_evidence_before') return {}
+export function onSiteCheckPayload(answers: OnSiteCheckAnswers): Record<string, unknown> {
   const found = String(answers.found || '')
   const hazards = found
     .split(/[\n,]/)
@@ -133,16 +132,6 @@ export function onSiteCheckPayload(answers: OnSiteCheckAnswers, pauseReason?: st
     whatChanged: safe && String(answers.whatChanged || '').trim() ? String(answers.whatChanged).trim() : undefined,
   }
   if (!safe) return { riskAssessment }
-  if (pauseReason === 'await_risk_assessment') return { riskAssessment }
-  if (pauseReason === 'await_site_inspection') {
-    return {
-      siteInspection: {
-        outcome: found.trim() ? 'passed_with_notes' : 'passed',
-        accessConfirmed: true,
-        findings: found.trim(),
-      },
-    }
-  }
   return {
     riskAssessment,
     siteInspection: {
