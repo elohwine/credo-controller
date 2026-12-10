@@ -57,6 +57,10 @@ import BrandedDocumentView from '@/components/documents/BrandedDocumentView';
 import { DOCUMENT_TITLES, documentFromClaims, documentKindOf } from '@/lib/brandedDocument';
 import { clearStoredOrganizationContext, getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext';
 import { shareWithLines } from '@/components/finance/financeStages';
+import { LottiePlayer } from '@/components/feedback/LottiePlayer';
+import { plainProofError } from '@/components/workflows/StageProofModal';
+import { switchToPersonalPortalContext } from '@/lib/portalContext';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../../shared/jobActivity';
 import {
     RECORD_SECTION_LABELS, RECORD_SECTION_ORDER, recordCardTitle, recordSectionOf, type RecordSectionKey,
 } from '@/lib/workflowCapabilities';
@@ -413,6 +417,7 @@ function CredentialCard({ credential, onView, detail = false }: { credential: Wa
 }
 
 type OrgPendingRecord = { id: string; credentialType: string; offerUri: string; title?: string; issuerName?: string; createdAt?: string };
+type FieldProofResult = { status: 'success' } | { status: 'error'; message: string };
 
 export default function WalletPage() {
     const router = useRouter();
@@ -432,6 +437,8 @@ export default function WalletPage() {
     const [approvalLoading, setApprovalLoading] = useState(true);
     const [approvalError, setApprovalError] = useState<string | null>(null);
     const [approvalAttempt, setApprovalAttempt] = useState(0);
+    const [fieldProofResult, setFieldProofResult] = useState<FieldProofResult | null>(null);
+    const [fieldProofCountdown, setFieldProofCountdown] = useState(3);
     const [walletReady, setWalletReady] = useState(false);
     const [category, setCategory] = useState('all');
     const [walletTab, setWalletTab] = useState<string | null>('saved');
@@ -486,6 +493,27 @@ export default function WalletPage() {
     const returnTo = queryValue(router.query.returnTo)
         || fallbackQuery.returnTo
         || '/requests?requestType=requisition';
+    const isFieldSignoffApproval = presentationMode === 'approval'
+        && proofStage === 'acknowledgement';
+
+    useEffect(() => {
+        if (fieldProofResult?.status !== 'success' || !workflowRunId) return;
+
+        const updateCountdown = () => {
+            setFieldProofCountdown((seconds) => Math.max(0, seconds - 1));
+        };
+        setFieldProofCountdown(3);
+        const interval = window.setInterval(updateCountdown, 1000);
+        const timeout = window.setTimeout(() => {
+            switchToPersonalPortalContext();
+            void router.replace(jobActivityPath(workflowRunId));
+        }, JOB_SIGNOFF_REDIRECT_DELAY_MS);
+
+        return () => {
+            window.clearInterval(interval);
+            window.clearTimeout(timeout);
+        };
+    }, [fieldProofResult, router, workflowRunId]);
 
     /** The organisation's own records: what it holds and what is waiting to be added. */
     const fetchOrganisationRecords = useCallback(async () => {
@@ -780,10 +808,24 @@ export default function WalletPage() {
 
     const handleApprovalSubmit = async () => {
         if (!presentationRequestUrl || presentationMode !== 'approval') return;
+        if (isFieldSignoffApproval && !workflowRunId) {
+            setFieldProofResult({
+                status: 'error',
+                message: 'The job reference is missing. Return to the job and open the staff-card sign-off again.',
+            });
+            return;
+        }
 
         const walletToken = getPersonalWalletToken();
         if (!walletToken) {
-            feedback.error('Please sign in to your wallet before continuing.', { title: 'Session required' });
+            if (isFieldSignoffApproval) {
+                setFieldProofResult({
+                    status: 'error',
+                    message: 'Your personal wallet session expired. Sign in again, then retry the sign-off.',
+                });
+            } else {
+                feedback.error('Please sign in to your wallet before continuing.', { title: 'Session required' });
+            }
             return;
         }
 
@@ -803,6 +845,7 @@ export default function WalletPage() {
 
         try {
             setApprovalSubmitting(true);
+            setFieldProofResult(null);
             const payload = JSON.parse(atob(walletToken.split('.')[1] || ''));
             const walletId = getPersonalWalletTenantId() || payload.walletId || payload.tenantId || payload.sub;
             if (!walletId) throw new Error('Wallet ID is missing from your session.');
@@ -899,11 +942,22 @@ export default function WalletPage() {
                 );
             }
 
-            feedback.success('The selected details were shared and this step has continued.', { title: 'Proof shared' });
-            router.push(returnTo || '/finance');
+            if (isFieldSignoffApproval) {
+                setFieldProofResult({ status: 'success' });
+            } else {
+                feedback.success('The selected details were shared and this step has continued.', { title: 'Proof shared' });
+                router.push(returnTo || '/finance');
+            }
         } catch (err: any) {
             console.error('Embedded approval failed:', err);
-            feedback.fromError(err, { title: 'Approval failed', fallback: 'Unable to continue the approval flow.' });
+            if (isFieldSignoffApproval) {
+                setFieldProofResult({
+                    status: 'error',
+                    message: plainProofError(err?.response?.data?.message || err?.response?.data?.error || err?.message),
+                });
+            } else {
+                feedback.fromError(err, { title: 'Approval failed', fallback: 'Unable to continue the approval flow.' });
+            }
         } finally {
             setApprovalSubmitting(false);
         }
@@ -959,6 +1013,53 @@ export default function WalletPage() {
     return (
         <Layout title="My wallet">
             <Container size="lg" py="xl">
+                <Modal
+                    opened={Boolean(fieldProofResult)}
+                    onClose={() => {
+                        if (fieldProofResult?.status === 'error') setFieldProofResult(null);
+                    }}
+                    title={fieldProofResult?.status === 'success' ? 'Job sign-off complete' : 'Sign-off needs attention'}
+                    centered
+                    closeOnClickOutside={fieldProofResult?.status === 'error'}
+                    closeOnEscape={fieldProofResult?.status === 'error'}
+                    withCloseButton={fieldProofResult?.status === 'error'}
+                >
+                    {fieldProofResult && (
+                        <Stack align="center" gap="sm" py="xs">
+                            <LottiePlayer
+                                kind={fieldProofResult.status === 'success' ? 'workflow_complete' : 'action_failed'}
+                                size={160}
+                                loop={false}
+                            />
+                            <Title order={4} ta="center">
+                                {fieldProofResult.status === 'success' ? 'Your job sign-off is saved' : 'We could not confirm the sign-off'}
+                            </Title>
+                            <Text size="sm" c="dimmed" ta="center">
+                                {fieldProofResult.status === 'success'
+                                    ? 'Opening My Activity and this job summary.'
+                                    : fieldProofResult.message || 'The step was not confirmed. Review the request and retry.'}
+                            </Text>
+                            {fieldProofResult.status === 'success' ? (
+                                <Text role="status" fw={600} ta="center">
+                                    Opening your job summary in {fieldProofCountdown}…
+                                </Text>
+                            ) : (
+                                <Button
+                                    fullWidth
+                                    color="red"
+                                    variant="light"
+                                    loading={approvalSubmitting}
+                                    onClick={() => {
+                                        setFieldProofResult(null);
+                                        void handleApprovalSubmit();
+                                    }}
+                                >
+                                    Try again
+                                </Button>
+                            )}
+                        </Stack>
+                    )}
+                </Modal>
                 <SectionTip tip="tip_records" when={!orgRecords} wrap={{ maxWidth: 720, marginBottom: 16 }} />
                 {walletReady && presentationMode === 'approval' && !showApprovalConsent && (
                     <Paper shadow="sm" p="xl" radius="md" mb="xl" withBorder>

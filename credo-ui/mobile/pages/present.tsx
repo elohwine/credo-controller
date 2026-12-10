@@ -23,6 +23,7 @@ import {
     getPreferredToken,
     getContextMode,
     endTaskContext,
+    setPersonalContext,
 } from '@/lib/auth';
 import { plainStep } from '@/lib/format';
 import { formatTxnTime } from '@/lib/inboxAttention';
@@ -32,6 +33,7 @@ import { requireSensitiveOrgReauth } from '@/lib/offline/localReauth';
 import { confirmWithDevice } from '@/lib/deviceTrust';
 import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBundle } from '@/lib/offline/orgContextBundle';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../shared/jobActivity';
 
 function formatType(type: unknown): string {
     if (Array.isArray(type)) {
@@ -460,6 +462,7 @@ export default function PresentPage() {
     const [initStage, setInitStage] = useState<'loading' | 'ready' | 'error'>('loading');
     const [submitStage, setSubmitStage] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
     const [errorText, setErrorText] = useState<string | null>(null);
+    const [successCountdown, setSuccessCountdown] = useState<number | null>(null);
 
     const [matches, setMatches] = useState<any[]>([]);
     const [selectedCredentials, setSelectedCredentials] = useState<string[]>([]);
@@ -468,6 +471,29 @@ export default function PresentPage() {
     const [walletId, setWalletId] = useState<string>('');
     const [embeddedFallbackLoading, setEmbeddedFallbackLoading] = useState(false);
     const currentMode = queryValue(router.query.mode);
+    const currentWorkflowRunId = queryValue(router.query.workflowRunId);
+    const isFieldSignoff = normalizePresentationMode(currentMode) === 'field-signoff';
+
+    useEffect(() => {
+        if (submitStage !== 'success' || !isFieldSignoff || !currentWorkflowRunId) {
+            setSuccessCountdown(null);
+            return;
+        }
+
+        const updateCountdown = () => {
+            setSuccessCountdown((seconds) => seconds === null ? 3 : Math.max(0, seconds - 1));
+        };
+        setSuccessCountdown(3);
+        const interval = window.setInterval(updateCountdown, 1000);
+        const timeout = window.setTimeout(() => {
+            void router.replace(jobActivityPath(currentWorkflowRunId));
+        }, JOB_SIGNOFF_REDIRECT_DELAY_MS);
+
+        return () => {
+            window.clearInterval(interval);
+            window.clearTimeout(timeout);
+        };
+    }, [submitStage, isFieldSignoff, currentWorkflowRunId, router]);
 
     const ensureOrgContextForRequisitionFlow = useCallback(async (targetOrgTenantId?: string) => {
         const normalizedOrgId = typeof targetOrgTenantId === 'string' ? targetOrgTenantId.trim() : '';
@@ -633,6 +659,12 @@ export default function PresentPage() {
 
     const handleSubmit = async () => {
         setSubmitStage('processing');
+        setErrorText(null);
+        if (isFieldSignoff && !currentWorkflowRunId) {
+            setErrorText('The job reference is missing. Return to the job and open the staff-card sign-off again.');
+            setSubmitStage('error');
+            return;
+        }
         try {
             if (matches.length === 0) {
                 throw new Error('No matching credentials found in your wallet to fulfill this request.');
@@ -963,8 +995,13 @@ export default function PresentPage() {
             if (finishRef) removeRunningProofResume(finishRef);
 
             const demoReturn = queryValue(router.query.returnTo);
-            if (demoReturn && demoReturn.startsWith('/demo/')) {
+            if (mode !== 'field-signoff' && demoReturn && demoReturn.startsWith('/demo/')) {
                 setTimeout(() => router.push(demoReturn), 4000);
+            }
+
+            if (mode === 'field-signoff' && workflowRunId) {
+                setPersonalContext();
+                return;
             }
 
             const returnTo = endTaskContext();
@@ -982,12 +1019,8 @@ export default function PresentPage() {
                     });
                     router.push(`/finance?${params.toString()}`);
                 }, 2000); // 2s delay to show success state
-            } else if ((mode === 'field-signoff' || mode === 'field-payout') && workflowRunId) {
+            } else if (mode === 'field-payout' && workflowRunId) {
                 setTimeout(() => {
-                    if (mode === 'field-signoff') {
-                        router.push(`/activity?ref=${encodeURIComponent(workflowRunId)}${orgTenantId ? `&orgTenantId=${encodeURIComponent(orgTenantId)}` : ''}`);
-                        return;
-                    }
                     const params = new URLSearchParams({
                         tab: 'field',
                         runId: workflowRunId,
@@ -1507,13 +1540,18 @@ export default function PresentPage() {
                                 <LottiePlayer kind="workflow_complete" size={140} loop={false} />
                             </Center>
                             <Title order={4} ta="center" mb="xs">
-                                {normalizePresentationMode(queryValue(router.query.mode)) === 'field-signoff' ? 'Job closed' : 'Shared'}
+                                {isFieldSignoff ? 'Job sign-off complete' : 'Shared'}
                             </Title>
                             <Text ta="center" size="sm" c="dimmed">
-                                {normalizePresentationMode(queryValue(router.query.mode)) === 'field-signoff'
-                                    ? 'Your sign-off was saved. Opening the job in your personal activity.'
+                                {isFieldSignoff
+                                    ? 'Your staff-card sign-off is saved. Opening the job summary in My Activity.'
                                     : 'The selected details were shared. You can return to the page that requested them.'}
                             </Text>
+                            {isFieldSignoff && (
+                                <Text role="status" ta="center" size="sm" fw={600} mt="sm">
+                                    Opening your job summary in {successCountdown ?? 3}…
+                                </Text>
+                            )}
                             {normalizePresentationMode(queryValue(router.query.mode)) !== 'field-signoff' && (
                                 <Button fullWidth variant="light" color="green" mt="xl" radius="md" onClick={() => {
                                     const demoReturn = queryValue(router.query.returnTo);
@@ -1530,8 +1568,11 @@ export default function PresentPage() {
                             <Center>
                                 <LottiePlayer kind="action_failed" size={140} loop={false} />
                             </Center>
-                            <ErrorAlert title="Not shared" message={errorText} />
-                            <Button fullWidth variant="light" color="red" size="xs" onClick={() => setSubmitStage('idle')}>
+                            <ErrorAlert title={isFieldSignoff ? 'Sign-off not completed' : 'Not shared'} message={errorText} />
+                            <Button fullWidth variant="light" color="red" size="xs" onClick={() => {
+                                setErrorText(null);
+                                setSubmitStage('idle');
+                            }}>
                                 Try Again
                             </Button>
                         </Stack>

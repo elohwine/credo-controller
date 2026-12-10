@@ -142,12 +142,10 @@ export function isPortalTaskPath(url: string): boolean {
   return Boolean(task && isBoundTaskPath(task, url))
 }
 
-/** Restore the personal session (same storage writes as the account picker's "personal"). */
-export function endPortalTask(): string | null {
-  if (typeof window === 'undefined') return null
-  const existed = window.localStorage.getItem(TASK_CONTEXT_KEY)
+/** Switch the active session to the user's personal account without choosing a destination. */
+export function switchToPersonalPortalContext() {
+  if (typeof window === 'undefined') return
   clearPortalTask()
-  if (!existed) return null
   for (const key of ['credoTenantToken', 'tenantToken', 'credoTenantId', 'tenantId']) {
     window.localStorage.removeItem(key)
   }
@@ -174,6 +172,17 @@ export function endPortalTask(): string | null {
   window.localStorage.removeItem('credoActiveWorkflowTypes')
   window.localStorage.removeItem('credoActiveTemplateId')
   window.dispatchEvent(new Event(CONTEXT_UPDATED_EVENT))
+}
+
+/** Restore the personal session (same storage writes as the account picker's "personal"). */
+export function endPortalTask(): string | null {
+  if (typeof window === 'undefined') return null
+  const existed = window.localStorage.getItem(TASK_CONTEXT_KEY)
+  if (!existed) {
+    clearPortalTask()
+    return null
+  }
+  switchToPersonalPortalContext()
   return '/inbox'
 }
 
