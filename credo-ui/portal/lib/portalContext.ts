@@ -10,6 +10,7 @@ import { useRouter } from 'next/router'
 import { notifications } from '@mantine/notifications'
 import { isOrgContextActive, type PortalContextMode } from '@/utils/portalTenant'
 import { readActiveOrganization, setPortalTaskPass, type OrganizationMembership } from '@/utils/organizationContext'
+import { decodeJwtPayload } from '../../shared/jwt'
 import {
   isBoundTaskPath,
   readInboxTask,
@@ -153,14 +154,10 @@ export function switchToPersonalPortalContext() {
   if (personalToken) {
     window.localStorage.setItem('credoTenantToken', personalToken)
     window.localStorage.setItem('tenantToken', personalToken)
-    try {
-      const payload = JSON.parse(atob(personalToken.split('.')[1]))
-      if (payload.tenantId) {
-        window.localStorage.setItem('credoTenantId', payload.tenantId)
-        window.localStorage.setItem('tenantId', payload.tenantId)
-      }
-    } catch {
-      // ignore invalid jwt payloads
+    const tenantId = decodeJwtPayload(personalToken)?.tenantId
+    if (typeof tenantId === 'string') {
+      window.localStorage.setItem('credoTenantId', tenantId)
+      window.localStorage.setItem('tenantId', tenantId)
     }
   }
   window.localStorage.removeItem('credoOrgToken')

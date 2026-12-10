@@ -10,6 +10,7 @@ import { beginAddAccount, currentAccountId, isSavedAccountsKey, isSessionStorage
 import { isOrgContextActive } from '@/utils/portalTenant'
 import { getPortalTaskPass } from '@/utils/organizationContext'
 import { captureOrganizationSwitchContext } from '../../shared/taskContext'
+import { decodeJwtPayload } from '../../shared/jwt'
 import { persistMemberships, readMemberships, refreshMemberships, rememberOpenedOrganization } from '../../shared/organizationMemberships'
 import { EnvContext } from '@/pages/_app'
 
@@ -34,16 +35,6 @@ const ORG_REFRESH_INTERVAL_MS = 30_000
 
 const ORG_TOKEN_KEY = 'credoOrgToken'
 const ACTIVE_ORG_KEY = 'credoActiveOrg'
-
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return null
-    return JSON.parse(atob(parts[1]))
-  } catch {
-    return null
-  }
-}
 
 function normalizeRole(role: unknown): string {
   if (Array.isArray(role)) return String(role[0] || '').trim()

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { captureOrganizationSwitchContext } from '../../shared/taskContext'
+import { decodeJwtPayload as decodeJwt } from '../../shared/jwt'
 import {
   membershipOpensOrganization,
   readMemberships,
@@ -19,14 +20,7 @@ export type OrganizationMembership = {
 const LEGACY_ONBOARDING_FOCUS_KEY = 'credoOnboardingWorkflowFocus'
 
 function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return null
-    const payload = JSON.parse(atob(parts[1]))
-    return payload
-  } catch {
-    return null
-  }
+  return decodeJwt(token)
 }
 
 /**

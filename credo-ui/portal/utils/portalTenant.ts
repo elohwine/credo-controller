@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { decodeJwtPayload } from '../../shared/jwt'
 
 export type PortalTenantAuth = {
   tenantId: string
@@ -138,27 +139,14 @@ export function getPreferredTenantId(token?: string): string | undefined {
  * Works with both logged-in user tokens and anonymous tenant tokens
  */
 function extractTenantFromJwt(token: string): string | undefined {
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return undefined
-    const payload = JSON.parse(atob(parts[1]))
-    return payload.tenantId
-  } catch {
-    return undefined
-  }
+  const payload = decodeJwtPayload(token)
+  return typeof payload?.tenantId === 'string' ? payload.tenantId : undefined
 }
 
 function extractRoleFromJwt(token: string): string | undefined {
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return undefined
-    const payload = JSON.parse(atob(parts[1]))
-    const role = payload?.role
-    if (Array.isArray(role)) return String(role[0] || '').trim() || undefined
-    return typeof role === 'string' ? role.trim() || undefined : undefined
-  } catch {
-    return undefined
-  }
+  const role = decodeJwtPayload(token)?.role
+  if (Array.isArray(role)) return String(role[0] || '').trim() || undefined
+  return typeof role === 'string' ? role.trim() || undefined : undefined
 }
 
 export async function ensurePortalTenant(
