@@ -18,7 +18,8 @@ export async function sha256Hex(dataUrl: string): Promise<string> {
  * Take one live photo with the device camera (no gallery) and return it as a data URL.
  * Same camera call for job photos and the safety-hold photo.
  */
-export async function captureLivePhotoDataUrl(): Promise<string> {
+/** `place` is the location the step already found; without it the photo looks for one briefly itself. */
+export async function captureLivePhotoDataUrl(place?: { lat: number; lng: number } | null): Promise<string> {
   const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera')
   const { ensureAppPermission, refusedPermissionMessage } = await import('./nativePermissions')
   // The camera is explained before the phone's own dialog; a refusal is said in words.
@@ -39,26 +40,26 @@ export async function captureLivePhotoDataUrl(): Promise<string> {
     source: CameraSource.Camera,
   })
   if (!photo.dataUrl) throw new Error('No image returned')
-  return stampPhotoDataUrl(photo.dataUrl)
+  return stampPhotoDataUrl(photo.dataUrl, place)
 }
 
 /** Writes the time, and the location when the phone shares it, onto the photo itself. */
-export async function stampPhotoDataUrl(dataUrl: string): Promise<string> {
+export async function stampPhotoDataUrl(dataUrl: string, known?: { lat: number; lng: number } | null): Promise<string> {
   if (typeof document === 'undefined') return dataUrl
-  const { ensureLocationPermission } = await import('./nativePermissions')
-  // A refused location leaves the place off the photo; the photo itself is still kept.
-  const locationAllowed = (await ensureLocationPermission()) === 'granted'
-  const place = await new Promise<string>((resolve) => {
-    if (!locationAllowed || !navigator.geolocation) {
-      resolve('')
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve(`${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}`),
-      () => resolve(''),
-      { enableHighAccuracy: true, timeout: 4000, maximumAge: 60_000 },
-    )
-  })
+  const place = known
+    ? `${known.lat.toFixed(5)}, ${known.lng.toFixed(5)}`
+    : await (async () => {
+        const { ensureLocationPermission } = await import('./nativePermissions')
+        // A refused location leaves the place off the photo; the photo itself is still kept.
+        if ((await ensureLocationPermission()) !== 'granted' || !navigator.geolocation) return ''
+        return new Promise<string>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (position) => resolve(`${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}`),
+            () => resolve(''),
+            { enableHighAccuracy: false, timeout: 4000, maximumAge: 600_000 },
+          )
+        })
+      })()
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const element = new Image()
     element.onload = () => resolve(element)

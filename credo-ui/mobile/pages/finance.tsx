@@ -4935,14 +4935,9 @@ export default function FinancePage() {
   const readPhoneLocation = async () => {
     const { ensureLocationPermission } = await import('@/lib/nativePermissions')
     if ((await ensureLocationPermission()) !== 'granted') return undefined
-    return new Promise<{ lat: number; lng: number; accuracy?: number } | undefined>((resolve) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined)
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-        () => resolve(undefined),
-        { enableHighAccuracy: true, timeout: 10000 },
-      )
-    })
+    // A precise fix first, then the network fix; no fix at all leaves the place off, as before.
+    const { browserLocationReader, readLocationFix } = await import('../../shared/location')
+    return readLocationFix(browserLocationReader).catch(() => undefined)
   }
 
   // The job's own address first, then the stores that have one. The value is the address checked on the map.

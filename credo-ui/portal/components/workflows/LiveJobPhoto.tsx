@@ -1,19 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core';
 import { sha256Hex, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
+import { browserLocationReader, locationAttemptWords, readLocationFix } from '../../../shared/location';
 
-export function readJobLocation(): Promise<{ lat: number; lng: number; accuracy: number }> {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) {
-            reject(new Error('Location is unavailable on this device. Use a device with location access.'));
-            return;
-        }
-        navigator.geolocation.getCurrentPosition(
-            ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy }),
-            (error) => reject(new Error(`Location is needed for this step. ${error.message}`)),
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-        );
-    });
+export async function readJobLocation(onAttempt?: (attempt: number) => void): Promise<{ lat: number; lng: number; accuracy?: number }> {
+    return readLocationFix(browserLocationReader, onAttempt);
 }
 
 /** Browser counterpart of the native live camera; no gallery or file uploads. */
@@ -27,6 +18,7 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
     const [cameraOpen, setCameraOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [locating, setLocating] = useState('');
     const stopCamera = () => {
         stream.current?.getTracks().forEach((track) => track.stop());
         stream.current = null;
@@ -68,10 +60,9 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
         setBusy(true);
         setError('');
         try {
-            const gps = requireLocation ? await readJobLocation() : undefined;
-            if (!mounted.current) return;
             const source = video.current;
             if (!source?.videoWidth || !source.videoHeight) throw new Error('Wait for the live camera preview, then take the photo.');
+            // The frame is taken when the button is pressed; finding the location can take a few seconds after.
             const canvas = document.createElement('canvas');
             const scale = Math.min(1, 1600 / source.videoWidth);
             canvas.width = Math.round(source.videoWidth * scale);
@@ -81,6 +72,10 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
             context.drawImage(source, 0, 0, canvas.width, canvas.height);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
             const timestamp = new Date().toISOString();
+            const gps = requireLocation
+                ? await readJobLocation((attempt) => mounted.current && setLocating(locationAttemptWords(attempt)))
+                : undefined;
+            if (!mounted.current) return;
             const sha256 = await sha256Hex(dataUrl);
             if (!mounted.current) return;
             stopCamera();
@@ -96,13 +91,22 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
         } catch (error) {
             if (mounted.current) setError(error instanceof Error ? error.message : 'The photo could not be captured.');
         } finally {
-            if (mounted.current) setBusy(false);
+            if (mounted.current) {
+                setBusy(false);
+                setLocating('');
+            }
         }
     };
 
     return <Stack gap="xs">
         {error && <Alert color="red">{error}</Alert>}
         {requireLocation && <Text size="xs" c="dimmed">Live camera and this device's location are required. Allow both when prompted.</Text>}
+        {locating && (
+            <Group gap="xs" aria-live="polite">
+                <Loader size="xs" />
+                <Text size="sm">{locating}</Text>
+            </Group>
+        )}
         {cameraOpen ? <>
             <video ref={video} autoPlay playsInline muted aria-label="Live job camera" style={{ width: '100%', maxHeight: 300 }} />
             <Group>

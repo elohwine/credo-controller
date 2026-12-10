@@ -1,0 +1,116 @@
+import fs from 'fs'
+import path from 'path'
+
+import {
+  LOCATION_ATTEMPTS,
+  LOCATION_DENIED,
+  LOCATION_NOT_FOUND,
+  locationRefused,
+  readLocationFix,
+  type LocationRequest,
+} from '../credo-ui/shared/location'
+import { base64Bytes, sendingPhotosWords } from '../credo-ui/shared/operations/newJobFileUpload'
+
+const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+const quick: LocationRequest[] = [
+  { enableHighAccuracy: true, timeout: 20, maximumAge: 30_000 },
+  { enableHighAccuracy: false, timeout: 20, maximumAge: 600_000 },
+]
+const fix = { lat: -17.82, lng: 31.05, accuracy: 40 }
+
+describe('location for a geotagged step photo', () => {
+  test('the first try accepts a recent position instead of demanding a fresh one', () => {
+    expect(LOCATION_ATTEMPTS[0].maximumAge).toBeGreaterThan(0)
+    expect(LOCATION_ATTEMPTS[0].enableHighAccuracy).toBe(true)
+    expect(LOCATION_ATTEMPTS[1].enableHighAccuracy).toBe(false)
+    expect(LOCATION_ATTEMPTS[1].maximumAge).toBeGreaterThan(LOCATION_ATTEMPTS[0].maximumAge)
+  })
+
+  test('a precise fix is used when it arrives', async () => {
+    const seen: number[] = []
+    const got = await readLocationFix(async () => fix, (attempt) => seen.push(attempt), quick)
+    expect(got).toEqual(fix)
+    expect(seen).toEqual([0])
+  })
+
+  test('a precise try that times out falls through to the network fix', async () => {
+    const asked: boolean[] = []
+    const got = await readLocationFix(
+      (request) => {
+        asked.push(request.enableHighAccuracy)
+        return request.enableHighAccuracy
+          ? Promise.reject(Object.assign(new Error('Timeout expired'), { code: 3 }))
+          : Promise.resolve(fix)
+      },
+      undefined,
+      quick,
+    )
+    expect(got).toEqual(fix)
+    expect(asked).toEqual([true, false])
+  })
+
+  test('a reader that never answers is cut off, then the next try runs', async () => {
+    let calls = 0
+    const got = await readLocationFix(
+      () => {
+        calls += 1
+        return calls === 1 ? new Promise(() => undefined) : Promise.resolve(fix)
+      },
+      undefined,
+      [{ ...quick[0], timeout: 10 }, quick[1]],
+    )
+    expect(got).toEqual(fix)
+    expect(calls).toBe(2)
+  })
+
+  test('a refusal is named as one and is not retried', async () => {
+    let calls = 0
+    await expect(
+      readLocationFix(
+        () => {
+          calls += 1
+          return Promise.reject(Object.assign(new Error('User denied Geolocation'), { code: 1 }))
+        },
+        undefined,
+        quick,
+      ),
+    ).rejects.toThrow(LOCATION_DENIED)
+    expect(calls).toBe(1)
+    expect(locationRefused({ code: 1 })).toBe(true)
+    expect(locationRefused(new Error('Location permission was denied'))).toBe(true)
+    expect(locationRefused(Object.assign(new Error('Timeout expired'), { code: 3 }))).toBe(false)
+  })
+
+  test('no fix on any try says what to do, in plain words', async () => {
+    await expect(
+      readLocationFix(() => Promise.reject(Object.assign(new Error('Timeout expired'), { code: 3 })), undefined, quick),
+    ).rejects.toThrow(LOCATION_NOT_FOUND)
+    expect(LOCATION_NOT_FOUND).toMatch(/turn on location/i)
+    expect(LOCATION_NOT_FOUND).not.toMatch(/timeout expired/i)
+  })
+
+  test('both apps read the location through the same function, and say what they are doing', () => {
+    const portal = read('credo-ui/portal/components/workflows/LiveJobPhoto.tsx')
+    const phone = read('credo-ui/mobile/components/scan/EvidenceCapture.tsx')
+    const stamp = read('credo-ui/mobile/lib/evidenceHash.ts')
+    expect(portal).toContain('readLocationFix(browserLocationReader')
+    expect(phone).toContain('readLocationFix(')
+    expect(phone).toContain('locationAttemptWords')
+    expect(portal).toContain('locationAttemptWords')
+    // The photo is taken when the button is pressed; the location is found after, not before.
+    expect(portal.indexOf('context.drawImage')).toBeLessThan(portal.indexOf('await readJobLocation('))
+    // The photo is stamped with the place the step already found.
+    expect(phone).toContain('captureLivePhotoDataUrl(gps)')
+    expect(stamp).toContain('known?: { lat: number; lng: number } | null')
+    expect(read('credo-ui/mobile/pages/finance.tsx')).toContain('readLocationFix(browserLocationReader)')
+  })
+
+  test('saving photos says how many and how large, on both apps', () => {
+    expect(base64Bytes('data:image/jpeg;base64,QUJD')).toBe(3)
+    expect(base64Bytes('QQ==')).toBe(1)
+    expect(sendingPhotosWords([512_000, 512_000])).toBe('Sending 2 photos to the job · 1,000 KB. Keep this screen open.')
+    expect(sendingPhotosWords([100])).toContain('Sending 1 photo to the job')
+    expect(read('credo-ui/portal/components/workflows/WorkerJobSteps.tsx')).toContain('sendingPhotosWords(')
+    expect(read('credo-ui/mobile/components/scan/EvidenceCapture.tsx')).toContain('sendingPhotosWords(')
+  })
+})

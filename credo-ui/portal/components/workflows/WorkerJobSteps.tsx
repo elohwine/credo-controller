@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Alert, Button, Checkbox, Group, Image, Modal, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Image, Modal, Progress, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { fieldEvidenceResumePayload, type EvidencePhase, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
 import { ON_SITE_CHECK_PAUSES, onSiteCheckPayload, validateCheckpointPayload } from '../../../../src/services/workflow/actions/fieldCheckpoints';
 import { SAFETY_HOLD_COPY } from '../finance/financeStages';
 import { holdWaitsForOrganisation, purchaseReceiptLine, type AuditHold, type PurchaseReceipt } from '../finance/jobAuditTrail';
 import LiveJobPhoto, { readJobLocation } from './LiveJobPhoto';
+import { base64Bytes, sendingPhotosWords } from '../../../shared/operations/newJobFileUpload';
 
 export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold, purchaseReceipts, resume, onRefresh, siteAddress, office }: {
     pauseReason: string;
@@ -98,6 +99,12 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     // The form for one step. It opens in a dialog, as the phone opens its sheet; the job page keeps one button.
     const stepContent = <Stack gap="sm">
             {error && <Alert color="red">{error}</Alert>}
+            {busy && photos.length > 0 && (
+                <Stack gap={4} aria-live="polite" role="status">
+                    <Text size="sm">{sendingPhotosWords(photos.map((photo) => base64Bytes(photo.imageBase64 || '')))}</Text>
+                    <Progress value={100} animated size="sm" aria-label="Sending the photos" />
+                </Stack>
+            )}
             {pauseReason === 'await_arrival' && <>
                 <Text size="sm" c="dimmed">Share this device's location to confirm you are on site, or enter the site code. A location away from the site needs the office to accept it with a reason.</Text>
                 <TextInput label="Site code (optional)" value={siteCode} onChange={(event) => setSiteCode(event.currentTarget.value)} />

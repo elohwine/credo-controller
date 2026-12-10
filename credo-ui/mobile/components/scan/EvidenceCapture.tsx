@@ -24,12 +24,14 @@ import {
   Group,
   Textarea,
   Divider,
+  Progress,
   Paper,
   ActionIcon,
   UnstyledButton,
 } from '@mantine/core';
 import { IconCamera, IconAlertCircle, IconCheck, IconMapPin, IconShieldCheck, IconPlus, IconX, IconFileText } from '@tabler/icons-react';
 import { captureLivePhotoDataUrl, sha256Hex } from '@/lib/evidenceHash';
+import { base64Bytes, sendingPhotosWords } from '../../../shared/operations/newJobFileUpload';
 import { clearCameraPending, clearPhotoDraft, loadPhotoDraft, markCameraPending, savePhotoDraft } from '@/lib/photoDraft';
 import { purchaseReceiptLine, type PurchaseReceipt } from '@/lib/jobAuditTrail';
 import WalletRecordPickerButton, { walletRecordLabel } from './WalletRecordPicker';
@@ -112,6 +114,7 @@ export default function EvidenceCapture({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askingLocation, setAskingLocation] = useState(false);
+  const [locating, setLocating] = useState('');
   useEffect(() => {
     if (!draftKey) return;
     if (draftLoaded.current !== draftKey) {
@@ -168,11 +171,18 @@ export default function EvidenceCapture({
     if (outcome !== 'granted') {
       throw new Error(refusedPermissionMessage('location', outcome));
     }
-    const pos = await Promise.race([
-      Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Location timed out. Turn location on and try the photo again.')), 16000)),
-    ]);
-    return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+    const { locationAttemptWords, readLocationFix } = await import('../../../shared/location');
+    try {
+      return await readLocationFix(
+        async (request) => {
+          const pos = await Geolocation.getCurrentPosition(request);
+          return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+        },
+        (attempt) => setLocating(locationAttemptWords(attempt)),
+      );
+    } finally {
+      setLocating('');
+    }
   };
 
   const capturePhoto = async () => {
@@ -190,7 +200,7 @@ export default function EvidenceCapture({
       }
       let dataUrl: string;
       try {
-        dataUrl = await captureLivePhotoDataUrl();
+        dataUrl = await captureLivePhotoDataUrl(gps);
       } finally {
         clearCameraPending();
       }
@@ -280,6 +290,21 @@ export default function EvidenceCapture({
         <Alert color="yellow" variant="light" radius="sm">
           This phone is low on space, so these photos are only kept while this screen is open. Save them before leaving.
         </Alert>
+      )}
+
+      {loading && shots.length > 0 && !locating && (
+        <Stack gap={4} aria-live="polite" role="status">
+          <Text size="sm">{sendingPhotosWords(shots.map((shot) => base64Bytes(shot.dataUrl)))}</Text>
+          <Progress value={100} animated size="sm" aria-label="Sending the photos" />
+        </Stack>
+      )}
+
+      {locating && (
+        <Group gap="xs" aria-live="polite" mih={48}>
+          <Loader size="sm" />
+          <IconMapPin size={24} />
+          <Text size="sm">{locating}</Text>
+        </Group>
       )}
 
       {error && (

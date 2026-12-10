@@ -99,3 +99,16 @@ export async function attachNewJobFiles(
   }
   return { added, ...(errors.length ? { error: errors.join('. ') } : {}) }
 }
+
+/** Bytes of a base64 or data URL string, without decoding it. */
+export function base64Bytes(value: string): number {
+  const data = value.includes(',') ? value.slice(value.indexOf(',') + 1) : value
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding)
+}
+
+/** What the screen says while photos go to the job: how many and how large. The same on the website and the phone. */
+export function sendingPhotosWords(sizes: number[]): string {
+  const total = sizes.reduce((sum, size) => sum + size, 0)
+  return `Sending ${sizes.length} ${sizes.length === 1 ? 'photo' : 'photos'} to the job · ${fileSizeLabel(total)}. Keep this screen open.`
+}
