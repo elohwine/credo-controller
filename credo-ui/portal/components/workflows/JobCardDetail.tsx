@@ -115,10 +115,8 @@ import {
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../../src/config/stageAttachment'
-import { EmailJobFiles, JobDocumentKindBadge, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
-import { AttendanceReportStep, PdfThumb, PoQrCode, ViewerFrame } from '../../../shared/FileViewer'
-import { openDataUrlFile } from '../../../shared/fileData'
-import { fileFromDataUrl, isPdf } from '../../../shared/pdfPages'
+import { EmailJobFiles, JobDocumentKindBadge, OfficeAddedDocuments, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
+import { AttendanceReportStep, PoQrCode, ViewerFrame } from '../../../shared/FileViewer'
 import { glowOnce } from '../../../shared/GuidedTour'
 import { GUIDE_HIGHLIGHTS } from '../../../shared/tours'
 import { PracticeJobBanner } from '../../../shared/operations/PracticeJobBanner'
@@ -940,8 +938,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             movesMoney: true,
             issuesRecords: true,
             photos: photoEvidence.length + officePhotos.length + emailJobPhotos(sourceAttachments).length,
-            receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length + officeDocuments.length,
-            documents: emailDocuments.length + issuedRecords.length,
+            receipts: manualReceipts.length + vcReceipts.length + officeReceipts.length,
+            documents: emailDocuments.length + officeDocuments.length + issuedRecords.length,
             panels: seesWholeJob ? undefined : ['details'],
           }).map((item) => (
             <Tabs.Tab key={item.key} value={item.key} leftSection={DETAIL_TAB_ICONS[item.key]}>
@@ -1518,27 +1516,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   </Grid.Col>
                 ))}
               </Grid>
-              {officeDocuments.length > 0 && (
-                <Group gap="sm" mt="sm" wrap="wrap">
-                  {officeDocuments.map((file) => {
-                    const pdf = fileFromDataUrl(file.href)
-                    return pdf && isPdf(pdf.mediaType, file.label) ? (
-                      <PdfThumb
-                        key={file.key}
-                        source={{ key: file.key, label: file.label, load: async () => ({ filename: file.label, ...pdf }) }}
-                        surface="portal"
-                        width={72}
-                        notify={notify}
-                      />
-                    ) : (
-                      <Anchor key={file.key} component="button" type="button" onClick={() => openDataUrlFile(file.href, file.label)}>
-                        {file.label}
-                      </Anchor>
-                    )
-                  })}
-                </Group>
-              )}
-              {manualReceipts.length === 0 && officeReceipts.length === 0 && officeDocuments.length === 0 && (
+              {manualReceipts.length === 0 && officeReceipts.length === 0 && (
                 <Text size="sm" c="dimmed" fs="italic">
                   No receipt photos on this job yet.
                 </Text>
@@ -1560,9 +1538,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               show="documents"
               attendanceFileId={String(state.attendanceReport?.attachmentId || '')}
             />
-            {emailDocuments.length === 0 ? (
+            <OfficeAddedDocuments files={officeDocuments} surface="portal" notify={notify} />
+            {emailDocuments.length === 0 && officeDocuments.length === 0 ? (
               <Text size="sm" c="dimmed" fs="italic">
-                No source documents were attached to this job intake.
+                No documents on this job yet.
               </Text>
             ) : null}
           </Card>

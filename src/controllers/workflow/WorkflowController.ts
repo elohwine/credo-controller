@@ -1039,7 +1039,12 @@ export class WorkflowController extends Controller {
             ...(body || ({} as StageAttachmentInput)),
             finishStep: Boolean(body?.finishStep) && assignedWorker(run) === callerUserId,
           }
-      return await fieldJobSheetService.addStageAttachments(run.tenantId, runId, input, callerUserId)
+      const result = await fieldJobSheetService.addStageAttachments(run.tenantId, runId, input, callerUserId)
+      // The phone that sent the files does not need them back: an 8 MB file would download again on a slow link.
+      return {
+        ...result,
+        attachments: result.attachments.map((file) => (String(file.fileUri).startsWith('data:') ? { ...file, fileUri: '' } : file)),
+      }
     } catch (error: any) {
       this.setStatus(this.statusOf(error))
       return { error: error.message }

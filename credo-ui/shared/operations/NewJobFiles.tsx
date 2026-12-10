@@ -1,40 +1,55 @@
-import { ActionIcon, Button, FileButton, Group, Stack, Switch, Text } from '@mantine/core'
+import { ActionIcon, Badge, Button, FileButton, Group, Progress, Stack, Switch, Text } from '@mantine/core'
 import { IconFile, IconPhoto, IconX } from '@tabler/icons-react'
 
 import {
-  STAGE_ATTACHMENT_ACCEPT,
-  STAGE_ATTACHMENT_MAX_BYTES,
-  STAGE_ATTACHMENT_MAX_FILES,
-  type StageAttachmentFile,
-} from '../../../src/config/stageAttachment'
-import type { OperationsApi } from './operationsApi'
+  EMPTY_NEW_JOB_FILES,
+  attachNewJobFiles,
+  fileSizeLabel,
+  isPdf,
+  newJobFileKey,
+  newJobFilesBody,
+  newJobFilesProblem,
+  newJobUploading,
+  type NewJobFilesValue,
+  type NewJobUploadStatus,
+  type NewJobUploads,
+} from './newJobFileUpload'
+import { STAGE_ATTACHMENT_ACCEPT, STAGE_ATTACHMENT_MAX_FILES } from '../../../src/config/stageAttachment'
 
-/** The step files added on "New job" sit on: the first one, where the job was created. */
-const CREATED_STEP = 'REQUEST_CREATED'
+export { EMPTY_NEW_JOB_FILES, attachNewJobFiles, fileSizeLabel, newJobFileKey, newJobFilesBody, newJobFilesProblem, newJobUploading }
+export type { NewJobFilesValue, NewJobUploadStatus, NewJobUploads }
 
-export interface NewJobFilesValue {
-  files: File[]
-  /** The PDFs are the client's purchase order or work order. */
-  pdfIsPo: boolean
+const UPLOAD_WORDS: Record<NewJobUploadStatus, { label: string; color: string }> = {
+  waiting: { label: 'Waiting', color: 'gray' },
+  uploading: { label: 'Uploading', color: 'credentis' },
+  attached: { label: 'Attached', color: 'success' },
+  failed: { label: 'Not added', color: 'danger' },
 }
 
-export const EMPTY_NEW_JOB_FILES: NewJobFilesValue = { files: [], pdfIsPo: true }
-
-const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
-
-/** Why the chosen files cannot be added, before the job is made. */
-export function newJobFilesProblem(value: NewJobFilesValue): string | undefined {
-  if (value.files.length > STAGE_ATTACHMENT_MAX_FILES) return `Add up to ${STAGE_ATTACHMENT_MAX_FILES} files`
-  if (value.files.some((file) => file.size > STAGE_ATTACHMENT_MAX_BYTES)) return 'Each file must be 8 MB or smaller'
-  return undefined
-}
-
-/**
- * Added to the "New job" body. With a PO chosen on the form, the details typed there win over what
- * the PO reads; a PO added later from the job sheet still fills them in as before.
- */
-export function newJobFilesBody(value: NewJobFilesValue): { detailsEdited?: true } {
-  return value.pdfIsPo && value.files.some(isPdf) ? { detailsEdited: true } : {}
+/** One line and a bar for the upload as a whole: files done, bytes done. */
+export function NewJobUploadProgress({ value, uploads }: { value: NewJobFilesValue; uploads: NewJobUploads }) {
+  const files = value.files.filter((file) => uploads[newJobFileKey(file)])
+  if (files.length === 0) return null
+  const finished = files.filter((file) => ['attached', 'failed'].includes(uploads[newJobFileKey(file)]))
+  const total = files.reduce((sum, file) => sum + file.size, 0)
+  const sent = finished.reduce((sum, file) => sum + file.size, 0)
+  const current = files.find((file) => uploads[newJobFileKey(file)] === 'uploading')
+  const failed = files.filter((file) => uploads[newJobFileKey(file)] === 'failed').length
+  const text =
+    finished.length === files.length
+      ? failed
+        ? `${files.length - failed} of ${files.length} files attached, ${failed} not added`
+        : `${files.length} ${files.length === 1 ? 'file' : 'files'} attached`
+      : `Uploading file ${Math.min(finished.length + 1, files.length)} of ${files.length}${current ? ` · ${current.name}` : ''}`
+  return (
+    <Stack gap={4} aria-live="polite" data-testid="new-job-upload-progress">
+      <Text size="sm">{text}</Text>
+      <Progress value={total ? Math.round((sent / total) * 100) : 100} size="sm" aria-label="Uploading the files" />
+      <Text size="xs" c="dimmed">
+        {fileSizeLabel(sent)} of {fileSizeLabel(total)}
+      </Text>
+    </Stack>
+  )
 }
 
 /**
@@ -45,14 +60,18 @@ export function NewJobFilesField({
   value,
   onChange,
   surface,
+  uploads,
 }: {
   value: NewJobFilesValue
   onChange: (next: NewJobFilesValue) => void
   surface: 'portal' | 'phone'
+  /** Set while the job is being made: each file shows where it is. */
+  uploads?: NewJobUploads
 }) {
   const phone = surface === 'phone'
   const problem = newJobFilesProblem(value)
   const hasPdf = value.files.some(isPdf)
+  const locked = newJobUploading(uploads)
   const add = (chosen: File[]) => {
     const seen = new Set(value.files.map((file) => `${file.name}:${file.size}`))
     const fresh = chosen.filter((file) => !seen.has(`${file.name}:${file.size}`))
@@ -71,19 +90,37 @@ export function NewJobFilesField({
       {value.files.map((file, index) => (
         <Group key={`${file.name}-${index}`} gap="xs" wrap="nowrap" mih={phone ? 48 : undefined}>
           {isPdf(file) ? <IconFile size={phone ? 24 : 18} /> : <IconPhoto size={phone ? 24 : 18} />}
-          <Text size="sm" style={{ flex: 1, minWidth: 0 }} truncate>
-            {file.name}
-          </Text>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size={phone ? 48 : 'md'}
-            radius="xl"
-            aria-label={`Remove ${file.name}`}
-            onClick={() => onChange({ ...value, files: value.files.filter((_, at) => at !== index) })}
-          >
-            <IconX size={phone ? 24 : 16} />
-          </ActionIcon>
+          <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+            <Text size="sm" truncate>
+              {file.name}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {fileSizeLabel(file.size)}
+            </Text>
+          </Stack>
+          {uploads?.[newJobFileKey(file)] ? (
+            <Badge
+              variant="light"
+              size="sm"
+              radius="sm"
+              color={UPLOAD_WORDS[uploads[newJobFileKey(file)]].color}
+              style={{ flexShrink: 0 }}
+            >
+              {UPLOAD_WORDS[uploads[newJobFileKey(file)]].label}
+            </Badge>
+          ) : (
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size={phone ? 48 : 'md'}
+              radius="xl"
+              aria-label={`Remove ${file.name}`}
+              disabled={locked}
+              onClick={() => onChange({ ...value, files: value.files.filter((_, at) => at !== index) })}
+            >
+              <IconX size={phone ? 24 : 16} />
+            </ActionIcon>
+          )}
         </Group>
       ))}
       <FileButton onChange={add} accept={STAGE_ATTACHMENT_ACCEPT} multiple>
@@ -108,49 +145,4 @@ export function NewJobFilesField({
       )}
     </Stack>
   )
-}
-
-const readFile = (file: File) =>
-  new Promise<StageAttachmentFile>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve({ dataUrl: String(reader.result || ''), fileName: file.name })
-    reader.onerror = () => reject(new Error(`${file.name} could not be read`))
-    reader.readAsDataURL(file)
-  })
-
-/**
- * Put the files chosen on "New job" on the job just made. A PO PDF is marked as the purchase order;
- * the typed job details stay as they are. Returns how many were added and, if some failed, why.
- */
-export async function attachNewJobFiles(
-  api: Pick<OperationsApi, 'attachToStage'>,
-  runId: string,
-  value: NewJobFilesValue,
-): Promise<{ added: number; error?: string }> {
-  if (!runId || value.files.length === 0) return { added: 0 }
-  const problem = newJobFilesProblem(value)
-  if (problem) return { added: 0, error: problem }
-  const po = value.pdfIsPo ? value.files.filter(isPdf) : []
-  const rest = value.files.filter((file) => !po.includes(file))
-  let added = 0
-  const errors: string[] = []
-  const groups: Array<{ files: File[]; purpose?: 'po' }> = [
-    { files: po, purpose: 'po' },
-    { files: rest },
-  ]
-  for (const group of groups) {
-    if (group.files.length === 0) continue
-    try {
-      const result = await api.attachToStage(runId, {
-        stage: CREATED_STEP,
-        files: await Promise.all(group.files.map(readFile)),
-        notes: 'Added when the job was made',
-        ...(group.purpose ? { purpose: group.purpose } : {}),
-      })
-      added += result.added
-    } catch (err: any) {
-      errors.push(err?.message || 'The files could not be added')
-    }
-  }
-  return { added, ...(errors.length ? { error: errors.join('. ') } : {}) }
 }

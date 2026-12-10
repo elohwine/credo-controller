@@ -1273,13 +1273,15 @@ export interface JobSheetPhoto {
   notes?: string
 }
 
-/** A PDF or other file the office added. Shown with the receipt photos, and opened as a file. */
+/** A PDF or other file added on the job. Shown under Documents, and opened as a file. */
 export interface JobSheetAddedFile {
   key: string
   label: string
   href: string
   notes?: string
   stage: string
+  /** `po` the purchase order, `outside_invoice` the client invoice. Absent on any other file. */
+  purpose?: 'po' | 'outside_invoice'
 }
 
 export interface JobSheetEvidence {
@@ -1287,7 +1289,7 @@ export interface JobSheetEvidence {
   after?: JobSheetPhoto
   otherPhotos: JobSheetPhoto[]
   receiptPhotos: JobSheetPhoto[]
-  /** PDFs the office added. Photos are in `otherPhotos` and `receiptPhotos`. */
+  /** PDFs added on the job. They belong under Documents. Photos are in `otherPhotos` and `receiptPhotos`. */
   addedDocuments: JobSheetAddedFile[]
   supplierReceipts: Array<{ supplierName: string; reference: string; amount: string }>
   records: Array<{ type: string; label: string; to?: string }>
@@ -1401,10 +1403,11 @@ export function jobSheetEvidence(state: any): JobSheetEvidence {
     if (file.kind !== 'photo') {
       addedDocuments.push({
         key: `added-${file.id}`,
-        label: file.fileName || 'File added by the office',
+        label: file.fileName || (file.purpose === 'po' ? 'Purchase order' : 'File added by the office'),
         href: file.fileUri,
         notes: file.notes,
         stage: file.stage,
+        ...(file.purpose ? { purpose: file.purpose } : {}),
       })
       continue
     }

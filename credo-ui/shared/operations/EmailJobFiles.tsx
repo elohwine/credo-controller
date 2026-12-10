@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
 import { IconFileText, IconPhoto } from '@tabler/icons-react'
 
-import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
+import { fetchFileForOpen, openDataUrlFile, reserveFileTab, showFileInTab } from '../fileData'
 import { PdfThumb, type PdfSource } from '../FileViewer'
 import { fileFromDataUrl, isPdf } from '../pdfPages'
 import { stageAttachmentsOf } from '../../../src/config/stageAttachment'
 import { openIntakeFile } from './openIntakeFile'
-import { JOB_DOCUMENT_KIND_WORDS, emailJobDocumentKind, type JobDocumentKind } from './jobDocumentKinds'
+import { JOB_DOCUMENT_KIND_WORDS, emailJobDocumentKind, officeDocumentKind, type JobDocumentKind } from './jobDocumentKinds'
 import type { OperationsApi } from './operationsApi'
 
 export interface EmailJobFile {
@@ -29,6 +29,64 @@ export function JobDocumentKindBadge({ kind }: { kind: JobDocumentKind }) {
     <Badge variant="light" color={words.color} size="sm" radius="sm" title={words.hint} style={{ flexShrink: 0 }}>
       {words.label}
     </Badge>
+  )
+}
+
+/** A file added on the job (the purchase order, the client invoice, anything else), under Documents. */
+export function OfficeAddedDocuments({
+  files,
+  surface,
+  notify,
+}: {
+  files: Array<{ key: string; label: string; href: string; purpose?: string }>
+  surface: 'portal' | 'phone'
+  notify: (message: string, tone: 'success' | 'error' | 'info') => void
+}) {
+  if (files.length === 0) return null
+  const phone = surface === 'phone'
+  return (
+    <Stack gap="xs">
+      <Text size="sm" fw={600}>
+        Added to this job
+      </Text>
+      {files.map((file) => {
+        const pdf = fileFromDataUrl(file.href)
+        return (
+          <Group key={file.key} justify="space-between" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+              {pdf && isPdf(pdf.mediaType, file.label) ? (
+                <PdfThumb
+                  source={{ key: file.key, label: file.label, load: async () => ({ filename: file.label, ...pdf }) }}
+                  surface={surface}
+                  width={56}
+                  notify={notify}
+                />
+              ) : (
+                <IconFileText size={phone ? 24 : 18} />
+              )}
+              <Stack gap={2} style={{ minWidth: 0 }}>
+                <Text size="sm" truncate>
+                  {file.label}
+                </Text>
+                <Group gap={0}>
+                  <JobDocumentKindBadge kind={officeDocumentKind(file.purpose)} />
+                </Group>
+              </Stack>
+            </Group>
+            <Button
+              size="sm"
+              variant="light"
+              radius="xl"
+              mih={phone ? 48 : undefined}
+              style={{ flexShrink: 0 }}
+              onClick={() => openDataUrlFile(file.href, file.label)}
+            >
+              Open
+            </Button>
+          </Group>
+        )
+      })}
+    </Stack>
   )
 }
 

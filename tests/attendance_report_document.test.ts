@@ -6,8 +6,9 @@ import {
   JOB_DOCUMENT_KIND_WORDS,
   emailJobDocumentKind,
 } from '../credo-ui/shared/operations/jobDocumentKinds'
-import { buildJobAuditTrail as portalTrail, auditTableRows as portalRows, stageMedia as portalMedia } from '../credo-ui/portal/components/finance/jobAuditTrail'
-import { buildJobAuditTrail as phoneTrail, auditTableRows as phoneRows, stageMedia as phoneMedia } from '../credo-ui/mobile/lib/jobAuditTrail'
+import { buildJobAuditTrail as portalTrail, auditTableRows as portalRows, jobSheetEvidence as portalSheets, stageMedia as portalMedia } from '../credo-ui/portal/components/finance/jobAuditTrail'
+import { buildJobAuditTrail as phoneTrail, auditTableRows as phoneRows, jobSheetEvidence as phoneSheets, stageMedia as phoneMedia } from '../credo-ui/mobile/lib/jobAuditTrail'
+import { officeDocumentKind } from '../credo-ui/shared/operations/jobDocumentKinds'
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 
@@ -81,6 +82,41 @@ describe('the contractor attendance report is a document of its own', () => {
     for (const words of Object.values(JOB_DOCUMENT_KIND_WORDS)) {
       expect(words.label + words.hint).not.toMatch(/\b(VC|SSI|DID|credential)\b/i)
     }
+  })
+
+  test('a purchase order added on the job is a document, not a receipt, on both apps', () => {
+    const state = {
+      stageAttachments: [
+        {
+          id: 'po-1',
+          stage: 'REQUEST_CREATED',
+          kind: 'document',
+          fileUri: 'data:application/pdf;base64,QQ==',
+          fileName: 'po.pdf',
+          mimeType: 'application/pdf',
+          purpose: 'po',
+          sha256: 'abc',
+          addedBy: 'owner',
+          addedAt: '2026-12-10T09:00:00.000Z',
+        },
+      ],
+    }
+    for (const sheets of [portalSheets(state), phoneSheets(state)]) {
+      expect(sheets.addedDocuments).toEqual([
+        expect.objectContaining({ label: 'po.pdf', purpose: 'po', stage: 'REQUEST_CREATED' }),
+      ])
+      expect(sheets.receiptPhotos).toEqual([])
+      expect(sheets.receiptCount).toBe(0)
+    }
+    expect(officeDocumentKind('po')).toBe('purchase_order')
+    const portal = read('credo-ui/portal/components/workflows/JobCardDetail.tsx')
+    const phone = read('credo-ui/mobile/pages/finance.tsx')
+    expect(portal).toContain('<OfficeAddedDocuments files={officeDocuments}')
+    expect(phone).toContain('<OfficeAddedDocuments files={sheets.addedDocuments}')
+    expect(portal).toContain('documents: emailDocuments.length + officeDocuments.length')
+    expect(portal).not.toMatch(/receipts:.*officeDocuments/)
+    expect(phone).toContain('documents: sheets.records.length + emailJobDocuments(emailFiles).length + sheets.addedDocuments.length')
+    expect(phone).not.toContain('sheets.receiptCount + sheets.addedDocuments.length')
   })
 
   test('both apps pass the report to Documents and tag issued records; the pack names it; the server links it', () => {

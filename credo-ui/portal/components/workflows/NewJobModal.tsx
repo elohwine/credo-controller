@@ -43,6 +43,8 @@ import {
 import {
   EMPTY_NEW_JOB_FILES,
   NewJobFilesField,
+  NewJobUploadProgress,
+  type NewJobUploads,
   attachNewJobFiles,
   newJobFilesBody,
   newJobFilesProblem,
@@ -87,6 +89,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
   const [setupError, setSetupError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
+  const [uploads, setUploads] = useState<NewJobUploads>({})
   const { api: operations } = usePortalOperations()
   const choices = useJobChoices(opened ? operations : null, {
     branches: FIELD_BRANCH_OPTIONS,
@@ -256,7 +259,9 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       const runId = String(res.data?.runId || '')
       if (jobFiles.files.length) setSaveStatus('Uploading the PO and files…')
       const attached = operations
-        ? await attachNewJobFiles(operations, runId, jobFiles)
+        ? await attachNewJobFiles(operations, runId, jobFiles, (key, status) =>
+            setUploads((prev) => ({ ...prev, [key]: status })),
+          )
         : jobFiles.files.length
           ? { added: 0, error: 'Sign in to the organisation again to add files' }
           : { added: 0 }
@@ -311,6 +316,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     } finally {
       setSaving(false)
       setSaveStatus('')
+      setUploads({})
       onBusyChange?.(false)
     }
   }
@@ -482,7 +488,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           assigneeId={form.assigneeId === STAGE_ACTOR ? null : form.assigneeId}
           names={Object.fromEntries(members.map((m) => [m.userId, m.displayName || m.phone || 'Team member']))}
         />
-        <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" />
+        <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" uploads={uploads} />
         <NewJobInvoiceFields value={jobInvoice} onChange={setJobInvoice} surface="portal" api={operations} />
         <Text size="xs" c="dimmed">
           The worker closes the job with their staff card. Payment is released after that by the person chosen for it under Who does what.
@@ -490,7 +496,11 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         {saving && saveStatus && (
           <Stack gap={4} aria-live="polite" data-testid="new-job-progress">
             <Text size="sm">{saveStatus}</Text>
-            <Progress value={100} animated size="sm" aria-label="Saving the job" />
+            {Object.keys(uploads).length === 0 ? (
+              <Progress value={100} animated size="sm" aria-label="Saving the job" />
+            ) : (
+              <NewJobUploadProgress value={jobFiles} uploads={uploads} />
+            )}
           </Stack>
         )}
         <Group justify="flex-end" mt="xs">

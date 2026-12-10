@@ -84,6 +84,8 @@ function clean(value: unknown, max = 200): string {
 }
 
 const CLOSED_STAGES = new Set(['CANCELLED', 'REVOKED'])
+/** How long adding a PO waits for its code to be read before it answers and reads on. */
+const PO_READ_IN_REQUEST_MS = 8000
 
 export class FieldJobSheetService {
   private get db() {
@@ -182,6 +184,57 @@ export class FieldJobSheetService {
    * Purchase orders that arrived before their code was read on arrival: the emailed PDFs and the
    * ones the office added to a step. Each file is looked at once and the code saved with it.
    */
+  /**
+   * Reads the office-added PO PDFs: the QR code onto each file, and the order's details onto a job made by hand
+   * (only the fields still empty). The input is read again just before it is written.
+   */
+  private async readAddedPo(orgTenantId: string, runId: string, fresh: StageAttachment[]): Promise<void> {
+    const pdfs = fresh.filter((file) => file.mimeType === 'application/pdf')
+    for (const file of pdfs) {
+      const text = await readPdfQr(Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'))
+      if (text === null) continue
+      file.qrChecked = true
+      if (text) file.qrText = text
+    }
+    for (const file of pdfs) {
+      const input = this.openRun(runId, orgTenantId).input
+      if (input.jobIntakeId && input.detailsEdited) continue
+      const read = await readPoDocument(
+        Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'),
+        file.fileName || 'purchase-order.pdf',
+        file.mimeType,
+      ).catch(() => undefined)
+      if (!read) continue
+      if (input.jobIntakeId) {
+        jobIntakeRepository.applyDocument(orgTenantId, String(input.jobIntakeId), read)
+      } else {
+        const latest = this.openRun(runId, orgTenantId).input
+        const next = {
+          ...latest,
+          ...(!clean(latest.description, 4000) ? { description: read.description } : {}),
+          ...(!clean(latest.poNumber, 100) && read.poNumber ? { poNumber: read.poNumber } : {}),
+          ...(!clean(latest.storeNumber, 60) && read.storeNumber ? { storeNumber: read.storeNumber } : {}),
+          ...(!clean(latest.location, 500) && read.siteAddress ? { location: read.siteAddress } : {}),
+          documentSource: { file: read.source, kind: read.kind, ...(read.accountNumber ? { accountNumber: read.accountNumber } : {}) },
+        }
+        this.db.prepare(`UPDATE workflow_runs SET input = ? WHERE id = ?`).run(JSON.stringify(next), runId)
+      }
+      break
+    }
+  }
+
+  /** The QR codes a slow read found after the files were already saved. */
+  private saveLatePoCodes(orgTenantId: string, runId: string, read: StageAttachment[]): void {
+    const found = new Map(read.filter((file) => file.qrChecked).map((file) => [file.id, file]))
+    if (found.size === 0) return
+    const { state } = this.openRun(runId, orgTenantId)
+    state.stageAttachments = stageAttachmentsOf(state).map((file) => {
+      const done = found.get(file.id)
+      return done ? { ...file, qrChecked: true, ...(done.qrText ? { qrText: done.qrText } : {}) } : file
+    })
+    this.saveState(runId, state)
+  }
+
   public async rememberPoCodes(): Promise<{ emailed: number; added: number }> {
     let emailed = 0
     for (const { tenantId, intakeId } of jobIntakeRepository.intakesWithUncheckedFiles()) {
@@ -404,40 +457,18 @@ export class FieldJobSheetService {
       })
     }
 
-    if (purpose === 'po') {
-      for (const file of fresh) {
-        if (file.mimeType !== 'application/pdf') continue
-        const text = await readPdfQr(Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'))
-        if (text === null) continue
-        file.qrChecked = true
-        if (text) file.qrText = text
-      }
-    }
-
-    if (purpose === 'po') {
-      for (const file of fresh) {
-        if (file.mimeType !== 'application/pdf') continue
-        if (input.jobIntakeId && input.detailsEdited) continue
-        const read = await readPoDocument(
-          Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'),
-          file.fileName || 'purchase-order.pdf',
-          file.mimeType,
-        ).catch(() => undefined)
-        if (!read) continue
-        if (input.jobIntakeId) {
-          jobIntakeRepository.applyDocument(orgTenantId, String(input.jobIntakeId), read)
-        } else {
-          const next = {
-            ...input,
-            ...(!clean(input.description, 4000) ? { description: read.description } : {}),
-            ...(!clean(input.poNumber, 100) && read.poNumber ? { poNumber: read.poNumber } : {}),
-            ...(!clean(input.storeNumber, 60) && read.storeNumber ? { storeNumber: read.storeNumber } : {}),
-            ...(!clean(input.location, 500) && read.siteAddress ? { location: read.siteAddress } : {}),
-            documentSource: { file: read.source, kind: read.kind, ...(read.accountNumber ? { accountNumber: read.accountNumber } : {}) },
-          }
-          this.db.prepare(`UPDATE workflow_runs SET input = ? WHERE id = ?`).run(JSON.stringify(next), runId)
-        }
-        break
+    if (purpose === 'po' && fresh.some((file) => file.mimeType === 'application/pdf')) {
+      // A large scanned PO can take long to read on a small server. The request waits a short while;
+      // past that the files are saved now and the code and details are written when the read ends.
+      const reading = this.readAddedPo(orgTenantId, runId, fresh)
+      const inTime = await Promise.race([
+        reading.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), PO_READ_IN_REQUEST_MS).unref?.()),
+      ])
+      if (!inTime) {
+        void reading
+          .then(() => this.saveLatePoCodes(orgTenantId, runId, fresh))
+          .catch(() => undefined)
       }
     }
 

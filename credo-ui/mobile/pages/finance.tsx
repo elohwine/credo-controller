@@ -258,6 +258,8 @@ import {
 import {
   EMPTY_NEW_JOB_FILES,
   NewJobFilesField,
+  NewJobUploadProgress,
+  type NewJobUploads,
   attachNewJobFiles,
   newJobFilesBody,
   newJobFilesProblem,
@@ -300,10 +302,8 @@ import {
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
-import { EmailJobFiles, JobDocumentKindBadge, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
-import { AttendanceReportStep, PdfThumb, PoQrCode, ViewerFrame, type PdfSource } from '../../shared/FileViewer'
-import { openDataUrlFile } from '../../shared/fileData'
-import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
+import { EmailJobFiles, JobDocumentKindBadge, OfficeAddedDocuments, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
+import { AttendanceReportStep, PoQrCode, ViewerFrame, type PdfSource } from '../../shared/FileViewer'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../shared/operations/openIntakeFile'
 import {
@@ -835,8 +835,8 @@ function JobEvidenceTabs({
             movesMoney: true,
             issuesRecords: true,
             photos: sheets.photoCount + emailJobPhotos(emailFiles).length,
-            receipts: sheets.receiptCount + sheets.addedDocuments.length,
-            documents: sheets.records.length + emailJobDocuments(emailFiles).length,
+            receipts: sheets.receiptCount,
+            documents: sheets.records.length + emailJobDocuments(emailFiles).length + sheets.addedDocuments.length,
             documentsLabel: 'Documents',
             panels: detailsOnly ? ['details'] : undefined,
           }).map((item) => (
@@ -1053,38 +1053,11 @@ function JobEvidenceTabs({
               <Text fw={600} mb="md">
                 Receipt photos
               </Text>
-              {sheets.addedDocuments.length > 0 && (
-                <Group gap="sm" mb="sm" wrap="wrap">
-                  {sheets.addedDocuments.map((file) => {
-                    const pdf = fileFromDataUrl(file.href)
-                    return pdf && isPdf(pdf.mediaType, file.label) ? (
-                      <PdfThumb
-                        key={file.key}
-                        source={{ key: file.key, label: file.label, load: async () => ({ filename: file.label, ...pdf }) }}
-                        surface="phone"
-                        width={72}
-                        notify={notify}
-                      />
-                    ) : (
-                      <Button
-                        key={file.key}
-                        variant="light"
-                        radius="xl"
-                        mih={48}
-                        leftSection={<IconFileText size={24} />}
-                        onClick={() => openDataUrlFile(file.href, file.label)}
-                      >
-                        {file.label}
-                      </Button>
-                    )
-                  })}
-                </Group>
-              )}
-              {sheets.receiptPhotos.length === 0 && sheets.addedDocuments.length === 0 ? (
+              {sheets.receiptPhotos.length === 0 ? (
                 <Text size="sm" c="dimmed" fs="italic">
                   No receipt photos on this job yet.
                 </Text>
-              ) : sheets.receiptPhotos.length === 0 ? null : (
+              ) : (
                 <Stack gap="sm">
                   {sheets.receiptPhotos.map((photo) => (
                     <Box key={photo.key}>{photoCard(photo, 'Receipt')}</Box>
@@ -1095,8 +1068,8 @@ function JobEvidenceTabs({
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="documents">
-          {notify && (
-            <Card withBorder radius="md" p="md" mb="md">
+          <Card withBorder radius="md" p="md" mb="md">
+            {notify && (
               <EmailJobFiles
                 files={emailFiles}
                 intakeId={String(jobInput.jobIntakeId || '')}
@@ -1106,13 +1079,14 @@ function JobEvidenceTabs({
                 surface="phone"
                 attendanceFileId={String((run.output as any)?.attendanceReport?.attachmentId || '')}
               />
-              {emailJobDocuments(emailFiles).length === 0 && (
-                <Text size="sm" c="dimmed" fs="italic">
-                  No source documents were attached to this job intake.
-                </Text>
-              )}
-            </Card>
-          )}
+            )}
+            <OfficeAddedDocuments files={sheets.addedDocuments} surface="phone" notify={notify || (() => undefined)} />
+            {emailJobDocuments(emailFiles).length === 0 && sheets.addedDocuments.length === 0 && (
+              <Text size="sm" c="dimmed" fs="italic">
+                No documents on this job yet.
+              </Text>
+            )}
+          </Card>
           <Card withBorder radius="md" p="md">
             <Text fw={600} mb="xs">
               Records issued by this job
@@ -2318,6 +2292,7 @@ export default function FinancePage() {
   }
   const [creatingFieldRun, setCreatingFieldRun] = useState(false)
   const [fieldJobFiles, setFieldJobFiles] = useState(EMPTY_NEW_JOB_FILES)
+  const [fieldJobUploads, setFieldJobUploads] = useState<NewJobUploads>({})
   const [fieldJobInvoice, setFieldJobInvoice] = useState(EMPTY_NEW_JOB_INVOICE)
   const [fieldRunForm, setFieldRunForm] = useState({
     storeNumber: '',
@@ -4589,7 +4564,9 @@ export default function FinancePage() {
       }
 
       const res = await api.post(`/workflows/${workflowId}/execute`, body)
-      const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles)
+      const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles, (key, status) =>
+        setFieldJobUploads((prev) => ({ ...prev, [key]: status })),
+      )
       const invoiced = await recordNewJobInvoice(phoneOperations, String(res.data?.runId || ''), fieldJobInvoice)
 
       notifications.show({
@@ -4646,6 +4623,7 @@ export default function FinancePage() {
       feedback.error(err.response?.data?.message ?? err.message, { title: 'Could not create the job' })
     } finally {
       setCreatingFieldRun(false)
+      setFieldJobUploads({})
     }
   }
 
@@ -8847,7 +8825,8 @@ export default function FinancePage() {
             data={[stageActorOption(fieldStageActors, FIELD_CHECKER_STAGE, orgMembers), ...fieldJobPeople]}
           />
 
-          <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" />
+          <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" uploads={fieldJobUploads} />
+          {creatingFieldRun && <NewJobUploadProgress value={fieldJobFiles} uploads={fieldJobUploads} />}
           <NewJobInvoiceFields value={fieldJobInvoice} onChange={setFieldJobInvoice} surface="phone" api={phoneOperations} />
 
           <Button
