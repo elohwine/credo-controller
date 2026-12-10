@@ -53,7 +53,7 @@ import JobCardDetail from './JobCardDetail'
 import NewJobModal from './NewJobModal'
 import { EnvContext } from '@/pages/_app'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
-import { readActiveOrganization, refreshPortalJobTaskPass } from '@/utils/organizationContext'
+import { getPortalTaskPass, readActiveOrganization, refreshPortalJobTaskPass } from '@/utils/organizationContext'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
 import { jobNumberOf, jobSpecialInstructions } from '../finance/jobAuditTrail'
 import { endPortalTask, getPortalTask } from '@/lib/portalContext'
@@ -341,7 +341,7 @@ export default function JobCardsBoard() {
   }, [env.NEXT_PUBLIC_VC_REPO])
 
   useEffect(() => {
-    if (!operations) return
+    if (!operations || getPortalTaskPass()) return
     operations
       .stores()
       .then((items) =>
@@ -458,7 +458,7 @@ export default function JobCardsBoard() {
       if (stale()) return
       const dedupedRows = Array.from(byRunId.values())
       setHasMore(!taskRunId && responses.some(({ rows }) => rows.length >= limit))
-      const feJobs = dedupedRows.filter((job: any) => isFieldJobRun(job))
+      const feJobs = taskRunId ? dedupedRows : dedupedRows.filter((job: any) => isFieldJobRun(job))
 
       setJobs(feJobs)
             // Keep the open drawer in step with the refreshed list so actions show their result immediately.
@@ -521,24 +521,48 @@ export default function JobCardsBoard() {
 
     // A stuck job may be older than the 50 runs on the board: load it by itself when it is not there.
     const openJobById = async (runId: string) => {
-    const loaded = jobs.find((job) => String(job.id) === runId)
-        if (loaded) {
-      setSelectedJob(loaded)
-      return
-        }
-    const token = localStorage.getItem('credoOrgToken') || getPreferredTenantToken()
-    if (!token) return
-        try {
+      const loaded = jobs.find((job) => String(job.id) === runId)
+      if (loaded) {
+        setSelectedJob(loaded)
+        return
+      }
+      const token = localStorage.getItem('credoOrgToken') || getPreferredTenantToken()
       const credoBackend = env.NEXT_PUBLIC_VC_REPO
-            const res = await axios.get(`${credoBackend}/workflows/runs/${encodeURIComponent(runId)}`, {
-                headers: { Authorization: `Bearer ${token}` },
-                timeout: 45_000,
-      })
-      setSelectedJob({ ...res.data, authToken: token, authContext: 'org' })
-        } catch {
-      notify('That job could not be opened. Refresh the list and try again.', 'error')
-    }
+      if (!credoBackend) {
+        notify('The job service is unavailable. Try again shortly.', 'error')
+        return
+      }
+      if (!token) {
+        notify('Open this job again from your inbox to restore access.', 'error')
+        return
+      }
+      try {
+        const request = (authToken: string) =>
+          axios.get(`${credoBackend}/workflows/runs/${encodeURIComponent(runId)}`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+            timeout: 45_000,
+          })
+        let activeToken = token
+        let response: Awaited<ReturnType<typeof request>>
+        try {
+          response = await request(activeToken)
+        } catch (error) {
+          if (!axios.isAxiosError(error) || error.response?.status !== 401) throw error
+          const refreshedToken = await refreshPortalJobTaskPass(credoBackend, runId)
+          if (!refreshedToken) throw error
+          activeToken = refreshedToken
+          response = await request(activeToken)
         }
+        setSelectedJob({ ...response.data, authToken: activeToken, authContext: 'org' })
+      } catch (error) {
+        const message = axios.isAxiosError(error)
+          ? String(error.response?.data?.message || error.response?.data?.error || error.message)
+          : error instanceof Error
+            ? error.message
+            : 'That job could not be opened. Refresh the list and try again.'
+        notify(message, 'error')
+      }
+    }
 
     // The list leaves out large step files; the open job reads itself once to show them.
     const selectedNeedsFiles = selectedJob && hasOmittedStageFiles(selectedJob.output) ? String(selectedJob.id) : ''
@@ -595,7 +619,7 @@ export default function JobCardsBoard() {
   }, [router.isReady, router.query.runId, jobs, loading])
 
     useEffect(() => {
-    if (!operations) return
+    if (!operations || getPortalTaskPass()) return
     let cancelled = false
     operations
       .attention()

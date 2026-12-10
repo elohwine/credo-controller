@@ -86,7 +86,10 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
   const [setupError, setSetupError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { api: operations } = usePortalOperations()
-  const choices = useJobChoices(operations, { branches: FIELD_BRANCH_OPTIONS, problemTypes: FIELD_PROBLEM_TYPES })
+  const choices = useJobChoices(opened ? operations : null, {
+    branches: FIELD_BRANCH_OPTIONS,
+    problemTypes: FIELD_PROBLEM_TYPES,
+  })
   const [form, setForm] = useState({
     storeNumber: '',
     branch: '',

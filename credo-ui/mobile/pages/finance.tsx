@@ -2287,7 +2287,10 @@ export default function FinancePage() {
   const [fieldView, setFieldView] = useState<'jobs' | 'calendar' | 'reports'>('jobs')
   const [fieldRunsLimit, setFieldRunsLimit] = useState(50)
   const { api: phoneOperations, notify: phoneNotify } = usePhoneOperations()
-  const jobChoices = useJobChoices(phoneOperations, { branches: FIELD_BRANCH_OPTIONS, problemTypes: FIELD_PROBLEM_TYPES })
+  const jobChoices = useJobChoices(getTaskPass() ? null : phoneOperations, {
+    branches: FIELD_BRANCH_OPTIONS,
+    problemTypes: FIELD_PROBLEM_TYPES,
+  })
   // A worker acts on their own job with whichever profile they are in, so not only the org token.
   const fieldJobApi = useMemo(() => {
     const token = getPreferredToken()
@@ -2943,7 +2946,7 @@ export default function FinancePage() {
     if (router.query.report === '1') setFieldView('reports')
   }, [router.isReady, router.query.attention, router.query.urgent, router.query.status, router.query.report])
   useEffect(() => {
-    if (!phoneOperations || !fieldRunsEnabled) return
+    if (!phoneOperations || !fieldRunsEnabled || getTaskPass()) return
     let cancelled = false
     phoneOperations
       .attention()
@@ -5012,7 +5015,7 @@ export default function FinancePage() {
   }, [checkpointRun, cpSiteStores])
 
   useEffect(() => {
-    if (!checkpointRun || getFieldPauseReason(checkpointRun) !== 'await_arrival' || !phoneOperations) return
+    if (!checkpointRun || getFieldPauseReason(checkpointRun) !== 'await_arrival' || !phoneOperations || getTaskPass()) return
     let live = true
     phoneOperations
       .stores()
