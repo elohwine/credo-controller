@@ -31,6 +31,33 @@ function migration(file: string): string {
   return readFileSync(join(process.cwd(), 'migrations', file), 'utf-8')
 }
 
+function pdfWithText(lines: string[]): Buffer {
+  const escape = (line: string) => line.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+  const content = [
+    'BT /F1 12 Tf 72 720 Td',
+    ...lines.flatMap((line, index) => [index ? '0 -18 Td' : '', `(${escape(line)}) Tj`].filter(Boolean)),
+    'ET',
+  ].join('\n')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
+  ]
+  let document = '%PDF-1.4\n'
+  const offsets = [0]
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(document, 'latin1'))
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`
+  })
+  const xrefOffset = Buffer.byteLength(document, 'latin1')
+  document += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets.slice(1)) document += `${String(offset).padStart(10, '0')} 00000 n \n`
+  document += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+  return Buffer.from(document, 'latin1')
+}
+
 describe('Jobs list, export, reports and what is filled in on site', () => {
   let db: Database.Database
   const restores: Array<{ mockRestore: () => void }> = []
@@ -86,6 +113,7 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     db.exec(migration('159_job_dashboard_settings.sql'))
     // The QR code read from a purchase order PDF: `JobIntakeRepository.toRecord` reads qr_text.
     db.exec(migration('180_po_qr_code.sql'))
+    db.exec(migration('184_intake_files_in_store.sql'))
     db.prepare(
       `INSERT INTO workflows VALUES ('tpl-fept-field-execution-org', ?, 'Field job', 'field_execution_fept')`,
     ).run(ORG)
@@ -582,6 +610,52 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     const created = stageMedia(buildJobAuditTrail(run, [{ userId: 'user-boss', displayName: 'Tendai Owner' }])).REQUEST_CREATED
     expect(created).toHaveLength(1)
     expect(created[0].lines).toContain('Purchase order added by Tendai Owner')
+  })
+
+  it('fills missing PO fields from a manual-job PDF without overwriting typed details', async () => {
+    addJob('RUN-PO-EDITED', {
+      reference: 'FR-PO-EDITED',
+      description: 'TEST ONLY description',
+      poNumber: '',
+      storeNumber: '',
+      location: 'TEST ONLY site',
+      detailsEdited: true,
+    })
+    const po = {
+      dataUrl: `data:application/pdf;base64,${pdfWithText([
+        'Order No.: 123456789',
+        'Warehouse No. GB2007',
+        'Type: Plumbing',
+        'Model: Test',
+        'Problem Type: Test issue',
+        'Order Info: Test PO description',
+        'Delivery Address: 123 Example Street, EX1 1AA',
+      ]).toString('base64')}`,
+      fileName: 'test-po.pdf',
+    }
+    await sheets.addStageAttachments(ORG, 'RUN-PO-EDITED', {
+      stage: 'REQUEST_CREATED',
+      files: [po],
+      purpose: 'po',
+    }, 'user-boss')
+
+    const run = db.prepare(`SELECT input, output FROM workflow_runs WHERE id = 'RUN-PO-EDITED'`).get() as {
+      input: string
+      output: string
+    }
+    const input = JSON.parse(run.input)
+    const state = JSON.parse(run.output)
+    expect(input).toMatchObject({
+      description: 'TEST ONLY description',
+      poNumber: '123456789',
+      storeNumber: '2007',
+      location: 'TEST ONLY site',
+      documentSource: { file: 'test-po.pdf', kind: 'lidl_po' },
+    })
+    expect(state.stageAttachments[0]).toMatchObject({
+      purpose: 'po',
+      qrChecked: true,
+    })
   })
 
   it('records which provider made the invoice on the client invoice step without moving the job', () => {

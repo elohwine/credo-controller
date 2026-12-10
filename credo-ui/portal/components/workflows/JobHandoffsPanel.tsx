@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { useRouter } from 'next/router';
-import { Alert, Badge, Button, Card, Collapse, Group, Image, NumberInput, Paper, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Button, Card, Collapse, Group, Image, Modal, NumberInput, Paper, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconFileText, IconHourglass } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { getOrgScopedToken } from '@/utils/organizationContext';
@@ -373,7 +373,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                     </Stack>
                 ))}
 
-                {more.length > 0 && !openKey && (
+                {more.length > 0 && (
                     <UnstyledButton onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>
                         <Group gap={6} justify="space-between">
                             <Text size="sm" c="blue" fw={600}>More for this job</Text>
@@ -381,37 +381,73 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
                         </Group>
                     </UnstyledButton>
                 )}
-                <Collapse expanded={moreOpen || Boolean(openKey)}>
+                <Collapse expanded={moreOpen}>
+                <Stack gap={6}>
                 {more.map((item) => (
-                    <Stack key={item.key} gap={6}>
-                        {openKey === item.key ? (
-                            <Card withBorder radius="sm" p="sm">
-                                <Stack gap="xs">
-                                    <Text size="sm" fw={600}>{item.label}</Text>
-                                    <Text size="xs" c="dimmed">{item.description}</Text>
-                                    <HandoffInputs item={item} values={values} setValues={setValues} />
-                                    {error && <Text size="xs" c="red">{error}</Text>}
-                                    <Group gap="xs">
-                                        <Button size="xs" loading={starting} onClick={() => start(item)}>Start</Button>
-                                        <Button size="xs" variant="subtle" onClick={() => { setOpenKey(null); setError(null); }}>Cancel</Button>
-                                    </Group>
-                                </Stack>
-                            </Card>
-                        ) : (
-                            <Button
-                                size="xs"
-                                variant="light"
-                                onClick={() => { setOpenKey(item.key); setValues({}); setError(null); }}
-                                style={{ alignSelf: 'flex-start' }}
-                            >
-                                {item.label}
-                            </Button>
-                        )}
-                    </Stack>
+                    <Button
+                        key={item.key}
+                        size="xs"
+                        variant="light"
+                        onClick={() => { setOpenKey(item.key); setValues({}); setError(null); }}
+                        style={{ alignSelf: 'flex-start' }}
+                    >
+                        {item.label}
+                    </Button>
                 ))}
+                </Stack>
                 </Collapse>
             </Stack>
+            {(() => {
+                const item = more.find((entry) => entry.key === openKey);
+                return (
+                    <HandoffDialog
+                        item={item || null}
+                        values={values}
+                        setValues={setValues}
+                        error={error}
+                        starting={starting}
+                        onStart={() => item && void start(item)}
+                        onClose={() => { if (!starting) { setOpenKey(null); setError(null); } }}
+                    />
+                );
+            })()}
         </Card>
+    );
+}
+
+/** The form for one piece of related work, in a dialog over the job, as the phone opens a sheet. */
+function HandoffDialog({ item, values, setValues, error, starting, onStart, onClose }: {
+    item: Available | null
+    values: Record<string, string | number>
+    setValues: React.Dispatch<React.SetStateAction<Record<string, string | number>>>
+    error: string | null
+    starting: boolean
+    onStart: () => void
+    onClose: () => void
+}) {
+    return (
+        <Modal
+            opened={Boolean(item)}
+            onClose={onClose}
+            title={item?.label || ''}
+            centered
+            radius="lg"
+            closeOnClickOutside={!starting}
+            closeOnEscape={!starting}
+            withCloseButton={!starting}
+        >
+            {item && (
+                <Stack gap="sm">
+                    <Text size="sm" c="dimmed">{item.description}</Text>
+                    <HandoffInputs item={item} values={values} setValues={setValues} />
+                    {error && <Alert color="red" variant="light">{error}</Alert>}
+                    <Group justify="flex-end" gap="xs">
+                        <Button variant="default" radius="xl" disabled={starting} onClick={onClose}>Cancel</Button>
+                        <Button radius="xl" loading={starting} onClick={onStart}>Start</Button>
+                    </Group>
+                </Stack>
+            )}
+        </Modal>
     );
 }
 
@@ -474,27 +510,25 @@ export function RequestMaterials({ runId, refreshKey, onChanged }: {
     }
 
     if (!item) return null
+    // One button on the step; the purchase form opens in a dialog, as the phone opens a sheet.
     return (
-        <Paper withBorder radius="sm" p="sm" mt="xs">
-            <Text size="sm" fw={600}>Request materials</Text>
-            {open ? (
-                <Stack gap="xs" mt="xs">
-                    <Text size="xs" c="dimmed">{item.description}</Text>
-                    <HandoffInputs item={item} values={values} setValues={setValues} />
-                    {error && <Text size="xs" c="red">{error}</Text>}
-                    <Group gap="xs">
-                        <Button size="xs" loading={starting} onClick={() => void start()}>Start</Button>
-                        <Button size="xs" variant="subtle" onClick={() => { setOpen(false); setError(null) }}>Cancel</Button>
-                    </Group>
-                </Stack>
-            ) : (
-                <>
-                    <Text size="xs" c="dimmed" mt={4}>Raise a purchase for parts or materials this job needs.</Text>
-                    <Button size="xs" variant="light" mt="xs" onClick={() => { setOpen(true); setValues({}); setError(null) }}>
-                        Buy materials
-                    </Button>
-                </>
-            )}
-        </Paper>
+        <>
+            <Paper withBorder radius="sm" p="sm" mt="xs">
+                <Text size="sm" fw={600}>Request materials</Text>
+                <Text size="xs" c="dimmed" mt={4}>Raise a purchase for parts or materials this job needs.</Text>
+                <Button size="xs" variant="light" mt="xs" onClick={() => { setOpen(true); setValues({}); setError(null) }}>
+                    Buy materials
+                </Button>
+            </Paper>
+            <HandoffDialog
+                item={open ? { ...item, label: 'Request materials' } : null}
+                values={values}
+                setValues={setValues}
+                error={error}
+                starting={starting}
+                onStart={() => void start()}
+                onClose={() => { if (!starting) { setOpen(false); setError(null) } }}
+            />
+        </>
     )
 }

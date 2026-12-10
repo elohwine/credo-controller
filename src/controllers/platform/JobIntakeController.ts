@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto'
 import { Body, Get, Path, Post, Query, Request, Route, Security, Tags } from 'tsoa'
 
 import { StatusException } from '../../errors'
-import { jobIntakeRepository, type JobIntakeInput, type JobIntakeStatus } from '../../persistence/JobIntakeRepository'
+import { intakeFileBytes, jobIntakeRepository, type JobIntakeInput, type JobIntakeStatus } from '../../persistence/JobIntakeRepository'
 import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { workflowService } from '../../services/WorkflowService'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
@@ -338,7 +338,7 @@ export class JobIntakeController {
   }
 
   @Get('/{intakeId}/attachments/{attachmentId}')
-  public attachment(
+  public async attachment(
     @Request() request: ExRequest,
     @Path() intakeId: string,
     @Path() attachmentId: string,
@@ -351,12 +351,14 @@ export class JobIntakeController {
     }
     const attachment = jobIntakeRepository.getAttachmentForTenant(intakeId, attachmentId, principal.tenantId)
     if (!attachment) throw new StatusException('Attachment not found', 404)
+    const bytes = await intakeFileBytes(attachment)
+    if (!bytes) throw new StatusException('This file cannot be opened right now. Try again in a minute.', 503)
     return {
       filename: attachment.filename,
       mediaType: attachment.mediaType,
       sizeBytes: attachment.sizeBytes,
       sha256: attachment.sha256,
-      dataBase64: attachment.content.toString('base64'),
+      dataBase64: bytes.toString('base64'),
     }
   }
 

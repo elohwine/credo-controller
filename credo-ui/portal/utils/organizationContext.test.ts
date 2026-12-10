@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import axios from 'axios'
 
-import { getPortalTaskPass, refreshPortalJobTaskPass, switchOrganizationContext } from './organizationContext'
+import {
+  getPortalTaskPass,
+  isActingAsOrganization,
+  refreshPortalJobTaskPass,
+  sendWithJobTaskPass,
+  switchOrganizationContext,
+  tokenExpired,
+} from './organizationContext'
 
 const PERSONAL_TOKEN = `header.${Buffer.from(JSON.stringify({ tenantId: 'user-a' })).toString('base64')}.signature`
 
@@ -135,5 +142,56 @@ describe('job task-pass refresh', () => {
 
     await expect(refreshPortalJobTaskPass('http://localhost:3000', 'run-a')).resolves.toBeNull()
     expect(post).not.toHaveBeenCalled()
+  })
+
+  // 2026-12-10: a worker's job outlasts the 30-minute pass; the step they save must still go through.
+  test('a job action refused with 401 renews the pass for that job and is sent once more', async () => {
+    seedTaskContext(['run-a'])
+    jest.spyOn(axios, 'post').mockResolvedValue({
+      data: { token: 'renewed-org-token', taskPass: true, purpose: 'job', refs: ['run-a'] },
+    })
+    const sent: string[] = []
+    const result = await sendWithJobTaskPass('http://localhost:3000', 'run-a', async (token) => {
+      sent.push(token)
+      if (token !== 'renewed-org-token') throw Object.assign(new Error('expired'), { response: { status: 401 } })
+      return 'saved'
+    })
+    expect(result).toBe('saved')
+    expect(sent).toEqual(['expired-org-token', 'renewed-org-token'])
+  })
+
+  test('a refusal other than 401 is not retried', async () => {
+    seedTaskContext(['run-a'])
+    const post = jest.spyOn(axios, 'post')
+    await expect(
+      sendWithJobTaskPass('http://localhost:3000', 'run-a', async () => {
+        throw Object.assign(new Error('not your step'), { response: { status: 403 } })
+      }),
+    ).rejects.toThrow('not your step')
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('token expiry', () => {
+  const tokenWith = (payload: Record<string, unknown>) =>
+    `header.${Buffer.from(JSON.stringify(payload)).toString('base64')}.signature`
+
+  test('reads exp, with a margin, and treats a token without exp as live', () => {
+    const now = Math.floor(Date.now() / 1000)
+    expect(tokenExpired(tokenWith({ exp: now - 5 }))).toBe(true)
+    expect(tokenExpired(tokenWith({ exp: now + 10 }), 15_000)).toBe(true)
+    expect(tokenExpired(tokenWith({ exp: now + 600 }), 15_000)).toBe(false)
+    expect(tokenExpired(tokenWith({ tenantId: 'org-a' }))).toBe(false)
+    expect(tokenExpired(null)).toBe(true)
+  })
+
+  test('an organisation session whose token ran out is not treated as open', () => {
+    const now = Math.floor(Date.now() / 1000)
+    storage.setItem('credoContextMode', 'org')
+    storage.setItem('credoActiveOrg', JSON.stringify({ orgTenantId: 'org-a', name: 'Org A', role: 'field_worker' }))
+    storage.setItem('credoOrgToken', tokenWith({ tenantId: 'org-a', exp: now - 60 }))
+    expect(isActingAsOrganization('org-a')).toBe(false)
+    storage.setItem('credoOrgToken', tokenWith({ tenantId: 'org-a', exp: now + 600 }))
+    expect(isActingAsOrganization('org-a')).toBe(true)
   })
 })

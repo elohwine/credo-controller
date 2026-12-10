@@ -34,7 +34,12 @@ import { randomBytes, randomUUID } from 'crypto'
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { operationsRegisterService } from '../OperationsRegisterService'
-import { jobIntakeRepository, type JobIntakeAttachmentInput, type JobMailMessage } from '../../persistence/JobIntakeRepository'
+import {
+  intakeFileBytes,
+  jobIntakeRepository,
+  type JobIntakeAttachmentInput,
+  type JobMailMessage,
+} from '../../persistence/JobIntakeRepository'
 import { decideEmailFile, EMAIL_FILES_READING, readJobEmail } from './jobEmailContent'
 import { originalMailStamp } from './mailClock'
 import { isAwayReply, isMailReply, labelledWorkDescription, mailSubjectBare, parseJobEmail, storeFromFileNames } from './jobEmailParser'
@@ -452,7 +457,7 @@ export class MicrosoftGraphMailIntakeService {
   public async fillFromStoredDocuments(orgTenantId: string, limit = 5): Promise<number> {
     const rows = DatabaseManager.getDatabase()
       .prepare(
-        `SELECT a.intake_id AS intakeId, a.filename, a.media_type AS mediaType, a.content
+        `SELECT a.intake_id AS intakeId, a.filename, a.media_type AS mediaType, a.content, a.storage_key AS storageKey
            FROM job_intake_attachments a
            JOIN job_intakes i ON i.id = a.intake_id AND i.tenant_id = a.tenant_id
           WHERE a.tenant_id = ?
@@ -467,7 +472,7 @@ export class MicrosoftGraphMailIntakeService {
           ORDER BY datetime(i.created_at) DESC
           LIMIT 40`,
       )
-      .all(orgTenantId) as Array<{ intakeId: string; filename: string; mediaType: string; content: Buffer }>
+      .all(orgTenantId) as Array<{ intakeId: string; filename: string; mediaType: string; content: Buffer; storageKey: string | null }>
     const byIntake = new Map<string, typeof rows>()
     for (const row of rows) {
       const list = byIntake.get(row.intakeId) || []
@@ -480,7 +485,9 @@ export class MicrosoftGraphMailIntakeService {
       let invoice: PoDocument | undefined
       let chosen: PoDocument | undefined
       for (const file of files) {
-        const read = await readPoDocument(file.content, file.filename, file.mediaType).catch(() => undefined)
+        const bytes = await intakeFileBytes(file).catch(() => null)
+        if (!bytes) continue
+        const read = await readPoDocument(bytes, file.filename, file.mediaType).catch(() => undefined)
         if (!read) continue
         if (read.kind === 'lidl_po') {
           chosen = read

@@ -1,4 +1,6 @@
+import 'reflect-metadata'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 
 import Database from 'better-sqlite3'
@@ -11,11 +13,9 @@ describe('JobIntakeRepository', () => {
   let db: Database.Database
 
   beforeEach(() => {
-    db = new Database(':memory:')
-    db.pragma('foreign_keys = ON')
-    db.exec(fs.readFileSync(path.join(process.cwd(), 'migrations/129_job_intake.sql'), 'utf8'))
-    db.exec(fs.readFileSync(path.join(process.cwd(), 'migrations/180_po_qr_code.sql'), 'utf8'))
-    DatabaseManager.setDatabase(db)
+    db = DatabaseManager.initialize({
+      path: path.join(os.tmpdir(), `job-intake-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.db`),
+    })
   })
 
   afterEach(() => {
@@ -76,9 +76,9 @@ describe('JobIntakeRepository', () => {
     expect(() =>
       repository.create('org-a', 'dispatcher-a', {
         ...sample(),
-        attachments: [{ filename: 'spoofed.pdf', mediaType: 'application/pdf', contentBase64: Buffer.from('not a pdf').toString('base64') }],
+        attachments: [{ filename: 'spoofed.pdf', mediaType: 'application/pdf', contentBase64: Buffer.from('<!doctype html><script>x()</script>').toString('base64') }],
       }),
-    ).toThrow('Attachment contents do not match')
+    ).toThrow('Attachment file type is not supported')
     expect(repository.listForTenant('org-a')).toEqual([])
   })
 })

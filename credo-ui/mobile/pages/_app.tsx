@@ -11,6 +11,7 @@ import { setNativeFileSaver } from '../../shared/fileData'
 import { shareFromPhone } from '@/lib/exportFile'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { AppUpdateSheet } from '@/components/AppUpdateSheet'
+import PermissionExplainHost from '@/components/shared/PermissionExplainHost'
 import { registerAndroidPush } from '@/lib/androidPush'
 import { markAppReady, watchScreenUpdates } from '@/lib/appUpdate'
 import {
@@ -632,6 +633,7 @@ export default function App({ Component, pageProps, router }: AppProps) {
         <MilestoneHost />
         <FileViewerHost surface="phone" />
         <AppUpdateSheet />
+        <PermissionExplainHost />
       </PersistQueryClientProvider>
     </MantineProvider>
   )

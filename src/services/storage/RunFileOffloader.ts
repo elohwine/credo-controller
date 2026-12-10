@@ -4,11 +4,13 @@
  * rows at a time. The row is written back only if nobody saved it meanwhile; a newer save queues
  * it again, so the newest state always wins.
  */
+import { createHash } from 'crypto'
+
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { rootLogger } from '../../utils/pinoLogger'
 
 import { fileStoreEnabled, fileStoreName } from './FileStore'
-import { offloadInlineFiles } from './storedFiles'
+import { offloadInlineFiles, STORE_INLINE_MIN_CHARS, storeBytes } from './storedFiles'
 
 const logger = rootLogger.child({ module: 'RunFileOffloader' })
 
@@ -115,15 +117,69 @@ export async function drainFileOffloadQueue(limit = 10): Promise<{ rows: number;
   return { rows, files }
 }
 
+let drainingIntake = false
+
+/**
+ * Moves a job's PO and email files out of `job_intake_attachments`, oldest first, once their PO
+ * code has been read (the read needs the bytes at hand). The row keeps an empty content and the
+ * key; it is written only while it still holds the bytes, so a second drain cannot clear a file.
+ */
+export async function drainIntakeFiles(limit = 10): Promise<number> {
+  if (drainingIntake || !fileStoreEnabled()) return 0
+  drainingIntake = true
+  const db = DatabaseManager.getDatabase()
+  let moved = 0
+  try {
+    const rows = db
+      .prepare(
+        `SELECT id, tenant_id AS tenantId, intake_id AS intakeId, media_type AS mediaType, sha256, content
+           FROM job_intake_attachments
+          WHERE storage_key IS NULL AND qr_checked = 1 AND length(content) > ?
+          ORDER BY created_at ASC LIMIT ?`,
+      )
+      .all(STORE_INLINE_MIN_CHARS, limit) as Array<{
+      id: string
+      tenantId: string
+      intakeId: string
+      mediaType: string
+      sha256: string
+      content: Buffer
+    }>
+    for (const row of rows) {
+      try {
+        const bytes = Buffer.from(row.content)
+        if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
+          logger.warn({ attachmentId: row.id }, 'Job file does not match its saved fingerprint; left in the database')
+          continue
+        }
+        const key = await storeBytes(bytes, String(row.mediaType || 'application/octet-stream').toLowerCase(), `intake/${row.tenantId}/${row.intakeId}`)
+        const result = db
+          .prepare(`UPDATE job_intake_attachments SET content = x'', storage_key = ? WHERE id = ? AND storage_key IS NULL`)
+          .run(key, row.id)
+        if (result.changes) moved += 1
+      } catch (error: any) {
+        const reason = String(error?.response?.status ? `HTTP ${error.response.status}` : error?.message || error).slice(0, 300)
+        logger.warn({ attachmentId: row.id, reason }, 'Job file not moved to the file store yet')
+        break
+      }
+    }
+  } finally {
+    drainingIntake = false
+  }
+  if (moved) logger.info({ files: moved, store: fileStoreName() }, 'Moved PO and email files to the file store')
+  return moved
+}
+
 let timer: NodeJS.Timeout | null = null
 
 /** Starts draining every few seconds when a file store is configured. Returns false when there is none. */
 export function startRunFileOffloader(intervalMs = Number(process.env.FILE_OFFLOAD_INTERVAL_MS) || 5000): boolean {
   if (timer || !fileStoreEnabled()) return Boolean(timer)
   const tick = () => {
-    drainFileOffloadQueue(Number(process.env.FILE_OFFLOAD_BATCH) || 10).catch((error) =>
-      logger.warn({ error: error?.message }, 'File store drain failed'),
-    )
+    const batch = Number(process.env.FILE_OFFLOAD_BATCH) || 10
+    drainFileOffloadQueue(batch)
+      .then(() => drainIntakeFiles(batch))
+      .catch((error) => logger.warn({ error: error?.message }, 'File store drain failed'))
   }
   timer = setInterval(tick, intervalMs)
   timer.unref()

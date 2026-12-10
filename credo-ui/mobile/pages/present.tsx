@@ -35,6 +35,8 @@ import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBu
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../shared/jobActivity';
 
+const SIGNOFF_REDIRECT_SECONDS = Math.round(JOB_SIGNOFF_REDIRECT_DELAY_MS / 1000);
+
 function formatType(type: unknown): string {
     if (Array.isArray(type)) {
         const t = type.find(l => l !== 'VerifiableCredential') || type[type.length - 1] || '';
@@ -481,9 +483,9 @@ export default function PresentPage() {
         }
 
         const updateCountdown = () => {
-            setSuccessCountdown((seconds) => seconds === null ? 3 : Math.max(0, seconds - 1));
+            setSuccessCountdown((seconds) => seconds === null ? SIGNOFF_REDIRECT_SECONDS : Math.max(0, seconds - 1));
         };
-        setSuccessCountdown(3);
+        setSuccessCountdown(SIGNOFF_REDIRECT_SECONDS);
         const interval = window.setInterval(updateCountdown, 1000);
         const timeout = window.setTimeout(() => {
             void router.replace(jobActivityPath(currentWorkflowRunId));
@@ -1535,7 +1537,7 @@ export default function PresentPage() {
                     )}
 
                     {submitStage === 'success' && (
-                        <Paper p="xl" radius="md" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                        <Paper p="xl" radius="md" style={{ background: 'var(--mantine-color-green-light)', border: '1px solid var(--mantine-color-green-light-hover)' }}>
                             <Center mb="md">
                                 <LottiePlayer kind="workflow_complete" size={140} loop={false} />
                             </Center>
@@ -1548,9 +1550,17 @@ export default function PresentPage() {
                                     : 'The selected details were shared. You can return to the page that requested them.'}
                             </Text>
                             {isFieldSignoff && (
-                                <Text role="status" ta="center" size="sm" fw={600} mt="sm">
-                                    Opening your job summary in {successCountdown ?? 3}…
-                                </Text>
+                                <>
+                                    <Text role="status" ta="center" size="sm" fw={600} mt="sm">
+                                        Opening your job summary in {successCountdown ?? SIGNOFF_REDIRECT_SECONDS}…
+                                    </Text>
+                                    {currentWorkflowRunId && (
+                                        <Button fullWidth variant="light" color="green" mt="md" radius="xl" mih={48}
+                                            onClick={() => void router.replace(jobActivityPath(currentWorkflowRunId))}>
+                                            Dismiss
+                                        </Button>
+                                    )}
+                                </>
                             )}
                             {normalizePresentationMode(queryValue(router.query.mode)) !== 'field-signoff' && (
                                 <Button fullWidth variant="light" color="green" mt="xl" radius="md" onClick={() => {

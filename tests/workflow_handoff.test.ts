@@ -72,7 +72,11 @@ function workflowServiceRun(runId: string) {
   }
 }
 
-async function startFieldJob(name: string, extraInput: Record<string, unknown> = {}) {
+async function startFieldJob(
+  name: string,
+  extraInput: Record<string, unknown> = {},
+  beforeStart?: (org: ReturnType<typeof seedOrganization>) => void,
+) {
   const org = seedOrganization({ name })
   orgSetupProfileService.save(org.orgTenantId, {
     operatingModel: 'internal',
@@ -105,7 +109,8 @@ async function startFieldJob(name: string, extraInput: Record<string, unknown> =
     },
     org.orgTenantId,
   )
-  // Arrival and the checks are waived. The before photos still come before the job starts.
+  // Arrival and the checks are waived. The job starts by itself once the before photos are in.
+  beforeStart?.(org)
   await workflowService.resumeWorkflow(
     start.runId,
     { evidenceHash: 'before-start', phase: 'before', photoUri: 'before.jpg', gps: '-17.8,31.0' },
@@ -154,7 +159,6 @@ describe('job hand-offs', () => {
     'purchase answers are explicit and valid: $purchaseKind / $receivingRequired',
     async ({ purchaseKind, receivingRequired, expected }) => {
       const { runId, workerUserId } = await startFieldJob('PurchaseAnswers')
-      await workflowService.resumeWorkflow(runId, {}, workerUserId)
       for (const mode of ['manual', 'auto'] as const) {
         await expect(
           workflowHandoffService.start({
@@ -172,7 +176,6 @@ describe('job hand-offs', () => {
 
   test('a cash purchase holds the job until it is bought with its receipt, and the receipt comes back to the job', async () => {
     const { org, runId, workerUserId } = await startFieldJob('CashBuy')
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const link = await workflowHandoffService.start({
       runId,
       key: 'field_buy_materials',
@@ -250,7 +253,6 @@ describe('job hand-offs', () => {
 
   test('a receipt record from the wallet stands in for the photo', async () => {
     const { org, runId, workerUserId } = await startFieldJob('WalletReceipt')
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const link = await workflowHandoffService.start({
       runId,
       key: 'field_buy_materials',
@@ -285,7 +287,6 @@ describe('job hand-offs', () => {
     expect(
       workflowHandoffService.jobSettingsFor(org.orgTenantId).find((s) => s.key === 'field_buy_materials')?.continueOn,
     ).toBe('approved')
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const link = await workflowHandoffService.start({
       runId,
       key: 'field_buy_materials',
@@ -299,7 +300,6 @@ describe('job hand-offs', () => {
 
   test('a supplier purchase runs purchase order, supplier bill and supplier payment, and the job gets both numbers back', async () => {
     const { org, runId, workerUserId } = await startFieldJob('SupplierBuy')
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const link = await workflowHandoffService.start({
       runId,
       key: 'field_buy_materials',
@@ -373,12 +373,8 @@ describe('job hand-offs', () => {
   test('buy materials holds the job until the purchase is approved, then the job continues', async () => {
     const { org, runId, workerUserId } = await startFieldJob('Materials')
     workflowHandoffService.saveSetting(org.orgTenantId, 'field_buy_materials', { continueOn: 'approved' })
-    expect(run(runId).output.pauseReason).toBe('await_worker_start')
-
-    // Before the worker starts, the hand-off is not offered yet (default: after "Worker started").
-    expect(workflowHandoffService.availableFor(run(runId)).map((h) => h.key)).not.toContain('field_buy_materials')
-
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
+    // The job started by itself after the before photos, so the hand-off is offered straight away.
+    expect(run(runId).output.pauseReason).toBe('await_evidence_receipt')
     expect(run(runId).output.completedStages).toContain('await_worker_start')
     const offered = workflowHandoffService.availableFor(run(runId))
     expect(offered.map((h) => h.key)).toContain('field_buy_materials')
@@ -424,13 +420,13 @@ describe('job hand-offs', () => {
   })
 
   test('an automatic purchase needs explicit answers before it can create a child', async () => {
-    const { org, runId, workerUserId } = await startFieldJob('Auto')
-    workflowHandoffService.saveSetting(org.orgTenantId, 'field_buy_materials', {
-      startMode: 'auto',
-      requiredStages: ['await_worker_start'],
-    })
+    const { org, runId } = await startFieldJob('Auto', {}, (org) =>
+      workflowHandoffService.saveSetting(org.orgTenantId, 'field_buy_materials', {
+        startMode: 'auto',
+        requiredStages: ['await_worker_start'],
+      }),
+    )
 
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const links = workflowHandoffService.links(runId)
     expect(links).toEqual([])
     expect(workflowHandoffService.holdMessage(runId)).toBeUndefined()
@@ -482,7 +478,6 @@ describe('job hand-offs', () => {
       { evidenceHash: 'bm-before', phase: 'before', photoUri: 'b.jpg', gps: '-17.8,31.0' },
       workerUserId,
     )
-    await workflowService.resumeWorkflow(start.runId, {}, workerUserId)
     expect(workflowHandoffService.availableFor(run(start.runId)).map((h) => h.key)).toContain('field_buy_materials')
 
     // The built-in template puts `requireGps` / `requirePhoto` on every step. Receipts that come
@@ -644,7 +639,6 @@ describe('job hand-offs', () => {
   test('a switched-off hand-off is never offered', async () => {
     const { org, runId, workerUserId } = await startFieldJob('Off', { clientName: 'Acme' })
     workflowHandoffService.saveSetting(org.orgTenantId, 'field_buy_materials', { enabled: false })
-    await workflowService.resumeWorkflow(runId, {}, workerUserId)
     const keys = workflowHandoffService.availableFor(run(runId)).map((h) => h.key)
     expect(keys).not.toContain('field_buy_materials')
     expect(keys).toContain('field_quote_extra_work')

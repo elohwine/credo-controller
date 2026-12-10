@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, Checkbox, Group, Image, Modal, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Image, Modal, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { fieldEvidenceResumePayload, type EvidencePhase, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
 import { ON_SITE_CHECK_PAUSES, onSiteCheckPayload, validateCheckpointPayload } from '../../../../src/services/workflow/actions/fieldCheckpoints';
@@ -33,7 +33,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     const [photos, setPhotos] = useState<FieldEvidencePayload[]>([]);
     const [notes, setNotes] = useState('');
     const [finished, setFinished] = useState(false);
-    const [onSiteCheckOpen, setOnSiteCheckOpen] = useState(false);
+    const [dialogOpen, setDialogOpen] = useState(false);
     // The before photos belong to the one on-site check, with the site and the safety check.
     const onSiteCheck = ON_SITE_CHECK_PAUSES.has(pauseReason);
     const answersDone = pauseReason === 'await_evidence_before';
@@ -50,11 +50,17 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         try {
             await resume(await payload());
             notifications.show({ title: 'Step saved', message: 'This step is now on the job.', color: 'green' });
-            if (onSiteCheck) setOnSiteCheckOpen(false);
+            setDialogOpen(false);
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Could not save this step.';
             if (isHold && /on hold/i.test(message)) {
-                notifications.show({ title: SAFETY_HOLD_COPY.savedTitle, message: SAFETY_HOLD_COPY.savedMessage, color: 'orange' });
+                // A "not safe" call is saved as a hold: the step is done for now, so the dialog steps aside.
+                notifications.show({
+                    title: SAFETY_HOLD_COPY.savedTitle,
+                    message: fixBy === 'worker' ? SAFETY_HOLD_COPY.savedMessageWorker : SAFETY_HOLD_COPY.savedMessage,
+                    color: 'orange',
+                });
+                setDialogOpen(false);
             } else setError(message);
         } finally {
             onRefresh();
@@ -89,16 +95,10 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         return { ...answers, ...fieldEvidenceResumePayload({ ...primary, notes, attachments }, 'before') };
     }, holding);
 
-    const stepContent = <Card withBorder radius="md">
-        <Stack gap="sm">
-            {held && <Alert color="orange">This job is waiting for related work. Its next step is held.</Alert>}
+    // The form for one step. It opens in a dialog, as the phone opens its sheet; the job page keeps one button.
+    const stepContent = <Stack gap="sm">
             {error && <Alert color="red">{error}</Alert>}
-            {pauseReason === 'await_worker_start' && <>
-                <Text fw={600}>Start your assigned job</Text>
-                <Button loading={busy} disabled={held} onClick={() => void save(async () => ({}))}>Start job</Button>
-            </>}
             {pauseReason === 'await_arrival' && <>
-                <Text fw={600}>Confirm arrival</Text>
                 <Text size="sm" c="dimmed">Share this device's location to confirm you are on site, or enter the site code. A location away from the site needs the office to accept it with a reason.</Text>
                 <TextInput label="Site code (optional)" value={siteCode} onChange={(event) => setSiteCode(event.currentTarget.value)} />
                 {office && (
@@ -122,7 +122,6 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                 })}>Share location &amp; confirm</Button>
             </>}
             {onSiteCheck && <>
-                <Text fw={600}>On-site check</Text>
                 <Text size="sm" c="dimmed">
                     {answersDone
                         ? 'Your answers are saved. Take the before photos, before any work.'
@@ -174,13 +173,6 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                 </Button>
             </>}
             {phase && <>
-                <Text fw={600}>
-                    {phase === 'concealed'
-                            ? 'Work before it is covered'
-                            : phase === 'after'
-                                ? 'After photos (work done)'
-                                : 'Receipts for materials'}
-                </Text>
                 {phase === 'after' && <Checkbox label="Yes, the work is finished" checked={finished} onChange={(event) => setFinished(event.currentTarget.checked)} />}
                 {(phase !== 'after' || finished) && <>
                     <Group>
@@ -205,35 +197,67 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                     <Button variant="light" color="gray" loading={busy} disabled={held} onClick={() => void save(async () => ({ phase, noReceipt: true }))}>No materials bought - carry on</Button>
                 </>}
             </>}
-        </Stack>
-    </Card>;
+        </Stack>;
 
-    if (onSiteCheck) {
-        return <>
-            <Button
-                color="teal"
-                variant="light"
-                disabled={held}
-                onClick={() => setOnSiteCheckOpen(true)}
-            >
-                {answersDone ? 'Add before photos' : 'Complete on-site check'}
+    // The same words the phone puts on its buttons and sheets for each step.
+    const dialogTitle = pauseReason === 'await_arrival'
+        ? 'Confirm arrival'
+        : onSiteCheck
+            ? 'On-site check (site, safety, before photos)'
+            : phase === 'concealed'
+                ? 'Work before it is covered'
+                : phase === 'after'
+                    ? 'After photos (work done)'
+                    : 'Receipts for materials';
+    const ctaLabel = pauseReason === 'await_arrival'
+        ? 'Confirm arrival'
+        : onSiteCheck
+            ? answersDone
+                ? 'Take before photos'
+                : safetyHold
+                    ? SAFETY_HOLD_COPY.redoButton
+                    : 'Do the on-site check'
+            : phase === 'concealed'
+                ? 'Photo work before it is covered'
+                : phase === 'after'
+                    ? 'Work done – take after photos'
+                    : 'Add receipts for materials';
+    // The worker cannot redo the safety check until the organisation marks the issue resolved.
+    const waitingForOrganisation = onSiteCheck && !answersDone && holdWaitsForOrganisation(safetyHold);
+
+    return <Stack gap="xs" data-testid="worker-step">
+        {held && <Alert color="orange">This job is waiting for related work. Its next step is held.</Alert>}
+        {onSiteCheck && safetyHold && !answersDone && <Alert color="orange" title={SAFETY_HOLD_COPY.savedTitle}>
+            <Text size="sm">{safetyHold.reason}</Text>
+            {safetyHold.resolutionNote && <Text size="sm">What was done: {safetyHold.resolutionNote}</Text>}
+        </Alert>}
+        {pauseReason === 'await_worker_start' ? (
+            // The job starts by itself once the checks and the before photos are in; no start click.
+            <Text size="sm" c="dimmed">Starting the job…</Text>
+        ) : waitingForOrganisation ? (
+            <>
+                <Button color="gray" variant="light" disabled>{SAFETY_HOLD_COPY.waitingButton}</Button>
+                <Text size="xs" c="dimmed">{SAFETY_HOLD_COPY.waitingHelp}</Text>
+            </>
+        ) : (
+            <Button color="teal" disabled={held} onClick={() => { setError(''); setDialogOpen(true); }}>
+                {ctaLabel}
             </Button>
-            <Modal
-                opened={onSiteCheckOpen}
-                onClose={() => {
-                    if (!busy) setOnSiteCheckOpen(false);
-                }}
-                title="On-site check (site, safety, before photos)"
-                centered
-                size="lg"
-                closeOnClickOutside={!busy}
-                closeOnEscape={!busy}
-                withCloseButton={!busy}
-            >
-                {stepContent}
-            </Modal>
-        </>;
-    }
-
-    return stepContent;
+        )}
+        {pauseReason !== 'await_worker_start' && <Modal
+            opened={dialogOpen}
+            onClose={() => {
+                if (!busy) setDialogOpen(false);
+            }}
+            title={dialogTitle}
+            centered
+            size="lg"
+            radius="lg"
+            closeOnClickOutside={!busy}
+            closeOnEscape={!busy}
+            withCloseButton={!busy}
+        >
+            {stepContent}
+        </Modal>}
+    </Stack>;
 }

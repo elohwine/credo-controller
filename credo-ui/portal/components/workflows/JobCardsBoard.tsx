@@ -409,8 +409,9 @@ export default function JobCardsBoard() {
       // One list request. The next sign-in is tried only when the first one is refused or fails,
       // so a refresh no longer sends the heaviest request twice.
       const responses: Array<{ rows: any[]; context: 'org' | 'personal'; error: unknown }> = []
+      // The inbox's job opens light (no photos or files) and reads its files straight after.
       const requestUrl = taskRunId
-        ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}`
+        ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}?view=light`
         : `${credoBackend}/workflows/runs?limit=${limit}`
       for (const { token, context } of candidates) {
         try {
@@ -539,6 +540,7 @@ export default function JobCardsBoard() {
       try {
         const request = (authToken: string) =>
           axios.get(`${credoBackend}/workflows/runs/${encodeURIComponent(runId)}`, {
+            params: { view: 'light' },
             headers: { Authorization: `Bearer ${authToken}` },
             timeout: 45_000,
           })

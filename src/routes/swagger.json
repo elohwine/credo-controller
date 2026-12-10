@@ -42604,6 +42604,81 @@
 				]
 			}
 		},
+		"/workflows/runs/summaries": {
+			"get": {
+				"operationId": "GetRunSummaries",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"runs": {
+											"items": {
+												"properties": {
+													"pauseReason": {
+														"type": "string"
+													},
+													"workflowStage": {
+														"type": "string"
+													},
+													"status": {
+														"type": "string"
+													},
+													"id": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"status",
+													"id"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"runs"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"headers": {
+							"x-correlation-id": {
+								"description": "Correlation ID for tracing across systems",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"description": "Where several jobs stand, in one request: the inbox asks for every job card it shows at once\ninstead of one request per card. Jobs the caller may not see are left out. Declared before\n`runs/{runId}` so `summaries` is not read as a job id.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "ids",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
 		"/workflows/runs/{runId}": {
 			"get": {
 				"operationId": "GetRunStatus",
@@ -42652,7 +42727,8 @@
 						"schema": {
 							"type": "string",
 							"enum": [
-								"summary"
+								"summary",
+								"light"
 							]
 						}
 					},

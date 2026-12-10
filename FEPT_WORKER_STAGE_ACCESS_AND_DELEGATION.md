@@ -36,7 +36,7 @@ Important: BEFORE and AFTER evidence are not treated as one immediate chained ac
 | APPROVED | Admin / Job assigner | Owner | Approval evidence retained | Assign worker |
 | ASSIGNED | Job assigner | Worker | Assignment record + assignment card | Worker sees assigned job in app |
 | ASSIGNED (`pauseReason=await_arrival`, `await_site_inspection`, `await_risk_assessment`, `await_evidence_before`) | Worker | Job assigner | Assignment authorization, location | Confirm arrival, site check, safety check, BEFORE evidence (`workflowStage` stays `ASSIGNED`) |
-| IN_PROGRESS (`pauseReason=await_worker_start`, then `await_evidence_receipt`) | Worker | Job assigner | Checks and BEFORE evidence already present | Start the job, then receipts |
+| IN_PROGRESS (`pauseReason=await_worker_start` is passed on its own once arrival, the site check, the safety check and BEFORE evidence are done; no start click, 2026-12-10), then `await_evidence_receipt` | Worker | Job assigner | Checks and BEFORE evidence already present | Receipts |
 | IN_PROGRESS (`pauseReason=await_evidence_after`) | Worker | Job assigner | Before evidence already present | Continue/finish field work |
 | EVIDENCE_CAPTURED (set only after AFTER evidence) | Worker | Supervisor | After evidence hash + receipts/images policy | Submit AFTER evidence and finalize evidence phase |
 | ACKNOWLEDGED | Receiver / Supervisor | Worker | Acknowledgement VP | Confirm delivery/completion |

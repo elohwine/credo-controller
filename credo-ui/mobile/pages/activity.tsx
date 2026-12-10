@@ -1339,6 +1339,8 @@ export default function ActivityPage() {
   useEffect(() => {
     const ref = typeof router.query.ref === 'string' ? router.query.ref.trim() : ''
     const capture = router.query.capture === '1'
+    // The personal view opens the share for this job itself; the job timeline is not shown there.
+    if (router.query.lens === 'personal' && !capture) return
     if (ref && ref !== searchRef) {
       setSearchRef(ref)
       if (capture && taskActive) {
@@ -1349,7 +1351,7 @@ export default function ActivityPage() {
     if (ref && capture) {
       setEvidenceMode(true)
     }
-  }, [router.query.ref, router.query.capture])
+  }, [router.query.ref, router.query.capture, router.query.lens])
 
   const fetchActivityPage = useCallback(
     async (
@@ -1693,6 +1695,7 @@ export default function ActivityPage() {
             client={personalActivityClient}
             labelStep={(step) => stepRequiredLabel({ stageAction: step })}
             initialEntryId={typeof router.query.entry === 'string' ? router.query.entry : undefined}
+            initialRunId={typeof router.query.ref === 'string' ? router.query.ref.trim() || undefined : undefined}
             sheet="bottom"
             onEntryClosed={() => {
               const { entry: _entry, ...rest } = router.query

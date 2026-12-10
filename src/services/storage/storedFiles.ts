@@ -54,14 +54,20 @@ function cleanScope(scope: string): string {
     .join('/')
 }
 
+/** Puts bytes in the file store under `scope` and returns their key. Same bytes, same key. */
+export async function storeBytes(bytes: Buffer, contentType: string, scope: string): Promise<string> {
+  const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 40)
+  const extension = EXTENSIONS[contentType] || 'bin'
+  const key = `${fileStorePrefix()}${cleanScope(scope)}/${hash}.${extension}`
+  await putFile(key, bytes, contentType, { once: true })
+  return key
+}
+
 /** Puts one data URL in the file store and returns its reference. Same bytes, same key. */
 export async function storeDataUrl(dataUrl: string, scope: string): Promise<string> {
   const parsed = parseDataUrl(dataUrl)
   if (!parsed) throw new Error('Not a base64 data URL')
-  const hash = crypto.createHash('sha256').update(parsed.bytes).digest('hex').slice(0, 40)
-  const extension = EXTENSIONS[parsed.contentType] || 'bin'
-  const key = `${fileStorePrefix()}${cleanScope(scope)}/${hash}.${extension}`
-  await putFile(key, parsed.bytes, parsed.contentType, { once: true })
+  const key = await storeBytes(parsed.bytes, parsed.contentType, scope)
   return `${STORED_FILE_PREFIX}${parsed.mediaType},${key}`
 }
 

@@ -218,6 +218,52 @@ export class FieldJobSheetService {
     return { emailed, added }
   }
 
+  /**
+   * Recovers any missing PO QR code on a single run (for example if an intake PDF was scanned before
+   * `workflowRunId` was linked, or a stage PO PDF was not yet scanned). Returns true when the run changed.
+   */
+  public async ensureRunPoCodes(orgTenantId: string, runId: string): Promise<boolean> {
+    const before = workflowRunRepository.findRunById(runId)
+    if (!before || before.tenantId !== orgTenantId) return false
+    const input = ((before.output as Record<string, any> | undefined)?.workflowInput || before.input || {}) as Record<string, any>
+    let changed = false
+
+    const intakeId = typeof input.jobIntakeId === 'string' ? input.jobIntakeId.trim() : ''
+    if (intakeId) {
+      if (jobIntakeRepository.syncPoCodesToRun(orgTenantId, intakeId, runId)) changed = true
+      const newlyRead = await jobIntakeRepository.rememberPoCodes(orgTenantId, intakeId).catch(() => 0)
+      if (newlyRead > 0) changed = true
+    }
+
+    const waiting = stageAttachmentsOf(before.output).filter(
+      (file) => file.purpose === 'po' && file.mimeType === 'application/pdf' && !file.qrChecked,
+    )
+    if (waiting.length > 0) {
+      const read: Record<string, string> = {}
+      for (const file of waiting) {
+        const bytes = await storedFileBytes(file.fileUri).catch(() => null)
+        if (!bytes) continue
+        const text = await readPdfQr(bytes)
+        if (text !== null) read[file.id] = text || ''
+      }
+      if (Object.keys(read).length > 0) {
+        const latest = workflowRunRepository.findRunById(runId)
+        if (latest?.output && typeof latest.output === 'object') {
+          const state = { ...(latest.output as Record<string, any>) }
+          state.stageAttachments = stageAttachmentsOf(state).map((file) =>
+            file.id in read
+              ? { ...file, qrChecked: true, ...(read[file.id] ? { qrText: read[file.id] } : {}) }
+              : file,
+          )
+          this.saveState(runId, state)
+          changed = true
+        }
+      }
+    }
+
+    return changed
+  }
+
   // ─── On a job ──────────────────────────────────────────────────────────
 
   private openRun(runId: string, orgTenantId: string) {
@@ -368,23 +414,25 @@ export class FieldJobSheetService {
       }
     }
 
-    if (purpose === 'po' && !input.detailsEdited) {
+    if (purpose === 'po') {
       for (const file of fresh) {
         if (file.mimeType !== 'application/pdf') continue
+        if (input.jobIntakeId && input.detailsEdited) continue
         const read = await readPoDocument(
           Buffer.from(String(file.fileUri).split(',')[1] || '', 'base64'),
           file.fileName || 'purchase-order.pdf',
           file.mimeType,
         ).catch(() => undefined)
         if (!read) continue
-        if (input.jobIntakeId) jobIntakeRepository.applyDocument(orgTenantId, String(input.jobIntakeId), read)
-        else {
+        if (input.jobIntakeId) {
+          jobIntakeRepository.applyDocument(orgTenantId, String(input.jobIntakeId), read)
+        } else {
           const next = {
             ...input,
-            description: read.description,
-            ...(read.poNumber ? { poNumber: read.poNumber } : {}),
-            ...(read.storeNumber ? { storeNumber: read.storeNumber } : {}),
-            ...(read.siteAddress ? { location: read.siteAddress } : {}),
+            ...(!clean(input.description, 4000) ? { description: read.description } : {}),
+            ...(!clean(input.poNumber, 100) && read.poNumber ? { poNumber: read.poNumber } : {}),
+            ...(!clean(input.storeNumber, 60) && read.storeNumber ? { storeNumber: read.storeNumber } : {}),
+            ...(!clean(input.location, 500) && read.siteAddress ? { location: read.siteAddress } : {}),
             documentSource: { file: read.source, kind: read.kind, ...(read.accountNumber ? { accountNumber: read.accountNumber } : {}) },
           }
           this.db.prepare(`UPDATE workflow_runs SET input = ? WHERE id = ?`).run(JSON.stringify(next), runId)

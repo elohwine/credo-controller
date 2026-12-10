@@ -245,6 +245,7 @@ export class DatabaseManager {
       { version: 181, file: '181_workflow_runs_tenant_created_index.sql', name: 'workflow_runs_tenant_created_index' },
       { version: 182, file: '182_file_offload_queue.sql', name: 'file_offload_queue' },
       { version: 183, file: '183_job_loading_indexes.sql', name: 'job_loading_indexes' },
+      { version: 184, file: '184_intake_files_in_store.sql', name: 'intake_files_in_store' },
     ]
 
     for (const migration of migrationFiles) {

@@ -152,6 +152,7 @@ export default function ActivityPage() {
               client={client}
               labelStep={(step) => stepRequiredLabel({ stageAction: step })}
               initialEntryId={entry}
+              initialRunId={runId || undefined}
               onEntryClosed={() => {
                 const { entry: _entry, ...rest } = router.query
                 void router.replace({ pathname: router.pathname, query: rest }, undefined, { shallow: true })

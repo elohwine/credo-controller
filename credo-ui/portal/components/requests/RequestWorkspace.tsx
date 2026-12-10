@@ -707,6 +707,48 @@ function mapRecordOfferToRow(card: StageCardApiRow, holder: 'personal' | 'org'):
   }
 }
 
+/**
+ * A job that finished or was cancelled, or a warning about a stuck job: one update for everyone who
+ * had a step on it. Same words as the phone inbox (`mapJobUpdate` in credo-ui/mobile/pages/inbox.tsx).
+ */
+function mapJobUpdateToRow(card: StageCardApiRow): RequestRow | null {
+  if (String(card.sourceType || '') !== 'workflow_update') return null
+  const claims = card.claims && typeof card.claims === 'object' ? card.claims : {}
+  const warning = claims.attention === true
+  const cancelled = String(claims.outcome || '') === 'cancelled'
+  const cardId = String(card.id || card.offerId || card.offerUri || '')
+  return {
+    id: `job-update:${cardId}`,
+    request_type: 'workflow_update',
+    requestType: 'workflow_update',
+    title: String(card.title || (warning ? 'A job needs attention' : cancelled ? 'Job cancelled' : 'Job complete')),
+    description: String(card.body || (warning ? 'Open Jobs to deal with it.' : 'Nothing more is needed from you.')),
+    status: 'submitted',
+    createdAt: cardActivityAt(card),
+    updatedAt: cardActivityAt(card),
+    context_json: JSON.stringify({
+      source: 'job_update',
+      workflowRunId: String(card.workflowRunId || claims.workflowRunId || ''),
+    }),
+    workflowRequestContext: 'personal',
+  }
+}
+
+/**
+ * A card the person already dealt with (status `resolved`, kept for the Done window). It is mapped
+ * as an open card and then marked finished, so it lists under Done and never counts as waiting.
+ */
+function mapFinishedCardToRow(card: StageCardApiRow): RequestRow | null {
+  const open = { ...card, status: 'pending' }
+  const row = mapStageCardToRow(open)
+    || mapWorkflowStepCardToRow(open)
+    || mapPurchaseStageCardToRow(open)
+    || mapJobUpdateToRow(open)
+    || mapRecordOfferToRow(open, 'personal')
+    || mapStaffDocumentCardToRow(open)
+  return row ? { ...row, status: 'completed' } : null
+}
+
 /** A staff document to read and sign. Opens My documents on it, as the phone inbox does. */
 function mapStaffDocumentCardToRow(card: StageCardApiRow): RequestRow | null {
   if (String(card.sourceType || '') !== 'staff_document') return null
@@ -1073,6 +1115,10 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [linkedOnly, setLinkedOnly] = useState(false)
   const [attention, setAttention] = useState<InboxAttentionFilter>('all')
+  // A link from Home ("Completed") opens the Done view.
+  useEffect(() => {
+    if (router.isReady && router.query.attention === 'done') setAttention('done')
+  }, [router.isReady, router.query.attention])
   const [openedIds, setOpenedIds] = useState<Set<string>>(new Set())
   // When the person last looked at this inbox, as it was when the page opened.
   const [lastSeenSnapshot, setLastSeenSnapshot] = useState<string | null>(null)
@@ -1464,7 +1510,8 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
           const assignedRes = await axios.get<WorkflowRequestApiRow[]>(
             `${backendUrl}/workflow-requests/assigned`,
             {
-              params: { limit: 50 },
+              // The phone inbox's default Done window (`includeDoneSinceDays`), so decided requests stay listed.
+              params: { limit: 50, includeDoneSinceDays: 7 },
               headers: { Authorization: `Bearer ${personalToken}` },
             },
           )
@@ -1484,7 +1531,11 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
             ? offersRes.data.offers
             : Array.isArray(offersRes.data) ? offersRes.data : []
           offers.forEach((card) => {
-            const row = mapStageCardToRow(card) || mapWorkflowStepCardToRow(card) || mapPurchaseStageCardToRow(card) || mapRecordOfferToRow(card, 'personal') || mapStaffDocumentCardToRow(card)
+            // Finished cards come back too (status `resolved`) for the Done view; they list there, not as waiting.
+            const finished = String(card.status || '').toLowerCase() === 'resolved'
+            const row = finished
+              ? mapFinishedCardToRow(card)
+              : mapStageCardToRow(card) || mapWorkflowStepCardToRow(card) || mapPurchaseStageCardToRow(card) || mapJobUpdateToRow(card) || mapRecordOfferToRow(card, 'personal') || mapStaffDocumentCardToRow(card)
             if (row) workflowRows.push({ ...row, inboxItemId: card.id || card.offerId })
           })
           // Reading pending offers may have saved cards automatically.
@@ -1631,6 +1682,25 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       void router.push(href)
       return
     }
+    // Already opened for this very item, and only the 30-minute pass ran out: renew it without asking again.
+    const personalToken = getPersonalToken()
+    if (owner && pass && pass.orgId === owner && passCovers && personalToken) {
+      void openOrganizationForTask({
+        backendUrl,
+        orgTenantId: owner,
+        orgName: organizationNameFor(owner) || undefined,
+        personalToken,
+        purpose: purposeFor(routing),
+        refs,
+      })
+        .then(() => {
+          if (mode === 'inbox') beginPortalTask(owner, href)
+          setSelectedRequest(null)
+          void router.push(href)
+        })
+        .catch((err: any) => feedback.fromError(err, { title: 'Could not open this item', fallback: 'Try again from your inbox.' }))
+      return
+    }
     setOrgSwitchPrompt({
       orgTenantId: owner,
       orgName: organizationNameFor(owner) || (owner === orgTenantId && orgName ? orgName : owner),
@@ -1691,8 +1761,13 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       })
       if (mode === 'inbox' || opened.taskPass) beginPortalTask(orgSwitchPrompt.orgTenantId, orgSwitchPrompt.href)
       setSelectedRequest(null)
-      // Full load so the header, menus and the finance page all pick up the organization session.
-      window.location.assign(orgSwitchPrompt.href)
+      const href = orgSwitchPrompt.href
+      setOrgSwitchPrompt(null)
+      setOrgSwitching(false)
+      // The header, menus and pages follow the session through the context-updated event, so the
+      // page opens without reloading the whole site. A full load stays as the fallback.
+      const moved = await router.push(href).catch(() => false)
+      if (!moved) window.location.assign(href)
     } catch (err: any) {
       feedback.fromError(err, { title: 'Could not switch', fallback: 'Try again from the account picker.' })
       setOrgSwitching(false)

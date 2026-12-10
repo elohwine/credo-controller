@@ -213,7 +213,9 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     )
 
     const state = runState(runId)
-    expect(state.pauseReason).toBe('await_worker_start')
+    // The job starts by itself once arrival, the site check and the safety check are done.
+    expect(state.pauseReason).toBe('await_evidence_receipt')
+    expect(state.workflowStage).toBe('IN_PROGRESS')
     expect(state.checkpoints?.site_inspection?.status).toBe('completed')
     expect(state.checkpoints?.risk_assessment?.status).toBe('completed')
     expect(state.evidenceBefore).toMatchObject({
@@ -510,10 +512,7 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
     state = runState(runId)
     expect(state.evidenceBefore?.evidenceHash).toBe('hash-before')
     // The job starts only once arrival, the checks and the before photos are done.
-    expect(state.pauseReason).toBe('await_worker_start')
-    expect(state.workflowStage).toBe('ASSIGNED')
-    await workflowService.resumeWorkflow(runId, {})
-    state = runState(runId)
+    expect(state.pauseReason).toBe('await_evidence_receipt')
     expect(state.workflowStage).toBe('IN_PROGRESS')
     expect(reconciliationEvents(reference)).toContain('JOB_STARTED')
     // Materials are bought during the job: receipts come right after the job starts.
@@ -786,8 +785,7 @@ describe('FEPT chain — follow-on workflow is skipped when the org has no payme
       photoUri: 'b.jpg',
       gps: '-17.8,31.0',
     })
-    expect(runState(runId).pauseReason).toBe('await_worker_start')
-    await workflowService.resumeWorkflow(runId, {})
+    expect(runState(runId).workflowStage).toBe('IN_PROGRESS')
     expect(runState(runId).pauseReason).toBe('await_evidence_receipt')
     // No materials were bought: the worker says so and the job moves on to the work.
     await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true, notes: 'Used stock from the van' })

@@ -38,6 +38,7 @@ export class JobIntakeOpeningService {
     const assigneeId = this.teamMemberNamed(intake.tenantId, payload.importedWorkerName)
     const attempt = jobIntakeRepository.beginAssignment(intake.id, intake.tenantId, assigneeId || null)
     if (!attempt) return 'skipped'
+    const freshIntake = jobIntakeRepository.getForTenant(intake.id, intake.tenantId) || intake
     try {
       const result = await workflowService.executeWorkflow(
         FIELD_JOB_WORKFLOW,
@@ -46,7 +47,7 @@ export class JobIntakeOpeningService {
           reference: payload.reference || intake.id,
           requestId: intake.id,
           jobIntakeId: intake.id,
-          sourceAttachments: intake.attachments,
+          sourceAttachments: freshIntake.attachments,
           ...(payload.clientPhone ? { customerMsisdn: payload.clientPhone } : {}),
           ...(assigneeId ? { assigneeId, assigneeUserId: assigneeId } : { awaitAssignment: true }),
         },
@@ -57,6 +58,8 @@ export class JobIntakeOpeningService {
       if (!jobIntakeRepository.markAssigned(intake.id, intake.tenantId, result.runId)) {
         throw new Error('The job started but its intake record could not be updated')
       }
+      // Re-sync any PO QR codes read before workflowRunId was linked, and queue unchecked PDFs.
+      jobIntakeRepository.syncPoCodesToRun(intake.tenantId, intake.id, result.runId)
       this.keepOriginalDate(result.runId, intake)
       return assigneeId ? 'assigned' : 'opened'
     } catch (error) {

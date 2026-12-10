@@ -161,15 +161,12 @@ export default function EvidenceCapture({
 
   const readLocation = async (): Promise<{ lat: number; lng: number; accuracy?: number }> => {
     const { Geolocation } = await import('@capacitor/geolocation');
-    let permission = await Geolocation.checkPermissions();
-    const granted = (status?: string) => status === 'granted';
-    if (!granted(permission.location) && !granted(permission.coarseLocation)) {
-      setAskingLocation(true);
-      permission = await Geolocation.requestPermissions();
-      setAskingLocation(false);
-    }
-    if (!granted(permission.location) && !granted(permission.coarseLocation)) {
-      throw new Error('Location is off for this app. Allow location so the photo shows where it was taken.');
+    const { ensureLocationPermission, refusedPermissionMessage } = await import('@/lib/nativePermissions');
+    // Explain first, then the phone's own dialog; a refusal is said in words, never a silent fail.
+    setAskingLocation(true);
+    const outcome = await ensureLocationPermission().finally(() => setAskingLocation(false));
+    if (outcome !== 'granted') {
+      throw new Error(refusedPermissionMessage('location', outcome));
     }
     const pos = await Promise.race([
       Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }),

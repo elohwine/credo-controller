@@ -21,6 +21,7 @@ import {
 } from './services/OrgContextPolicy'
 import { assertPersonalSessionActive, assertPinChangeNotPending } from './services/PersonalSessionPolicy'
 import { TsLogger } from './utils/logger'
+import { readsWithoutWallet } from './utils/walletlessReads'
 
 let dynamicApiKey: string =
   process.env.STATIC_API_KEY || (process.env.NODE_ENV === 'production' ? '' : 'test-api-key-12345')
@@ -178,6 +179,9 @@ export async function expressAuthentication(request: Request, securityName: stri
           decodedToken.orgRole = liveRole
           ;(request as any).user.orgRole = liveRole
         }
+        // Reading jobs, the team and the activity log never touches the caller's wallet: no wallet
+        // session is opened for them, which spares every job open and every inbox refresh its cost.
+        if (readsWithoutWallet(request)) return decodedToken
         try {
           const tenantAgent = await (agent.modules as any).tenants.getTenantAgent({ tenantId })
           if (!tenantAgent) {

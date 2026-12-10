@@ -343,6 +343,8 @@ interface HomeSnapshot {
   walletCredentials: WalletCard[]
   expiringCount: number
   recentTransactions: RecentTransactionRow[]
+  /** Finished items (jobs closed, cards dealt with) kept under Done; listed under recent activity. */
+  completedItems: Array<{ id: string; title: string; summary: string; at?: string }>
   unreadInboxRows: UnreadInboxRow[]
   activeWorkflowTypes: string[]
   hasIdentityOffer: boolean
@@ -358,6 +360,7 @@ function emptyHomeSnapshot(): HomeSnapshot {
     walletCredentials: [],
     expiringCount: 0,
     recentTransactions: [],
+    completedItems: [],
     unreadInboxRows: [],
     activeWorkflowTypes: [],
     hasIdentityOffer: false,
@@ -400,6 +403,7 @@ export default function HomePage() {
     walletCredentials,
     expiringCount,
     recentTransactions,
+    completedItems,
     unreadInboxRows,
     activeWorkflowTypes,
     hasIdentityOffer,
@@ -685,6 +689,23 @@ export default function HomePage() {
               skipAuthRedirect: true as any,
             } as any)
             const items: HolderActivityEntry[] = Array.isArray(res.data?.items) ? res.data.items : []
+            // Finished items come from the same inbox the phone's Done tab reads (`status=done`).
+            try {
+              const doneRes = await api.get('/api/wallet/credentials/pending-offers', {
+                params: { status: 'done', ts: Date.now() },
+                headers: { Authorization: `Bearer ${walletToken}` },
+                skipAuthRedirect: true as any,
+              } as any)
+              const done: any[] = Array.isArray(doneRes.data?.offers) ? doneRes.data.offers : []
+              snap.completedItems = done.slice(0, 3).map((o) => ({
+                id: String(o.id || o.offerUri || ''),
+                title: String(o.title || 'Finished'),
+                summary: String(o.body || ''),
+                at: o.resolvedAt || o.createdAt || undefined,
+              }))
+            } catch {
+              snap.completedItems = []
+            }
             snap.recentTransactions = items.map((entry): RecentTransactionRow => {
               const line = describeHolderActivity(entry, {
                 labelStep: (step) => stepRequiredLabel({ stageAction: step }),
@@ -1255,6 +1276,33 @@ export default function HomePage() {
                     <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
                       {formatTxnTime(row.occurredAt)}
                     </Text>
+                  </Group>
+                </Paper>
+              ))}
+            </Stack>
+          </Box>
+        )}
+
+        {/* ── Completed: finished items stay here, like the Done tab of the inbox ── */}
+        {!loading && completedItems.length > 0 && (
+          <Box>
+            <Group justify="space-between" mb={8} align="center">
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                Completed
+              </Text>
+              <Anchor size="xs" c="credentis" onClick={() => router.push('/inbox?attention=done')} style={{ cursor: 'pointer' }}>
+                View all →
+              </Anchor>
+            </Group>
+            <Stack gap={6}>
+              {completedItems.map((row) => (
+                <Paper key={row.id || row.title} p="xs" radius="md" withBorder style={{ cursor: 'pointer', minHeight: 48 }} onClick={() => router.push('/inbox?attention=done')}>
+                  <Group justify="space-between" align="flex-start" wrap="nowrap">
+                    <Box style={{ minWidth: 0, flex: 1 }}>
+                      <Text fw={600} size="sm" truncate>{row.title}</Text>
+                      {row.summary && <Text size="xs" c="dimmed" lineClamp={1}>{row.summary}</Text>}
+                    </Box>
+                    {row.at && <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>{formatTxnTime(row.at)}</Text>}
                   </Group>
                 </Paper>
               ))}

@@ -83,6 +83,20 @@ interface PendingOffer {
 }
 
 /** Cleanup reasons that are bookkeeping, not something the person did: never shown under Done. */
+/**
+ * A card of a closed field job (its run reached COMPLETED or RECONCILED), once it was resolved or
+ * accepted. Used on `w` and `run` in `finishedOffers`. Only field-job runs match: purchases and
+ * school fees keep the Done window.
+ */
+const CLOSED_FIELD_JOB_CARD_SQL = `
+  (w.resolved_at IS NOT NULL OR w.accepted_at IS NOT NULL)
+  AND run.id IS NOT NULL
+  AND (run.workflow_id LIKE '%field%' OR run.workflow_id LIKE '%fept%')
+  AND (
+    run.status = 'completed'
+    OR UPPER(CASE WHEN json_valid(run.output) THEN json_extract(run.output, '$.workflowStage') END) IN ('COMPLETED', 'RECONCILED')
+  )`
+
 const HIDDEN_FINISH_REASONS = [
   'retired:%',
   'auto-resolved: superseded%',
@@ -479,8 +493,11 @@ export class WalletCredentialsController extends Controller {
           AND (req.id = w.source_id OR w.source_id LIKE req.id || ':delegation:%')
         LEFT JOIN workflow_runs run ON run.id = w.workflow_run_id
         WHERE w.tenant_id = ?
-          AND w.resolved_at IS NOT NULL
-          AND julianday(w.resolved_at) >= julianday(?)
+          AND (
+            (w.resolved_at IS NOT NULL AND julianday(w.resolved_at) >= julianday(?))
+            -- A closed field job is proof of the worker's work: its cards stay under Done whatever the window.
+            OR (${CLOSED_FIELD_JOB_CARD_SQL})
+          )
           ${HIDDEN_FINISH_REASONS.map(() => "AND COALESCE(w.last_error, '') NOT LIKE ?").join('\n          ')}
         ORDER BY julianday(w.resolved_at) DESC
         LIMIT 200
@@ -1161,11 +1178,12 @@ export class WalletCredentialsController extends Controller {
       }
       // Counts are the one source for "waiting for you": finished items never count as open.
       const counts = { open: openCount, done: finished.length }
-      const openOnly = ['open', 'pending'].includes(
-        String(status || '')
-          .trim()
-          .toLowerCase(),
-      )
+      const statusWanted = String(status || '')
+        .trim()
+        .toLowerCase()
+      const openOnly = ['open', 'pending'].includes(statusWanted)
+      // `status=done`: only the finished items (Home's Completed list reads these, not the open cards).
+      if (statusWanted === 'done') return { offers: finished, doneSinceDays: windowDays, counts }
       if (!openOnly) offers.push(...finished)
 
       return { offers, doneSinceDays: windowDays, counts }

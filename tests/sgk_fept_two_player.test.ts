@@ -256,7 +256,8 @@ describe('SGK web3 — office member and field worker', () => {
       photoUri: 'before.jpg',
       gps: '-17.82,31.05',
     })
-    await workflowService.resumeWorkflow(start.runId, { actedByUserId: workerUserId })
+    // The job starts by itself once the checks and the before photos are in: no start click.
+    expect(runState(start.runId).workflowStage).toBe('IN_PROGRESS')
     // Materials bought for the job come before the work: receipts sit between the before and after photos.
     await workflowService.resumeWorkflow(start.runId, {
       actedByUserId: workerUserId,
@@ -456,6 +457,8 @@ describe('SGK web3 — office member and field worker', () => {
     })
     state = runState(start.runId)
     expect(state.evidenceBefore?.capturedBy).toBe(reliefWorker)
-    expect(state.pauseReason).toBe('await_worker_start')
+    // The relief worker's before photos start the job; the next pause is the receipts.
+    expect(state.workflowStage).toBe('IN_PROGRESS')
+    expect(state.pauseReason).toBe('await_evidence_receipt')
   })
 })

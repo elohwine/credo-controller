@@ -65,6 +65,8 @@ import {
     RECORD_SECTION_LABELS, RECORD_SECTION_ORDER, recordCardTitle, recordSectionOf, type RecordSectionKey,
 } from '@/lib/workflowCapabilities';
 
+const SIGNOFF_REDIRECT_SECONDS = Math.round(JOB_SIGNOFF_REDIRECT_DELAY_MS / 1000);
+
 interface WalletCredential {
     id: string;
     type: string;
@@ -438,7 +440,7 @@ export default function WalletPage() {
     const [approvalError, setApprovalError] = useState<string | null>(null);
     const [approvalAttempt, setApprovalAttempt] = useState(0);
     const [fieldProofResult, setFieldProofResult] = useState<FieldProofResult | null>(null);
-    const [fieldProofCountdown, setFieldProofCountdown] = useState(3);
+    const [fieldProofCountdown, setFieldProofCountdown] = useState(SIGNOFF_REDIRECT_SECONDS);
     const [walletReady, setWalletReady] = useState(false);
     const [category, setCategory] = useState('all');
     const [walletTab, setWalletTab] = useState<string | null>('saved');
@@ -502,7 +504,7 @@ export default function WalletPage() {
         const updateCountdown = () => {
             setFieldProofCountdown((seconds) => Math.max(0, seconds - 1));
         };
-        setFieldProofCountdown(3);
+        setFieldProofCountdown(SIGNOFF_REDIRECT_SECONDS);
         const interval = window.setInterval(updateCountdown, 1000);
         const timeout = window.setTimeout(() => {
             switchToPersonalPortalContext();
@@ -1040,9 +1042,25 @@ export default function WalletPage() {
                                     : fieldProofResult.message || 'The step was not confirmed. Review the request and retry.'}
                             </Text>
                             {fieldProofResult.status === 'success' ? (
-                                <Text role="status" fw={600} ta="center">
-                                    Opening your job summary in {fieldProofCountdown}…
-                                </Text>
+                                <>
+                                    <Text role="status" fw={600} ta="center">
+                                        Opening your job summary in {fieldProofCountdown}…
+                                    </Text>
+                                    {workflowRunId && (
+                                        <Button
+                                            fullWidth
+                                            variant="light"
+                                            color="green"
+                                            radius="xl"
+                                            onClick={() => {
+                                                switchToPersonalPortalContext();
+                                                void router.replace(jobActivityPath(workflowRunId));
+                                            }}
+                                        >
+                                            Dismiss
+                                        </Button>
+                                    )}
+                                </>
                             ) : (
                                 <Button
                                     fullWidth

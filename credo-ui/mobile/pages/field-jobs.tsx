@@ -230,7 +230,7 @@ export default function FieldJobsPage() {
                       leftSection={<IconPlayerPlay size={14} />}
                       onClick={() => openJob(run)}
                     >
-                      Start job
+                      Open job
                     </Button>
                   )}
                   {canCaptureEvidence && (

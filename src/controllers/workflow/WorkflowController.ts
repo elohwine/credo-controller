@@ -63,6 +63,7 @@ import { FieldExecutionActions } from '../../services/workflow/actions/FieldExec
 import { failedVisitReasonLabel, type FailedVisit } from '../../config/failedVisit'
 import type { JobSheetAnswer, JobSheetMaterial, JobSheetRecord, StoreSignature } from '../../config/jobSheet'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
+import { attendanceReportOf, withoutListFiles } from '../../config/stageAttachment'
 import { jobInvoiceEmailService } from '../../services/JobInvoiceEmailService'
 import { jobAuditLogService } from '../../services/JobAuditLogService'
 import { jobStatusLinkService } from '../../services/JobStatusLinkService'
@@ -1328,6 +1329,52 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * A job with a purchase order PDF whose code was never saved reads it again. At the close step the
+   * code and the tick are needed now, so the open waits a few seconds for it; anywhere else it is read
+   * in the background and the next open shows it.
+   */
+  private async withPoCodeRecovered<T extends { id: string; tenantId: string; input?: any; output?: any }>(run: T): Promise<T> {
+    const state = (run.output || {}) as Record<string, any>
+    const report = attendanceReportOf(state, state.workflowInput || run.input || {})
+    if (!report.hasOrder || report.code) return run
+    const recover = fieldJobSheetService.ensureRunPoCodes(run.tenantId, run.id).catch(() => false)
+    const pause = String(state.pauseReason || '').toLowerCase()
+    if (pause !== 'await_completion_review' && pause !== 'await_acknowledgement') return run
+    const changed = await Promise.race([recover, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 4000))])
+    if (!changed) return run
+    return (workflowRunRepository.findRunById(run.id) as unknown as T) || run
+  }
+
+  /**
+   * Where several jobs stand, in one request: the inbox asks for every job card it shows at once
+   * instead of one request per card. Jobs the caller may not see are left out. Declared before
+   * `runs/{runId}` so `summaries` is not read as a job id.
+   */
+  @Get('runs/summaries')
+  @Security('jwt', ['tenant'])
+  public async getRunSummaries(
+    @Request() request: ExRequest,
+    @Query() ids: string,
+  ): Promise<{ runs: Array<{ id: string; status: string; workflowStage?: string; pauseReason?: string }> }> {
+    const user = (request as any).user || {}
+    const access = createRunAccessCache()
+    const wanted = Array.from(new Set(String(ids || '').split(',').map((id) => id.trim()).filter(Boolean))).slice(0, 100)
+    const runs: Array<{ id: string; status: string; workflowStage?: string; pauseReason?: string }> = []
+    for (const id of wanted) {
+      const run = workflowRunRepository.findRunById(id)
+      if (!run || !canAccessRun(user, run, access)) continue
+      const output = (run.output || {}) as Record<string, any>
+      runs.push({
+        id: run.id,
+        status: String(run.status || ''),
+        workflowStage: output.workflowStage ? String(output.workflowStage) : undefined,
+        pauseReason: output.pauseReason ? String(output.pauseReason) : undefined,
+      })
+    }
+    return { runs }
+  }
+
+  /**
    * Get workflow run status and steps
    */
   @Get('runs/{runId}')
@@ -1335,11 +1382,24 @@ export class WorkflowController extends Controller {
   public async getRunStatus(
     @Path() runId: string,
     @Request() request: ExRequest,
-    @Query() view?: 'summary',
+    @Query() view?: 'summary' | 'light',
     @Query() includeStepState?: boolean,
   ): Promise<any> {
     try {
       const { run: found } = this.runForCaller(request, runId)
+      if (view === 'light') {
+        // The job as the list shows it: every photo and file left out (`omittedFiles`), so the
+        // screen opens at once and reads the full job, with its files, straight after.
+        const runFound = await this.withPoCodeRecovered(found)
+        const run = await workflowService.getRunStatus(runId, { run: runFound, withStepState: false })
+        const output = withoutListFiles(run.output || {}) as Record<string, any>
+        const input = withoutListFiles(run.input || {}) as Record<string, any>
+        const inputOmitted: string[] = Array.isArray(input?.omittedFiles) ? input.omittedFiles : []
+        if (input && typeof input === 'object') delete input.omittedFiles
+        // A file kept only in the input still sends the screen for the full job.
+        if (inputOmitted.length) output.omittedFiles = [...(output.omittedFiles || []), ...inputOmitted.map((path) => `input.${path}`)]
+        return { ...run, input, output }
+      }
       if (view === 'summary') {
         const output = (found.output || {}) as Record<string, any>
         return {
@@ -1350,8 +1410,9 @@ export class WorkflowController extends Controller {
           output: { workflowStage: output.workflowStage, pauseReason: output.pauseReason },
         }
       }
+      const runFound = await this.withPoCodeRecovered(found)
       // Each step keeps whole before/after snapshots (with photos): read only when asked for.
-      const run = await workflowService.getRunStatus(runId, { run: found, withStepState: Boolean(includeStepState) })
+      const run = await workflowService.getRunStatus(runId, { run: runFound, withStepState: Boolean(includeStepState) })
       const [input, output] = await Promise.all([hydrateStoredFiles(run.input), hydrateStoredFiles(run.output)])
       return { ...run, input, output }
     } catch (error: any) {

@@ -75,6 +75,7 @@ describe('Stores, attendants and vans', () => {
     db.exec(migration('009_create_payroll.sql'))
     db.exec(migration('129_job_intake.sql'))
     db.exec(migration('180_po_qr_code.sql'))
+    db.exec(migration('184_intake_files_in_store.sql'))
     db.exec(migration('152_stores_staff_vans_mail_intake.sql'))
     db.exec(migration('153_employee_staff_link.sql'))
     db.exec(migration('155_job_mail_checks_rates_links.sql'))

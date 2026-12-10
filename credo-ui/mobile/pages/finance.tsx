@@ -71,7 +71,6 @@ import {
   IconReportMoney,
   IconPlugConnected,
   IconReceipt,
-  IconPlayerPlay,
   IconCamera,
   IconCircleFilled,
   IconFileText,
@@ -2884,7 +2883,8 @@ export default function FinancePage() {
         const res = await api.get(
           fieldTaskRunId ? `/workflows/runs/${encodeURIComponent(fieldTaskRunId)}` : '/workflows/runs',
           {
-          params: fieldTaskRunId ? undefined : { limit: fieldRunsLimit },
+          // The inbox's job opens light (no photos or files) and reads its files straight after.
+          params: fieldTaskRunId ? { view: 'light' } : { limit: fieldRunsLimit },
           headers: { Authorization: `Bearer ${token}` },
           // One job carries its photos and files: give a slow connection longer than a list.
           ...(fieldTaskRunId ? { timeout: 45_000 } : {}),
@@ -4822,48 +4822,6 @@ export default function FinancePage() {
   }
 
 
-  const handleStartFieldRun = async (runId: string) => {
-    const normalizedRunId = normalizeRunId(runId)
-    if (!normalizedRunId) return
-
-    const token = getPreferredToken()
-    if (!token) {
-      feedback.error('Switch to your organization profile first.', { title: 'Organization profile needed' })
-      return
-    }
-
-    setFeptActionLoading(true)
-    try {
-      const startRes = await api.post(
-        `/workflows/runs/${encodeURIComponent(normalizedRunId)}/resume`,
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'x-idempotency-key': `finance-start-job:${normalizedRunId}`,
-          },
-        },
-      )
-      assertFieldStepSucceeded(startRes.data)
-
-      feedback.success('Field run moved to in-progress.', { title: 'Job Started' })
-      await fetchFieldRuns()
-
-      try {
-        const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        setSelectedFieldRun(refreshed.data)
-      } catch {
-        // Non-fatal if refreshed run fetch is unavailable.
-      }
-    } catch (err: any) {
-      feedback.fromError(err, { title: 'Start Job Failed' })
-    } finally {
-      setFeptActionLoading(false)
-    }
-  }
-
   // Receipts step without a photo: no materials were bought, or the receipts that came back
   // from "Buy materials" are the receipt record.
   const openSavedFieldStep = async (runId: string) => {
@@ -4990,8 +4948,10 @@ export default function FinancePage() {
     setCheckpointRun(run)
   }
 
-  const readPhoneLocation = () =>
-    new Promise<{ lat: number; lng: number; accuracy?: number } | undefined>((resolve) => {
+  const readPhoneLocation = async () => {
+    const { ensureLocationPermission } = await import('@/lib/nativePermissions')
+    if ((await ensureLocationPermission()) !== 'granted') return undefined
+    return new Promise<{ lat: number; lng: number; accuracy?: number } | undefined>((resolve) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined)
       navigator.geolocation.getCurrentPosition(
         (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
@@ -4999,6 +4959,7 @@ export default function FinancePage() {
         { enableHighAccuracy: true, timeout: 10000 },
       )
     })
+  }
 
   // The job's own address first, then the stores that have one. The value is the address checked on the map.
   const arrivalSites = useMemo(() => {
@@ -9600,19 +9561,7 @@ export default function FinancePage() {
                         )}
                         {!isTerminal && (
                           <Stack gap="xs">
-                            {canDoFieldSteps &&
-                              stage === 'ASSIGNED' &&
-                              (!knownPause || pauseReason === 'await_worker_start') && (
-                                <Button
-                                  color="green"
-                                  leftSection={<IconPlayerPlay size={16} />}
-                                  loading={feptActionLoading}
-                                  disabled={stepsHeld}
-                                  onClick={() => handleStartFieldRun(run.id)}
-                                >
-                                  Start job
-                                </Button>
-                              )}
+                            {/* The job starts by itself once the checks and the before photos are in: no start click. */}
                             {/* The safety check is the worker's own call on site; the office resolves holds but never passes the check. */}
                             {/* One on-site check: the site, the safety check and the before photos. */}
                             {(ON_SITE_CHECK_PAUSES.has(pauseReason) ||

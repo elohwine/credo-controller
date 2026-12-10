@@ -223,6 +223,8 @@ export default function DashboardPage() {
     const [nextSteps, setNextSteps] = useState<NextStepItem[]>([])
     const [tiles, setTiles] = useState<DashTile[]>([])
     const [activity, setActivity] = useState<Array<{ id: string; title: string; at?: string; href?: string }>>([])
+    // Finished items (closed jobs, cards dealt with): listed under Recent activity, like the phone Home.
+    const [completedItems, setCompletedItems] = useState<Array<{ id: string; title: string; summary: string; at?: string }>>([])
     const [records, setRecords] = useState<Array<{ id: string; title: string }>>([])
     const [dashboardLoading, setDashboardLoading] = useState(true)
     const [contextVersion, setContextVersion] = useState(0)
@@ -434,7 +436,7 @@ export default function DashboardPage() {
             ].slice(0, 6),
           )
                 } else {
-                    const [offers, receiptsRes, activityRes, sharesRes] = await Promise.all([
+                    const [offers, receiptsRes, activityRes, sharesRes, doneRes] = await Promise.all([
                         axios.get(`${backendUrl}/api/wallet/credentials/pending-offers`, { headers, params: { status: 'open' } }),
                         axios.get(`${backendUrl}/api/wallet/credentials/pending-receipts`, { headers }).catch(() => ({ data: [] })),
                         // Your own activity: cards you were given, what you shared and with whom.
@@ -444,7 +446,19 @@ export default function DashboardPage() {
             axios
               .get(`${backendUrl}/api/wallet/activity`, { headers, params: { limit: 1, kind: 'shared' } })
               .catch(() => ({ data: {} })),
+            axios
+              .get(`${backendUrl}/api/wallet/credentials/pending-offers`, { headers, params: { status: 'done' } })
+              .catch(() => ({ data: {} })),
                     ])
+                    const doneOffers: any[] = Array.isArray((doneRes as any).data?.offers) ? (doneRes as any).data.offers : []
+                    setCompletedItems(
+                        doneOffers.slice(0, 3).map((o) => ({
+                            id: String(o.id || o.offerUri || ''),
+                            title: String(o.title || 'Finished'),
+                            summary: String(o.body || ''),
+                            at: o.resolvedAt || o.createdAt || undefined,
+                        })),
+                    )
                     const offerRows: any[] = openInboxOffers(offers.data)
                     const receiptRows = (Array.isArray(receiptsRes.data) ? receiptsRes.data : []).filter(
                         (row: any) => String(row?.sourceType || '').toLowerCase() === 'payment',
@@ -776,6 +790,30 @@ export default function DashboardPage() {
                             </Stack>
                         </Paper>
                     </SimpleGrid>
+                    {completedItems.length > 0 && (
+                        <Paper withBorder radius="md" p="md">
+                            <Group justify="space-between" align="center" mb="sm">
+                                <Title order={4}>Completed</Title>
+                                <Anchor component={Link} href="/inbox?attention=done" size="sm">
+                                    View all
+                                </Anchor>
+                            </Group>
+                            <Stack gap={6}>
+                                {completedItems.map((item) => (
+                                    <Group key={item.id || item.title} justify="space-between" wrap="nowrap" gap="sm">
+                                        <Anchor component={Link} href="/inbox?attention=done" size="sm" truncate style={{ minWidth: 0 }} c="inherit">
+                                            {item.title}
+                                        </Anchor>
+                                        {item.at && (
+                                            <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
+                                                {formatTxnTime(item.at)}
+                                            </Text>
+                                        )}
+                                    </Group>
+                                ))}
+                            </Stack>
+                        </Paper>
+                    )}
                 </Stack>
             </Container>
             <RequestSheet

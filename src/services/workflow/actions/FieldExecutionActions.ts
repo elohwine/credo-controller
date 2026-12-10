@@ -103,6 +103,8 @@ function isFieldJobRun(run: { workflowId?: string }): boolean {
   return workflowRepository.findById(workflowId)?.category === 'field_execution_fept'
 }
 
+const AWAIT_WORKER_START = 'await_worker_start'
+
 /**
  * Steps the person on the job does. A job whose worker is removed while it waits at one of these goes
  * back to the office to choose someone; the step is kept and the next worker carries on from it.
@@ -610,9 +612,7 @@ export class FieldExecutionActions {
     // The site check, the safety check and the before photos are one on-site check. One answer
     // carries all three, so the parts it already holds do not stop the job again.
     if (FieldExecutionActions.onSiteCheckCarries(context, String(config?.reason || ''))) {
-      const done = new Set<string>(Array.isArray(context.state.completedStages) ? context.state.completedStages : [])
-      done.add(String(config.reason))
-      context.state.completedStages = [...done]
+      FieldExecutionActions.markStageDone(context, String(config.reason))
       return
     }
     // The work review and the sign-off are one step: the worker closes the job. Runs already saved
@@ -637,6 +637,13 @@ export class FieldExecutionActions {
       FieldExecutionActions.notifyJobNeedsAssignee(context)
       throw new Error('WORKFLOW_PAUSE')
     }
+    // The job starts by itself once arrival and the on-site check (site, safety, before photos) are
+    // done. Those steps come before this one, so this passes straight on. A run that is still
+    // missing one of them holds here, so nothing starts without its checks.
+    if (config?.reason === AWAIT_WORKER_START && !FieldExecutionActions.unfinishedBeforeStart(context)) {
+      FieldExecutionActions.markStageDone(context, AWAIT_WORKER_START)
+      return
+    }
     if (config?.reason === 'await_attendance_report') {
       const order = String(context.input?.poNumber || context.input?.reference || '').trim()
       if (!/^\d{6,}$/.test(order)) {
@@ -655,6 +662,54 @@ export class FieldExecutionActions {
       FieldExecutionActions.notifyStagePerson(context, String(config.reason))
     }
     throw new Error('WORKFLOW_PAUSE')
+  }
+
+  /** Notes a pause as passed, so a hand-off that waits for it can be offered. */
+  private static markStageDone(context: WorkflowActionContext, stage: string): void {
+    const done = new Set<string>(Array.isArray(context.state.completedStages) ? context.state.completedStages : [])
+    done.add(stage)
+    context.state.completedStages = [...done]
+  }
+
+  /**
+   * The checks a job must have before it starts: arrival, the site check and the safety check (when
+   * the job requires them). The before photos come from the on-site check pause just before the start.
+   */
+  private static unfinishedBeforeStart(context: WorkflowActionContext): boolean {
+    const names: FeptCheckpointName[] = ['arrival', 'site_inspection', 'risk_assessment']
+    return names.some((name) => {
+      const def = FEPT_CHECKPOINTS[name]
+      if (!isCheckpointRequired(context.input, def)) return false
+      return context.state.checkpoints?.[name]?.status !== 'completed'
+    })
+  }
+
+  /**
+   * Jobs already waiting at "Worker to start" (saved before the job started itself) start now, when
+   * their checks are done. Safe to run on every start: a run that is still missing a check holds.
+   */
+  public static async startJobsPastChecks(): Promise<{ started: number }> {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT id FROM workflow_runs
+          WHERE status = 'paused' AND json_extract(output, '$.pauseReason') = ?`,
+      )
+      .all(AWAIT_WORKER_START) as Array<{ id: string }>
+    const { workflowService } = await import('../../WorkflowService')
+    let started = 0
+    for (const row of rows) {
+      try {
+        const run = workflowRunRepository.findRunById(row.id)
+        if (!run || !isFieldJobRun(run)) continue
+        const context = { runId: run.id, tenantId: run.tenantId, input: run.input || {}, state: run.output || {} } as unknown as WorkflowActionContext
+        if (FieldExecutionActions.unfinishedBeforeStart(context)) continue
+        await workflowService.resumeWorkflow(run.id, {})
+        started += 1
+      } catch (error: any) {
+        logger.warn({ runId: row.id, error: error?.message }, 'A job at its start step was not started')
+      }
+    }
+    return { started }
   }
 
   /**

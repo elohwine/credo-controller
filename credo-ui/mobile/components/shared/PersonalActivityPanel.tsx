@@ -61,6 +61,8 @@ export interface PersonalActivityPanelProps {
   labelStep: HolderActivityCopy['labelStep']
   /** Open this row's detail straight away (from a Home strip tap). */
   initialEntryId?: string
+  /** Open your newest share for this job straight away (after a staff-card sign-off). */
+  initialRunId?: string
   /** Fewer rows and no partner section (Home strip embedding). */
   compact?: boolean
   /** Called when the detail opened from `initialEntryId` is closed, so the caller can drop it from the URL. */
@@ -96,6 +98,7 @@ export default function PersonalActivityPanel({
   client,
   labelStep,
   initialEntryId,
+  initialRunId,
   compact = false,
   onEntryClosed,
   sheet = 'center',
@@ -166,8 +169,28 @@ export default function PersonalActivityPanel({
     setOpen(found)
   }, [initialEntryId, items])
 
+  // After a sign-off the job is named: open the share you just made for it. The log is written as
+  // the share is accepted, so a short re-read covers a page that loaded a moment too early.
+  const runLinkTries = useRef(0)
+  useEffect(() => {
+    if (!initialRunId || initialEntryId || loading || openedFromLink.current === initialRunId) return
+    const found = items.find((entry) => entry.workflowRunId === initialRunId && entry.kind.startsWith('share'))
+    if (found) {
+      openedFromLink.current = initialRunId
+      setOpen(found)
+      return
+    }
+    if (runLinkTries.current >= 3) return
+    runLinkTries.current += 1
+    const timer = setTimeout(() => { void load().catch(() => undefined) }, 1500)
+    return () => clearTimeout(timer)
+  }, [initialRunId, initialEntryId, items, loading, load])
+
   const closeDetail = () => {
-    const fromLink = Boolean(open && initialEntryId && open.id === initialEntryId)
+    const fromLink = Boolean(open && (
+      (initialEntryId && open.id === initialEntryId)
+      || (initialRunId && !initialEntryId && open.workflowRunId === initialRunId)
+    ))
     setOpen(null)
     if (fromLink) onEntryClosed?.()
   }

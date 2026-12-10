@@ -85,15 +85,14 @@ export default function QrScanner({ onResult, onCancel, hint }: QrScannerProps) 
       // Ensure stale listeners/scans are not left active between attempts.
       await cleanupScanner();
 
-      const permissions = await BarcodeScanner.checkPermissions().catch(() => ({ camera: 'prompt' as const }));
-      const currentCameraPermission = permissions?.camera;
-
-      // Request camera permission
-      const { camera } = currentCameraPermission === 'granted' || currentCameraPermission === 'limited'
-        ? permissions
-        : await BarcodeScanner.requestPermissions();
-      if (camera !== 'granted' && camera !== 'limited') {
-        throw new Error('Camera permission denied');
+      // Explain the camera first, then the phone's own dialog (see lib/nativePermissions).
+      const { ensureAppPermission, refusedPermissionMessage } = await import('@/lib/nativePermissions');
+      const outcome = await ensureAppPermission('camera', {
+        read: async () => (await BarcodeScanner.checkPermissions().catch(() => ({ camera: 'prompt' as const }))).camera,
+        ask: async () => (await BarcodeScanner.requestPermissions()).camera,
+      });
+      if (outcome !== 'granted') {
+        throw new Error(refusedPermissionMessage('camera', outcome));
       }
 
       // Start listening for scans

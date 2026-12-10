@@ -1,9 +1,11 @@
 import { api } from '@/lib/api'
 import { APP_UPDATE_EVENT } from '@/lib/appUpdate'
 import { appHref } from '@/lib/appPath'
+import type { PermissionOutcome } from './nativePermissions'
 
 /** Matches the server channel. Importance 4 is Android HIGH: sound and a banner. */
 export const ANDROID_ALERT_CHANNEL = 'credentis_alerts'
+const NOTIFICATIONS_DECLINED_KEY = 'ldk-notifications-declined'
 
 let started = false
 let deviceToken: string | null = null
@@ -48,11 +50,20 @@ export async function registerAndroidPush(): Promise<void> {
     // The browser preview has no Android channels.
   }
 
-  let status = await PushNotifications.checkPermissions()
-  if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
-    status = await PushNotifications.requestPermissions()
+  // Asked once per phone: after a "Not now" the app does not show the sheet again at every start.
+  // The screens still say where to switch notifications on.
+  const declined = typeof localStorage !== 'undefined' && localStorage.getItem(NOTIFICATIONS_DECLINED_KEY) === '1'
+  const { ensureAppPermission } = await import('./nativePermissions')
+  const outcome: PermissionOutcome = declined
+    ? await PushNotifications.checkPermissions().then((s) => (s.receive === 'granted' ? 'granted' : 'denied'))
+    : await ensureAppPermission('notifications', {
+        read: async () => (await PushNotifications.checkPermissions()).receive,
+        ask: async () => (await PushNotifications.requestPermissions()).receive,
+      })
+  if (outcome !== 'granted') {
+    if (!declined && typeof localStorage !== 'undefined') localStorage.setItem(NOTIFICATIONS_DECLINED_KEY, '1')
+    return
   }
-  if (status.receive !== 'granted') return
 
   await PushNotifications.addListener('registration', (token) => {
     const value = token?.value?.trim()

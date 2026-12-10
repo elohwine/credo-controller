@@ -301,7 +301,7 @@ function jobAboutLine(work: unknown, place: unknown, fallback: unknown): string 
 
 function getFieldRunActionLabel(stage: string): string {
   const labels: Record<string, string> = {
-    ASSIGNED: 'Start job',
+    ASSIGNED: 'Open job',
     IN_PROGRESS: 'Add photos',
     EVIDENCE_CAPTURED: 'Waiting for the worker to close it',
     ACKNOWLEDGED: 'Waiting for payment',
@@ -1136,6 +1136,8 @@ export default function InboxPage() {
   const [filter, setFilter] = useState<InboxTabKey>(initialTab);
   useEffect(() => { if (router.isReady) setFilter(initialTab); }, [router.isReady, initialTab]);
   const [attention, setAttention] = useState<InboxAttentionFilter>('all');
+  // A link from Home ("Completed") opens the Done view.
+  useEffect(() => { if (router.isReady && router.query.attention === 'done') setAttention('done'); }, [router.isReady, router.query.attention]);
   // How long finished items stay under Done. Kept on the server, per person and per inbox.
   const [doneDays, setDoneDays] = useState<number>(7);
   const [doneDaysSaving, setDoneDaysSaving] = useState(false);
@@ -1677,8 +1679,28 @@ export default function InboxPage() {
             .filter((id: any): id is string => typeof id === 'string' && id.length > 0)
         )) as string[];
 
-        if (workflowRunIds.length > 0) {
-          await Promise.all(workflowRunIds.map(async (runId) => {
+        // Jobs already in the loaded list need no request. The rest come back in one request;
+        // only a sign-in that refuses it (a pass for one job) falls back to one request per job.
+        const unknownRunIds = workflowRunIds.filter((runId) => !runStageById.has(runId));
+        for (const headers of runHeaderCandidates) {
+          const missing = unknownRunIds.filter((runId) => !runStageById.has(runId));
+          if (missing.length === 0) break;
+          try {
+            const batch = await api.get('/workflows/runs/summaries', { headers, params: { ids: missing.join(',') } });
+            for (const run of safeArray(batch.data?.runs)) {
+              const runId = normalizeRunId(run?.id);
+              if (!runId) continue;
+              const stage = String(run?.workflowStage || '').toUpperCase();
+              if (stage) runStageById.set(runId, stage);
+              runPauseById.set(runId, String(run?.pauseReason || ''));
+            }
+          } catch {
+            // Try the next sign-in, then one request per job.
+          }
+        }
+        const stillUnknown = unknownRunIds.filter((runId) => !runStageById.has(runId));
+        if (stillUnknown.length > 0) {
+          await Promise.all(stillUnknown.map(async (runId) => {
             for (const headers of runHeaderCandidates) {
               try {
                 const runRes = await api.get(`/workflows/runs/${runId}`, { headers, params: { view: 'summary' } });
@@ -2182,7 +2204,7 @@ export default function InboxPage() {
             status: 'pending' as const,
             priority: 'high' as const,
             createdAt,
-            actionLabel: stage === 'ASSIGNED' ? 'Start Job' : stage === 'IN_PROGRESS' ? 'Capture Evidence' : 'Open',
+            actionLabel: stage === 'ASSIGNED' ? 'Open job' : stage === 'IN_PROGRESS' ? 'Capture Evidence' : 'Open',
             itemType: 'workflow' as const,
             workflowRunId: workflowRunId || undefined,
             workflowStage: stage,

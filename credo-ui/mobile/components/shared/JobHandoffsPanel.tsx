@@ -348,7 +348,7 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
             ))}
           </Stack>
         ))}
-        {more.length > 0 && !openKey && (
+        {more.length > 0 && (
           <UnstyledButton onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>
             <Group gap={6} justify="space-between">
               <Text size="sm" c="blue" fw={600}>More for this job</Text>
@@ -356,29 +356,33 @@ export default function JobHandoffsPanel({ runId, refreshKey, onChanged, onHoldC
             </Group>
           </UnstyledButton>
         )}
-        <Collapse expanded={moreOpen || Boolean(openKey)}>
-        {more.map((item) =>
-          openKey === item.key ? (
-            <Paper key={item.key} p="xs" radius="sm" withBorder>
-              <Stack gap={6}>
-                <Text size="sm" fw={600}>{item.label}</Text>
-                <Text size="xs" c="dimmed">{item.description}</Text>
-                <HandoffInputs item={item} values={values} setValues={setValues} />
-                {error && <Text size="xs" c="red">{error}</Text>}
-                <Group gap="xs" grow>
-                  <Button size="sm" loading={starting} onClick={() => start(item)}>Start</Button>
-                  <Button size="sm" variant="subtle" onClick={() => { setOpenKey(null); setError(null); }}>Cancel</Button>
-                </Group>
-              </Stack>
-            </Paper>
-          ) : (
-            <Button key={item.key} size="sm" variant="light" fullWidth onClick={() => { setOpenKey(item.key); setValues({}); setError(null); }}>
-              {item.label}
-            </Button>
-          ),
-        )}
+        <Collapse expanded={moreOpen}>
+          <Stack gap={6}>
+            {more.map((item) => (
+              <Button key={item.key} radius="xl" mih={48} variant="light" fullWidth onClick={() => { setOpenKey(item.key); setValues({}); setError(null); }}>
+                {item.label}
+              </Button>
+            ))}
+          </Stack>
         </Collapse>
       </Stack>
+      {(() => {
+        const item = more.find((entry) => entry.key === openKey);
+        const close = () => { if (!starting) { setOpenKey(null); setError(null); } };
+        return (
+          <BottomSheet opened={Boolean(item)} onClose={close} title={item?.label || ''}>
+            {item && (
+              <Stack gap="sm" pb="sm">
+                <Text size="sm" c="dimmed">{item.description}</Text>
+                <HandoffInputs item={item} values={values} setValues={setValues} />
+                {error && <Text size="xs" c="red">{error}</Text>}
+                <Button radius="xl" mih={48} loading={starting} onClick={() => void start(item)}>Start</Button>
+                <Button radius="xl" variant="subtle" mih={48} disabled={starting} onClick={close}>Cancel</Button>
+              </Stack>
+            )}
+          </BottomSheet>
+        );
+      })()}
     </Paper>
   );
 }

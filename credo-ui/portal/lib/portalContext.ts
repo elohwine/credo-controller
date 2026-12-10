@@ -9,7 +9,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { notifications } from '@mantine/notifications'
 import { isOrgContextActive, type PortalContextMode } from '@/utils/portalTenant'
-import { readActiveOrganization, setPortalTaskPass, type OrganizationMembership } from '@/utils/organizationContext'
+import {
+  readActiveOrganization,
+  readOrganizationsFromCache,
+  setPortalTaskPass,
+  type OrganizationMembership,
+} from '@/utils/organizationContext'
+import { membershipOpensOrganization } from '../../shared/organizationMemberships'
 import { decodeJwtPayload } from '../../shared/jwt'
 import {
   isBoundTaskPath,
@@ -85,6 +91,19 @@ export function useRequireOrgContext(redirectTo = '/inbox'): PortalContextState 
     if (!ctx.mounted || ctx.isOrg) return
     if (hadInboxTask.current) {
       void router.replace(redirectTo)
+      return
+    }
+    // A member who is not an owner or admin cannot open the organisation from the account picker
+    // (the server refuses it). Their jobs and requests open from the Inbox, one item at a time.
+    const memberships = readOrganizationsFromCache()
+    if (memberships.length > 0 && !memberships.some((org) => membershipOpensOrganization({ role: org.role || 'member' }))) {
+      notifications.show({
+        id: 'org-context-required',
+        title: 'Open it from your Inbox',
+        message: 'Your jobs and requests open from your Inbox. Tap the item there to continue it.',
+        color: 'blue',
+      })
+      void router.replace('/inbox')
       return
     }
     notifications.show({
@@ -214,10 +233,13 @@ export function usePortalTaskGuard(enabled = true): PortalTaskContext | null {
       if (!returning) return
       returning = false
       hadTask = false
-      if (router.pathname !== '/inbox') void router.replace('/inbox')
+      if (window.location.pathname !== '/inbox') void router.replace('/inbox')
     }
+    // The address in the bar, not `router.asPath`: after a full page load (opening an item from the
+    // inbox) asPath has no query until the router is ready, and the job's own page looked like a
+    // page outside the task, which ended it and sent the worker back to switch again.
     const check = () => {
-      settle(router.asPath)
+      settle(`${window.location.pathname}${window.location.search}`)
       finish()
     }
     const expire = () => {
@@ -232,7 +254,7 @@ export function usePortalTaskGuard(enabled = true): PortalTaskContext | null {
         sync()
       } else check()
     }
-    if (router.pathname !== '/inbox' || getPortalTask()?.target) check()
+    if (window.location.pathname !== '/inbox' || getPortalTask()?.target) check()
     router.events.on('routeChangeStart', settle)
     router.events.on('routeChangeComplete', finish)
     router.events.on('routeChangeError', finish)

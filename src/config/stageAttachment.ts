@@ -321,8 +321,20 @@ export function hasOmittedStageFiles(state: unknown): boolean {
   return stageAttachmentsOf(state).some((file) => file.fileOmitted) || omittedFilesOf(state).length > 0
 }
 
+/** Prefix of an `omittedFiles` path that points into the job's input, not its output (`view=light`). */
+const INPUT_PATH_PREFIX = 'input.'
+
+function setValueAt(root: any, path: string, value: unknown): void {
+  const keys = path.split('.')
+  const target = keys.length > 1 ? valueAt(root, keys.slice(0, -1).join('.')) : root
+  if (target && typeof target === 'object') (target as any)[keys[keys.length - 1]] = value
+}
+
 /** A refreshed list row for the open job, keeping the files already read for it. */
-export function keepLoadedStageFiles<T extends { output?: unknown }>(fresh: T, current: { output?: unknown } | null | undefined): T {
+export function keepLoadedStageFiles<T extends { output?: unknown; input?: unknown }>(
+  fresh: T,
+  current: { output?: unknown; input?: unknown } | null | undefined,
+): T {
   if (!hasOmittedStageFiles(fresh.output)) return fresh
   const loaded = new Map(
     stageAttachmentsOf(current?.output)
@@ -330,24 +342,32 @@ export function keepLoadedStageFiles<T extends { output?: unknown }>(fresh: T, c
       .map((file) => [file.id, file.fileUri]),
   )
   const omittedPaths = omittedFilesOf(fresh.output)
-  const filled = omittedPaths.filter((path) => isListInlineFile(valueAt(current?.output, path)))
+  const filled = omittedPaths.filter(
+    (path) => !path.startsWith(INPUT_PATH_PREFIX) && isListInlineFile(valueAt(current?.output, path)),
+  )
+  const filledInput = omittedPaths.filter(
+    (path) => path.startsWith(INPUT_PATH_PREFIX) && isListInlineFile(valueAt(current?.input, path.slice(INPUT_PATH_PREFIX.length))),
+  )
   const output = fresh.output as { stageAttachments?: StageAttachment[]; omittedFiles?: string[] }
   const attachments = Array.isArray(output.stageAttachments) ? output.stageAttachments : []
-  if (!attachments.some((file) => file?.fileOmitted && loaded.has(file.id)) && !filled.length) return fresh
+  if (!attachments.some((file) => file?.fileOmitted && loaded.has(file.id)) && !filled.length && !filledInput.length) return fresh
   const next: any = JSON.parse(JSON.stringify(output))
   if (attachments.length) {
     next.stageAttachments = attachments.map((file) =>
       file?.fileOmitted && loaded.has(file.id) ? { ...file, fileUri: loaded.get(file.id)!, fileOmitted: undefined } : file,
     )
   }
-  for (const path of filled) {
-    const keys = path.split('.')
-    const parent = valueAt(next, keys.slice(0, -1).join('.'))
-    const target = keys.length > 1 ? parent : next
-    if (target && typeof target === 'object') target[keys[keys.length - 1]] = valueAt(current?.output, path)
+  for (const path of filled) setValueAt(next, path, valueAt(current?.output, path))
+  let input = fresh.input
+  if (filledInput.length && input && typeof input === 'object') {
+    input = JSON.parse(JSON.stringify(input))
+    for (const path of filledInput) {
+      const at = path.slice(INPUT_PATH_PREFIX.length)
+      setValueAt(input, at, valueAt(current?.input, at))
+    }
   }
-  const left = omittedPaths.filter((path) => !filled.includes(path))
+  const left = omittedPaths.filter((path) => !filled.includes(path) && !filledInput.includes(path))
   if (left.length) next.omittedFiles = left
   else delete next.omittedFiles
-  return { ...fresh, output: next }
+  return { ...fresh, input, output: next }
 }

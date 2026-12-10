@@ -316,14 +316,49 @@ export async function refreshPortalJobTaskPass(backendUrl: string, runId: string
   return refreshed.token
 }
 
-/** True when the session is already acting as this organization. */
+/** True when the token's `exp` has passed, or passes within `skewMs`. A token without `exp` never expires here. */
+export function tokenExpired(token: string | null | undefined, skewMs = 0): boolean {
+  if (!token) return true
+  const exp = Number(decodeJwtPayload(token)?.exp)
+  if (!Number.isFinite(exp) || exp <= 0) return false
+  return exp * 1000 <= Date.now() + skewMs
+}
+
+/**
+ * Sends one job action as the organisation. A member's pass lasts 30 minutes, a job much longer:
+ * a pass about to run out, or refused with 401, is renewed for the same inbox task and run, and the
+ * action is sent once more. Owners and admins hold a full session and are sent as they are.
+ */
+export async function sendWithJobTaskPass<T>(
+  backendUrl: string,
+  runId: string,
+  send: (token: string) => Promise<T>,
+  missingTokenMessage = 'Open this job again from your inbox to continue.',
+): Promise<T> {
+  let token = getOrgScopedToken()
+  if (token && getPortalTaskPass() && tokenExpired(token, 15_000)) {
+    token = (await refreshPortalJobTaskPass(backendUrl, runId).catch(() => null)) || token
+  }
+  if (!token) throw new Error(missingTokenMessage)
+  try {
+    return await send(token)
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status
+    if (status !== 401) throw error
+    const renewed = await refreshPortalJobTaskPass(backendUrl, runId).catch(() => null)
+    if (!renewed) throw error
+    return send(renewed)
+  }
+}
+
+/** True when the session is already acting as this organization, with a token that has not run out. */
 export function isActingAsOrganization(orgTenantId: string): boolean {
   if (typeof window === 'undefined' || !orgTenantId) return false
   if (window.localStorage.getItem('credoContextMode') !== 'org') return false
   const active = readActiveOrganization()
   if (active?.orgTenantId !== orgTenantId) return false
   const orgToken = window.localStorage.getItem('credoOrgToken')
-  return Boolean(orgToken && decodeJwtPayload(orgToken)?.tenantId === orgTenantId)
+  return Boolean(orgToken && decodeJwtPayload(orgToken)?.tenantId === orgTenantId && !tokenExpired(orgToken, 15_000))
 }
 
 /** Display name for an organization the person belongs to, from the cached list. */

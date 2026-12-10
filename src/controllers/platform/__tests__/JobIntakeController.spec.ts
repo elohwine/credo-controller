@@ -29,6 +29,7 @@ describe('JobIntakeController', () => {
     `)
     db.exec(fs.readFileSync(`${process.cwd()}/migrations/129_job_intake.sql`, 'utf8'))
     db.exec(fs.readFileSync(`${process.cwd()}/migrations/180_po_qr_code.sql`, 'utf8'))
+    db.exec(fs.readFileSync(`${process.cwd()}/migrations/184_intake_files_in_store.sql`, 'utf8'))
     // 152 adds the repeat-booking key the repository writes.
     db.exec(
       'ALTER TABLE job_intakes ADD COLUMN dedupe_key TEXT; ALTER TABLE job_intakes ADD COLUMN duplicate_of TEXT; ALTER TABLE job_intakes ADD COLUMN source_conversation_id TEXT;',
@@ -177,7 +178,7 @@ describe('JobIntakeController', () => {
     expect(controller.list(requestFor('org-a', 'dispatcher-a', 'dispatcher')).items).toEqual([])
   })
 
-  it('lets only the assigned worker or an intake manager download source documents', () => {
+  it('lets only the assigned worker or an intake manager download source documents', async () => {
     const bytes = Buffer.from('%PDF-1.4 source order')
     const intake = repository.create('org-a', 'dispatcher-a', {
       reference: 'FR-88',
@@ -204,17 +205,45 @@ describe('JobIntakeController', () => {
       .prepare('INSERT INTO org_memberships (id, user_id, org_tenant_id, role, status) VALUES (?, ?, ?, ?, ?)')
       .run('membership-cross-tenant', 'worker-a', 'org-b', 'field_worker', 'active')
 
-    expect(controller.attachment(requestFor('org-a', 'worker-a', 'field_worker'), intake.id, attachmentId))
-      .toMatchObject({
+    await expect(controller.attachment(requestFor('org-a', 'worker-a', 'field_worker'), intake.id, attachmentId))
+      .resolves.toMatchObject({
         filename: 'order.pdf',
         sha256: expect.any(String),
         dataBase64: bytes.toString('base64'),
       })
-    expect(() =>
+    await expect(
       controller.attachment(requestFor('org-a', 'worker-b', 'field_worker'), intake.id, attachmentId),
-    ).toThrow('Only the assigned field worker or an intake manager')
-    expect(() =>
+    ).rejects.toThrow('Only the assigned field worker or an intake manager')
+    await expect(
       controller.attachment(requestFor('org-b', 'worker-a', 'field_worker'), intake.id, attachmentId),
-    ).toThrow('Job intake not found')
+    ).rejects.toThrow('Job intake not found')
+  })
+
+  it('puts a PO code read before the job opened onto the job, so the close step shows the QR and the tick', () => {
+    const db = DatabaseManager.getDatabase()
+    db.exec('CREATE TABLE workflow_runs (id TEXT PRIMARY KEY, input TEXT, output TEXT)')
+    const intake = repository.create('org-a', 'dispatcher-a', {
+      reference: 'FR-90',
+      description: 'Repair the gate',
+      currency: 'USD',
+      attachments: [{
+        filename: 'order.pdf',
+        mediaType: 'application/pdf',
+        contentBase64: Buffer.from('%PDF-1.4 order').toString('base64'),
+      }],
+    })
+    const fileId = intake.attachments[0].id
+    // The code was read while the job was still opening: the run did not exist yet.
+    db.prepare('UPDATE job_intake_attachments SET qr_text = ?, qr_checked = 1 WHERE id = ?')
+      .run('https://forms.example.com/attendance/90', fileId)
+    const runInput = { jobIntakeId: intake.id, sourceAttachments: intake.attachments }
+    db.prepare('INSERT INTO workflow_runs (id, input, output) VALUES (?, ?, ?)')
+      .run('run-po', JSON.stringify(runInput), JSON.stringify({ workflowInput: runInput }))
+
+    expect(repository.syncPoCodesToRun('org-a', intake.id, 'run-po')).toBe(true)
+
+    const row = db.prepare('SELECT input, output FROM workflow_runs WHERE id = ?').get('run-po') as { input: string; output: string }
+    expect(JSON.parse(row.input).sourceAttachments[0].qrText).toBe('https://forms.example.com/attendance/90')
+    expect(JSON.parse(row.output).workflowInput.sourceAttachments[0].qrText).toBe('https://forms.example.com/attendance/90')
   })
 })

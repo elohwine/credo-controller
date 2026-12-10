@@ -37,7 +37,7 @@ import {
 import { isOrganisationJobRecord, jobClientWait } from '../../../shared/fieldJobOutcomes'
 import { assertFieldStepSucceeded } from '../../../shared/fieldEvidence'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
-import { getOrgScopedToken, readActiveOrganization, readCurrentUserId } from '@/utils/organizationContext'
+import { getOrgScopedToken, readActiveOrganization, readCurrentUserId, sendWithJobTaskPass } from '@/utils/organizationContext'
 import { enrolledJobMembers } from '@/lib/jobPeople'
 import { EnvContext } from '@/pages/_app'
 import type { TeamMember } from '../../../shared/operations/operationsApi'
@@ -160,6 +160,9 @@ const RECORD_LABEL: Record<string, string> = {
   PaymentReceiptVC: 'Payment receipt',
 }
 
+const JOB_TEAM_CACHE_MS = 60_000
+const jobTeamCache = new Map<string, { at: number; members: TeamMember[]; actors: WorkflowActorReport[] }>()
+
 interface JobCardDetailProps {
   job: any
   opened: boolean
@@ -213,34 +216,43 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     if (!opened || !backend) return
     const org = readActiveOrganization()
     const token = getOrgScopedToken()
-    setMembers([])
     setNextAssignee(null)
     if (!org?.orgTenantId || !token) {
-      setMembersError('Switch to the organization to load its team.')
+      setMembers([])
+      setMembersError(seesJobOffice(String(org?.role || '').toLowerCase()) ? 'Open the organisation to load its team.' : null)
       return
     }
+    // One team read serves every job opened in the next minute; Try again reads it fresh.
+    const cacheKey = `${backend}|${org.orgTenantId}|${readCurrentUserId()}`
+    const cached = jobTeamCache.get(cacheKey)
+    if (cached && membersRetry === 0 && Date.now() - cached.at < JOB_TEAM_CACHE_MS) {
+      setMembers(cached.members)
+      setActorReports(cached.actors)
+      setMembersError(null)
+      return
+    }
+    setMembers([])
     let active = true
     setMembersLoading(true)
     setMembersError(null)
-    axios
-      .get(`${backend}/api/organizations/${encodeURIComponent(org.orgTenantId)}/workflows/actors`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then((res) => {
-        if (active) setActorReports(Array.isArray(res.data?.workflows) ? res.data.workflows : [])
-      })
-      .catch(() => {
-        if (active) setActorReports([])
-      })
-    axios
-      .get<TeamMember[]>(`${backend}/api/organizations/${encodeURIComponent(org.orgTenantId)}/members`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then((res) => {
-        if (active) setMembers(enrolledJobMembers(res.data))
-      })
-      .catch(() => {
-        if (active) setMembersError('Could not load the team. Try again.')
+    const headers = { Authorization: `Bearer ${token}` }
+    const orgPath = `${backend}/api/organizations/${encodeURIComponent(org.orgTenantId)}`
+    const actorsRead = axios
+      .get(`${orgPath}/workflows/actors`, { headers })
+      .then((res) => (Array.isArray(res.data?.workflows) ? res.data.workflows as WorkflowActorReport[] : []))
+      .catch(() => null)
+    const membersRead = axios
+      .get<TeamMember[]>(`${orgPath}/members`, { headers })
+      .then((res) => enrolledJobMembers(res.data))
+      .catch(() => null)
+    Promise.all([actorsRead, membersRead])
+      .then(([actors, team]) => {
+        if (!active) return
+        setActorReports(actors || [])
+        if (team) setMembers(team)
+        if (team && actors) jobTeamCache.set(cacheKey, { at: Date.now(), members: team, actors })
+        // Only the office acts on the team list; a worker sees the job without it.
+        if (!team) setMembersError(seesJobOffice(String(org.role || '').toLowerCase()) ? 'Could not load the team. Try again.' : null)
       })
       .finally(() => {
         if (active) setMembersLoading(false)
@@ -357,20 +369,21 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       offerId: info?.offerId ? String(info.offerId) : undefined,
     }))
 
+  // Every job action goes out as the organisation; a member's 30-minute pass is renewed for this job when it runs out.
+  const asOrg = <T,>(send: (token: string) => Promise<T>) => sendWithJobTaskPass(backend, String(job?.id || ''), send)
+
   // The worker ticks that they completed the contractor attendance report before they close the job.
   const attendanceReport = attendanceReportOf(state, input)
   const handleAttendanceTick = async (done: boolean, closeAfter = false) => {
     if (!job?.id) return
     setAttendanceBusy(true)
     setActionError(null)
-    const token = getOrgScopedToken() || getPreferredTenantToken()
     try {
-      if (!token) throw new Error('Switch to the organization before ticking the attendance report.')
-      const { data } = await axios.post(
+      const { data } = await asOrg((token) => axios.post(
         `${backend}/workflows/runs/${job.id}/attendance-report`,
         { done },
         { headers: { Authorization: `Bearer ${token}` } },
-      )
+      ))
       if (data?.error) throw new Error(String(data.error))
       onRefresh()
       // Ticking is the last thing before the staff card: it opens at once, so the flow carries on.
@@ -397,18 +410,12 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     }
     setSubmitting(true)
     setActionError(null)
-    const token = getOrgScopedToken() || getPreferredTenantToken()
-    if (!token) {
-      setSubmitting(false)
-      setActionError('Switch to the organization before closing this job.')
-      return
-    }
     try {
-      const { data } = await axios.post(
+      const { data } = await asOrg((token) => axios.post(
         `${backend}/workflows/runs/${job.id}/close`,
         {},
         { headers: { Authorization: `Bearer ${token}` } },
-      )
+      ))
       if (data?.error) throw new Error(String(data.error))
       onRefresh()
       if (data?.needsStaffCard) void openProof('acknowledgement')
@@ -421,13 +428,10 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   const resumeWithOrgToken = async (payload: Record<string, unknown>) => {
     setActionError(null)
-    const credoBackend = backend
-    const token = getOrgScopedToken() || getPreferredTenantToken()
-    if (!token) throw new Error('Switch to the organization before recording this step')
     try {
-      const { data } = await axios.post(`${credoBackend}/workflows/runs/${job.id}/resume`, payload, {
+      const { data } = await asOrg((token) => axios.post(`${backend}/workflows/runs/${job.id}/resume`, payload, {
         headers: { Authorization: `Bearer ${token}` },
-      })
+      }))
       assertFieldStepSucceeded(data)
     } catch (error: any) {
       const message = error?.response?.data?.error || error?.message || 'Step could not be recorded'
@@ -441,20 +445,14 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const handleRetry = async () => {
     setSubmitting(true)
     setActionError(null)
-    const credoBackend = backend
-    const token = getOrgScopedToken() || getPreferredTenantToken()
-    if (!token) {
-      setSubmitting(false)
-      return
-    }
     try {
-      const { data } = await axios.post(
-        `${credoBackend}/workflows/runs/${job.id}/retry`,
+      const { data } = await asOrg((token) => axios.post(
+        `${backend}/workflows/runs/${job.id}/retry`,
         {},
         {
           headers: { Authorization: `Bearer ${token}` },
         },
-      )
+      ))
       if (data?.error) throw new Error(String(data.error))
       feedback.success('The job carried on from where it stopped.', { title: 'Job resumed' })
     } catch (error: any) {
@@ -498,10 +496,8 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   // Sign-off and payout: prove from the wallet first, then the server moves the job.
   const openProof = async (stage: ProofStage) => {
-    const credoBackend = backend
-    const token = getOrgScopedToken() || getPreferredTenantToken()
-    if (!token) {
-      feedback.warn('This step is done as the organization.', { title: 'Switch to the organization' })
+    if (!getOrgScopedToken()) {
+      feedback.warn('Open this job again from your inbox to continue.', { title: 'Open the job from your inbox' })
       return
     }
     setProofStage(stage)
@@ -509,13 +505,13 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     setProofError(null)
     setProofCreating(true)
     try {
-      const { data } = await axios.post(
-        `${credoBackend}/workflows/runs/${job.id}/proof/request`,
+      const { data } = await asOrg((token) => axios.post(
+        `${backend}/workflows/runs/${job.id}/proof/request`,
         { stage },
         {
           headers: { Authorization: `Bearer ${token}` },
         },
-      )
+      ))
       if (data?.error) throw new Error(String(data.error))
       setProofRequest({
         requestId: String(data.requestId),

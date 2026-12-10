@@ -20,6 +20,13 @@ export async function sha256Hex(dataUrl: string): Promise<string> {
  */
 export async function captureLivePhotoDataUrl(): Promise<string> {
   const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera')
+  const { ensureAppPermission, refusedPermissionMessage } = await import('./nativePermissions')
+  // The camera is explained before the phone's own dialog; a refusal is said in words.
+  const outcome = await ensureAppPermission('camera', {
+    read: async () => (await Camera.checkPermissions()).camera,
+    ask: async () => (await Camera.requestPermissions({ permissions: ['camera'] })).camera,
+  })
+  if (outcome !== 'granted') throw new Error(refusedPermissionMessage('camera', outcome))
   const photo = await Camera.getPhoto({
     // 1600 px on the long side, kept sharp enough that the time and place stamped on it stay readable.
     quality: 85,
@@ -38,8 +45,11 @@ export async function captureLivePhotoDataUrl(): Promise<string> {
 /** Writes the time, and the location when the phone shares it, onto the photo itself. */
 export async function stampPhotoDataUrl(dataUrl: string): Promise<string> {
   if (typeof document === 'undefined') return dataUrl
+  const { ensureLocationPermission } = await import('./nativePermissions')
+  // A refused location leaves the place off the photo; the photo itself is still kept.
+  const locationAllowed = (await ensureLocationPermission()) === 'granted'
   const place = await new Promise<string>((resolve) => {
-    if (!navigator.geolocation) {
+    if (!locationAllowed || !navigator.geolocation) {
       resolve('')
       return
     }

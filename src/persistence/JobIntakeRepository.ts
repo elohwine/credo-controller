@@ -6,11 +6,23 @@ import { intakeDedupeKey, operationsRegisterService } from '../services/Operatio
 import { JOB_FILE_LIMITS, jobFileType } from '../services/integrations/jobEmailContent'
 import { isPdfFile, readPdfQr } from '../services/integrations/poQrReader'
 import { mailSubjectBare } from '../services/integrations/jobEmailParser'
+import { getFile } from '../services/storage/FileStore'
 
 import { normalizeStoreNumber } from './ContactRepository'
 import { DatabaseManager } from './DatabaseManager'
 
 export type JobIntakeStatus = 'pending' | 'assigning' | 'assigned'
+
+/**
+ * The bytes of a job's PO or email file, wherever they are kept: in the row, or in the file store
+ * once moved there (migration 184 leaves an empty `content` and the `storage_key`). Null when the
+ * store does not have it.
+ */
+export async function intakeFileBytes(row: { content?: Buffer | Uint8Array | null; storageKey?: string | null }): Promise<Buffer | null> {
+  if (row.content && row.content.length) return Buffer.from(row.content)
+  if (!row.storageKey) return null
+  return (await getFile(row.storageKey))?.bytes ?? null
+}
 
 export interface JobIntakeAttachmentInput {
   filename: string
@@ -227,23 +239,61 @@ export class JobIntakeRepository {
         db.prepare(`UPDATE job_intake_attachments SET qr_checked = 1 WHERE id = ?`).run(row.id)
         continue
       }
-      const content = db.prepare(`SELECT content FROM job_intake_attachments WHERE id = ?`).get(row.id) as
-        | { content: Buffer }
+      const file = db.prepare(`SELECT content, storage_key AS storageKey FROM job_intake_attachments WHERE id = ?`).get(row.id) as
+        | { content: Buffer; storageKey: string | null }
         | undefined
-      const text = content ? await readPdfQr(Buffer.from(content.content)) : undefined
+      const bytes = file ? await intakeFileBytes(file).catch(() => null) : null
+      // A stored file the store cannot give back right now is looked at on the next pass.
+      if (!bytes && file?.storageKey) continue
+      const text = bytes ? await readPdfQr(bytes) : undefined
       if (text === null) continue
       db.prepare(`UPDATE job_intake_attachments SET qr_text = ?, qr_checked = 1 WHERE id = ?`).run(text || null, row.id)
       if (text) found[row.id] = text
     }
     if (Object.keys(found).length === 0) return 0
     const intake = this.getForTenant(intakeId, tenantId)
-    this.patchRunInput(intake?.workflowRunId, (input) => {
-      const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : intake?.attachments || []
-      input.sourceAttachments = files.map((file: Record<string, any>) =>
-        file && found[file.id] ? { ...file, qrText: found[file.id] } : file,
-      )
-    })
+    if (intake?.workflowRunId) this.syncPoCodesToRun(tenantId, intakeId, intake.workflowRunId)
     return Object.keys(found).length
+  }
+
+  /**
+   * Copies any saved `qr_text` from `job_intake_attachments` onto `workflow_runs.input.sourceAttachments`
+   * and triggers `rememberPoCodes` if any PDF attachment has not yet been checked. Safe to call after
+   * `markAssigned` so an async `openQuietly` never races with `queuePoCodes`.
+   */
+  public syncPoCodesToRun(tenantId: string, intakeId: string, runId: string): boolean {
+    if (!runId) return false
+    const db = DatabaseManager.getDatabase()
+    const rows = db
+      .prepare(
+        `SELECT id, qr_text AS qrText, qr_checked AS qrChecked, filename, media_type AS mediaType
+           FROM job_intake_attachments
+          WHERE intake_id = ? AND tenant_id = ?`,
+      )
+      .all(intakeId, tenantId) as Array<{
+      id: string
+      qrText?: string | null
+      qrChecked?: number
+      filename: string
+      mediaType: string
+    }>
+    const found: Record<string, string> = {}
+    let hasUncheckedPdf = false
+    for (const row of rows) {
+      if (row.qrText && String(row.qrText).trim()) found[row.id] = String(row.qrText).trim()
+      if (!row.qrChecked && isPdfFile(row.mediaType, row.filename)) hasUncheckedPdf = true
+    }
+    if (Object.keys(found).length > 0) {
+      const intake = this.getForTenant(intakeId, tenantId)
+      this.patchRunInput(runId, (input) => {
+        const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : intake?.attachments || []
+        input.sourceAttachments = files.map((file: Record<string, any>) =>
+          file && found[file.id] ? { ...file, qrText: found[file.id] } : file,
+        )
+      })
+    }
+    if (hasUncheckedPdf) this.queuePoCodes(tenantId, intakeId)
+    return Object.keys(found).length > 0
   }
 
   /** Intakes with a file not yet looked at for its code, oldest first. For the sweep after an update. */
@@ -281,12 +331,20 @@ export class JobIntakeRepository {
     return DatabaseManager.getDatabase()
       .prepare(
         `SELECT filename, media_type AS mediaType, size_bytes AS sizeBytes, sha256,
-                content, created_at AS createdAt
+                content, storage_key AS storageKey, created_at AS createdAt
          FROM job_intake_attachments
          WHERE id = ? AND intake_id = ? AND tenant_id = ?`,
       )
       .get(attachmentId, id, tenantId) as
-      | { filename: string; mediaType: string; sizeBytes: number; sha256: string; content: Buffer; createdAt: string }
+      | {
+          filename: string
+          mediaType: string
+          sizeBytes: number
+          sha256: string
+          content: Buffer
+          storageKey: string | null
+          createdAt: string
+        }
       | undefined
   }
 

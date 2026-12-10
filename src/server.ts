@@ -262,6 +262,9 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
       if (result.moved || result.rerouted) {
         agent?.config?.logger?.info?.(`Field job close steps given to their workers: ${JSON.stringify(result)}`)
       }
+      // Jobs parked at "Worker to start" before the job started itself now start (checks permitting).
+      const started = await FieldExecutionActions.startJobsPastChecks()
+      if (started.started) agent?.config?.logger?.info?.(`Field jobs started after their checks: ${JSON.stringify(started)}`)
       // Open job cards already in inboxes get the store, PO and work they were sent without.
       const { refreshOpenFieldJobCards } = await import('./services/workflow/FieldJobCardRefresh')
       const cards = refreshOpenFieldJobCards()

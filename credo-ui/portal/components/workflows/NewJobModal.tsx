@@ -12,6 +12,7 @@ import {
   Text,
   Checkbox,
   Autocomplete,
+  Progress,
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { getOrgScopedToken, readActiveOrganization } from '@/utils/organizationContext'
@@ -85,6 +86,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
   const [loadingSetup, setLoadingSetup] = useState(false)
   const [setupError, setSetupError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [saveStatus, setSaveStatus] = useState('')
   const { api: operations } = usePortalOperations()
   const choices = useJobChoices(opened ? operations : null, {
     branches: FIELD_BRANCH_OPTIONS,
@@ -211,6 +213,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     }
     const payoutAmount = Number(form.payoutAmount)
     const headers = { Authorization: `Bearer ${token}` }
+    setSaveStatus('Creating the job…')
     setSaving(true)
     onBusyChange?.(true)
     try {
@@ -251,6 +254,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       })
       if (res.data?.error) throw new Error(String(res.data.error))
       const runId = String(res.data?.runId || '')
+      if (jobFiles.files.length) setSaveStatus('Uploading the PO and files…')
       const attached = operations
         ? await attachNewJobFiles(operations, runId, jobFiles)
         : jobFiles.files.length
@@ -306,6 +310,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       })
     } finally {
       setSaving(false)
+      setSaveStatus('')
       onBusyChange?.(false)
     }
   }
@@ -482,6 +487,12 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <Text size="xs" c="dimmed">
           The worker closes the job with their staff card. Payment is released after that by the person chosen for it under Who does what.
         </Text>
+        {saving && saveStatus && (
+          <Stack gap={4} aria-live="polite" data-testid="new-job-progress">
+            <Text size="sm">{saveStatus}</Text>
+            <Progress value={100} animated size="sm" aria-label="Saving the job" />
+          </Stack>
+        )}
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>
             Cancel
