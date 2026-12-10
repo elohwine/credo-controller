@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
+import { Badge, Button, Group, Image, Paper, Stack, Text } from '@mantine/core'
 import { IconFileText, IconPhoto } from '@tabler/icons-react'
 
 import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
@@ -7,6 +7,7 @@ import { PdfThumb, type PdfSource } from '../FileViewer'
 import { fileFromDataUrl, isPdf } from '../pdfPages'
 import { stageAttachmentsOf } from '../../../src/config/stageAttachment'
 import { openIntakeFile } from './openIntakeFile'
+import { JOB_DOCUMENT_KIND_WORDS, emailJobDocumentKind, type JobDocumentKind } from './jobDocumentKinds'
 import type { OperationsApi } from './operationsApi'
 
 export interface EmailJobFile {
@@ -20,6 +21,16 @@ export interface EmailJobFile {
 
 /** Pictures a browser can show. A HEIC or TIFF photo is a file under Documents, where it can be opened. */
 const VIEWABLE_PHOTO = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'])
+
+/** The small tonal tag on a document row. The word always shows; colour is never the only signal. */
+export function JobDocumentKindBadge({ kind }: { kind: JobDocumentKind }) {
+  const words = JOB_DOCUMENT_KIND_WORDS[kind]
+  return (
+    <Badge variant="light" color={words.color} size="sm" radius="sm" title={words.hint} style={{ flexShrink: 0 }}>
+      {words.label}
+    </Badge>
+  )
+}
 
 /** Photos that came with the email, separate from the PO and other documents. */
 export function emailJobPhotos(files: EmailJobFile[]): EmailJobFile[] {
@@ -79,6 +90,7 @@ export function EmailJobFiles({
   notify,
   show,
   surface = 'portal',
+  attendanceFileId,
 }: {
   files: EmailJobFile[]
   /** A job's email files live on the job intake. */
@@ -89,6 +101,8 @@ export function EmailJobFiles({
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   show: 'photos' | 'documents'
   surface?: 'portal' | 'phone'
+  /** The saved file the store's attendance report is, when the job recorded one. */
+  attendanceFileId?: string
 }) {
   const shown = show === 'photos' ? emailJobPhotos(files) : emailJobDocuments(files)
   const [pictures, setPictures] = useState<Record<string, string>>({})
@@ -174,7 +188,14 @@ export function EmailJobFiles({
             ) : (
               <IconFileText size={18} />
             )}
-            <Text size="sm">{file.filename || 'Document from the email'}</Text>
+            <Stack gap={2} style={{ minWidth: 0 }}>
+              <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                {file.filename || 'Document from the email'}
+              </Text>
+              <Group gap={0}>
+                <JobDocumentKindBadge kind={emailJobDocumentKind(file, attendanceFileId)} />
+              </Group>
+            </Stack>
           </Group>
           <Button
             size="sm"

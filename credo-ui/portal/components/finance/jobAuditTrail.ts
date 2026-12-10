@@ -105,6 +105,10 @@ export function auditTableRows(trail: JobAuditTrail): AuditTableRow[] {
         src: step.photos[0],
         lines: mediaLines(step),
       })),
+      // The report the store emailed opens from its own row.
+      ...(step.id === 'attendance_report'
+        ? (trail.added || []).filter((file) => file.purpose === 'attendance_report').map((file) => file.item)
+        : []),
     ],
     confirmation: step.proof
       ? `${step.proof}${step.ref ? ` · ref ${step.ref}` : ''}`
@@ -224,8 +228,11 @@ export interface JobAuditTrail {
 export interface AuditAddedFile {
   stage: string
   item: StageMediaItem
-  /** `po` the purchase order, `outside_invoice` the client invoice, `email` a file the job's email brought. */
-  purpose?: 'po' | 'outside_invoice' | 'email'
+  /**
+   * `po` the purchase order, `outside_invoice` the client invoice, `email` a file the job's email brought,
+   * `attendance_report` the contractor attendance report the store emailed back.
+   */
+  purpose?: 'po' | 'outside_invoice' | 'email' | 'attendance_report'
 }
 
 /** Office closeout at a glance: steps finished (or not needed) and the ones still to do, in order. */
@@ -431,7 +438,7 @@ export function missingPurchaseOrderWords(input: Record<string, any>, state: Rec
 }
 
 /** The files an emailed job arrived with, as items on the "Job created" step. The bytes stay with the intake. */
-function emailFileItems(input: Record<string, any>): AuditAddedFile[] {
+function emailFileItems(input: Record<string, any>, reportFileId = ''): AuditAddedFile[] {
   const intakeId = String(input.jobIntakeId || '').trim()
   const files = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : []
   if (!intakeId || files.length === 0) return []
@@ -443,14 +450,21 @@ function emailFileItems(input: Record<string, any>): AuditAddedFile[] {
       const photo = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'].includes(
         String(file.mediaType || '').toLowerCase(),
       )
+      // The store's completion email brings the attendance report. It is a document of its own, not "an attachment".
+      const report = Boolean(reportFileId) && String(file.id) === reportFileId
       return {
-        stage: 'REQUEST_CREATED',
-        purpose: 'email' as const,
+        stage: report ? 'ATTENDANCE_REPORT' : 'REQUEST_CREATED',
+        purpose: report ? ('attendance_report' as const) : ('email' as const),
         item: {
-          label: String(file.filename || (photo ? 'Photo from the email' : 'Attachment from the email')),
+          label: String(file.filename || (report ? 'Contractor attendance report' : photo ? 'Photo from the email' : 'Attachment from the email')),
           ...(photo ? { photo: true } : { record: true }),
           intakeFile: { intakeId, attachmentId: String(file.id) },
-          lines: ['Came with the email', from ? `From ${from}` : '', Number(file.sizeBytes) > 0 ? `${kb} KB` : ''].filter(Boolean),
+          lines: [
+            report ? 'Contractor attendance report' : 'Came with the email',
+            report ? 'Came with the store\'s completion email' : '',
+            from ? `From ${from}` : '',
+            Number(file.sizeBytes) > 0 ? `${kb} KB` : '',
+          ].filter(Boolean),
         },
       }
     })
@@ -970,7 +984,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     records,
     holds,
     stageChanges,
-    added: [...emailFileItems(input), ...stageAttachmentsOf(state).map((file) => addedFileItem(file, people))],
+    added: [...emailFileItems(input, String(state.attendanceReport?.attachmentId || '')), ...stageAttachmentsOf(state).map((file) => addedFileItem(file, people))],
   }
 }
 

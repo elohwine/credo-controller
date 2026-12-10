@@ -29,7 +29,7 @@
  *   MICROSOFT_GRAPH_READ_SENT (true) keep the office's replies from Sent Items on the job.
  */
 
-import { randomBytes, randomUUID } from 'crypto'
+import { createHash, randomBytes, randomUUID } from 'crypto'
 
 import { StatusException } from '../../errors'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
@@ -843,8 +843,13 @@ export class MicrosoftGraphMailIntakeService {
         if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
         if (isAttendanceReport(message)) {
           const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
+          // The report is the PDF of the email. Which saved file it is travels with the job, so
+          // Documents and the evidence pack can name it.
+          const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
+          const sha = report ? createHash('sha256').update(Buffer.from(report.contentBase64, 'base64')).digest('hex') : undefined
           await FieldExecutionActions.noteAttendanceReport(config.orgTenantId, intakeId, {
-            filename: attachments[0]?.filename || emailSubjectLine(String(message.subject || '')),
+            filename: report?.filename || emailSubjectLine(String(message.subject || '')),
+            attachmentId: sha ? jobIntakeRepository.attachmentIdBySha(config.orgTenantId, intakeId, sha) : undefined,
           })
         }
       }

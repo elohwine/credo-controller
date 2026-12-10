@@ -1,3 +1,4 @@
+import 'reflect-metadata'
 import { jest } from '@jest/globals'
 import Database from 'better-sqlite3'
 import fs from 'fs'

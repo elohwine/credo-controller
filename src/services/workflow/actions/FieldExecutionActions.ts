@@ -891,20 +891,32 @@ export class FieldExecutionActions {
   public static async noteAttendanceReport(
     orgTenantId: string,
     intakeId: string,
-    file: { filename?: string },
+    file: { filename?: string; attachmentId?: string },
   ): Promise<void> {
     const row = DatabaseManager.getDatabase()
       .prepare(`SELECT workflow_run_id AS runId FROM job_intakes WHERE id = ? AND tenant_id = ?`)
       .get(intakeId, orgTenantId) as { runId?: string } | undefined
     if (!row?.runId) return
     const run = workflowRunRepository.findRunById(row.runId)
-    if (!run || run.output?.attendanceReport?.receivedAt) return
+    if (!run) return
+    if (run.output?.attendanceReport?.receivedAt) {
+      // Already filed: a report received before the file was linked gets its file now, nothing else changes.
+      const filed = run.output.attendanceReport as Record<string, unknown>
+      if (file.attachmentId && !filed.attachmentId) {
+        workflowRunRepository.updateRun(run.id, {
+          output: { ...run.output, attendanceReport: { ...filed, attachmentId: file.attachmentId, intakeId } },
+        })
+      }
+      return
+    }
     const input = (run.input && typeof run.input === 'object' ? run.input : {}) as Record<string, any>
     const state = (run.output && typeof run.output === 'object' ? run.output : {}) as Record<string, any>
     const workflowInput = (state.workflowInput && typeof state.workflowInput === 'object' ? state.workflowInput : {}) as Record<string, any>
     const attendanceReport = {
       receivedAt: new Date().toISOString(),
       filename: file.filename || undefined,
+      attachmentId: file.attachmentId || undefined,
+      intakeId: file.attachmentId ? intakeId : undefined,
       jobRunId: run.id,
       storeNumber: String(workflowInput.storeNumber || input.storeNumber || '').trim() || undefined,
       poNumber: String(workflowInput.poNumber || workflowInput.reference || input.poNumber || input.reference || '').trim() || undefined,

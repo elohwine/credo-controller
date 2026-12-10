@@ -144,8 +144,13 @@ export function attendanceReportOf(output: unknown, input: unknown): AttendanceR
   const state = (output && typeof output === 'object' ? output : {}) as Record<string, any>
   const added = stageAttachmentsOf(state).filter((file) => file.purpose === 'po' && isPdfFile(file.mimeType, file.fileName))
   const source = (input as { sourceAttachments?: unknown } | null | undefined)?.sourceAttachments
+  // The store's attendance report comes back by email too. Its code is not the order's code.
+  const reportFileId = String(state.attendanceReport?.attachmentId || '')
   const emailed = (Array.isArray(source) ? source : []).filter(
-    (file: any) => file && isPdfFile(file.mediaType || file.mimeType, file.filename || file.fileName),
+    (file: any) =>
+      file &&
+      !(reportFileId && String(file.id || '') === reportFileId) &&
+      isPdfFile(file.mediaType || file.mimeType, file.filename || file.fileName),
   ) as Array<{ qrText?: string }>
   const files: Array<{ qrText?: string }> = [...added, ...emailed]
   const code = files.map((file) => String(file.qrText || '').trim()).find(Boolean)

@@ -300,7 +300,7 @@ import {
   workerMayAddFiles,
   type StageAttachmentPurpose,
 } from '../../../src/config/stageAttachment'
-import { EmailJobFiles, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
+import { EmailJobFiles, JobDocumentKindBadge, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../shared/operations/EmailJobFiles'
 import { AttendanceReportStep, PdfThumb, PoQrCode, ViewerFrame, type PdfSource } from '../../shared/FileViewer'
 import { openDataUrlFile } from '../../shared/fileData'
 import { fileFromDataUrl, isPdf } from '../../shared/pdfPages'
@@ -1104,6 +1104,7 @@ function JobEvidenceTabs({
                 notify={notify}
                 show="documents"
                 surface="phone"
+                attendanceFileId={String((run.output as any)?.attendanceReport?.attachmentId || '')}
               />
               {emailJobDocuments(emailFiles).length === 0 && (
                 <Text size="sm" c="dimmed" fs="italic">
@@ -1154,7 +1155,12 @@ function JobEvidenceTabs({
                       <ThemeIcon size="sm" color="green" variant="light" radius="xl">
                         <IconCheck size={12} />
                       </ThemeIcon>
-                      <Text size="sm">{record.label}</Text>
+                      <Stack gap={2} style={{ minWidth: 0 }}>
+                        <Text size="sm">{record.label}</Text>
+                        <Group gap={0}>
+                          <JobDocumentKindBadge kind="issued_record" />
+                        </Group>
+                      </Stack>
                     </Group>
                     <Text size="xs" c="dimmed">
                       {record.to ? `to: ${record.to}` : 'issued'}

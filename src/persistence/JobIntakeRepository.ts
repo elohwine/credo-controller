@@ -524,6 +524,14 @@ export class JobIntakeRepository {
     return { internetMessageId: row.internetMessageId, conversationId: row.conversationId || undefined }
   }
 
+  /** The saved file with these exact contents on this job's intake, if there is one. */
+  public attachmentIdBySha(tenantId: string, intakeId: string, sha256: string): string | undefined {
+    const row = DatabaseManager.getDatabase()
+      .prepare(`SELECT id FROM job_intake_attachments WHERE tenant_id = ? AND intake_id = ? AND sha256 = ? LIMIT 1`)
+      .get(tenantId, intakeId, sha256) as { id?: string } | undefined
+    return row?.id
+  }
+
   /**
    * Files found on an email after the job was opened. The same file (same contents) is not added twice.
    * The open job's copy of the file list is updated, so Documents and Photos see it.

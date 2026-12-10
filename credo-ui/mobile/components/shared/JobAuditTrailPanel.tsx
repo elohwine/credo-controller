@@ -76,9 +76,10 @@ export function jobPackFiles(trail: JobAuditTrail) {
         const item = file.item
         if (!item.href && !item.intakeFile) return []
         const invoice = file.stage === 'CLIENT_INVOICE' || file.purpose === 'outside_invoice'
+        const report = file.purpose === 'attendance_report'
         return [{
             name: item.label,
-            step: invoice ? 'Client invoice' : 'Attachment from the email',
+            step: invoice ? 'Client invoice' : report ? 'Contractor attendance report' : 'Attachment from the email',
             src: item.href,
             intake: item.intakeFile,
             attach: invoice || file.purpose === 'po' || (file.purpose === 'email' && /\.pdf$/i.test(item.label)),

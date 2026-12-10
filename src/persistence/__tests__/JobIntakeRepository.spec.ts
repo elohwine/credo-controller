@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { createHash } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -47,6 +48,21 @@ describe('JobIntakeRepository', () => {
     expect(repository.getForTenant(intake.id, 'org-b')).toBeUndefined()
     expect(repository.getAttachmentForTenant(intake.id, intake.attachments[0].id, 'org-b')).toBeUndefined()
     expect(repository.getAttachmentForTenant(intake.id, intake.attachments[0].id, 'org-a')?.content).toEqual(bytes)
+  })
+
+  it('finds a saved file by its contents, only for its own tenant and job', () => {
+    const intake = repository.create('org-a', 'dispatcher-a', sample())
+    const report = Buffer.from('%PDF-1.4 contractor attendance report')
+    repository.addAttachments('org-a', intake.id, [
+      { filename: 'attendance.pdf', mediaType: 'application/pdf', contentBase64: report.toString('base64') },
+    ])
+    const saved = repository.getForTenant(intake.id, 'org-a')!.attachments
+    const sha = createHash('sha256').update(report).digest('hex')
+
+    expect(repository.attachmentIdBySha('org-a', intake.id, sha)).toBe(saved[0].id)
+    expect(repository.attachmentIdBySha('org-b', intake.id, sha)).toBeUndefined()
+    expect(repository.attachmentIdBySha('org-a', 'another-job', sha)).toBeUndefined()
+    expect(repository.attachmentIdBySha('org-a', intake.id, 'f'.repeat(64))).toBeUndefined()
   })
 
   it('returns the original intake for a retried idempotency key', () => {
