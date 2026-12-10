@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { captureOrganizationSwitchContext } from '../../shared/taskContext'
+import { captureOrganizationSwitchContext, isBoundTaskPath, readInboxTask } from '../../shared/taskContext'
 import { decodeJwtPayload as decodeJwt } from '../../shared/jwt'
 import {
   membershipOpensOrganization,
@@ -281,6 +281,39 @@ export function getPortalTaskPass(): PortalTaskPass | null {
   } catch {
     return null
   }
+}
+
+/** Refresh an expired job pass only for the same active inbox task and run. */
+export async function refreshPortalJobTaskPass(backendUrl: string, runId: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !runId) return null
+
+  const pass = getPortalTaskPass()
+  const task = readInboxTask(window.localStorage)
+  const activeOrg = readActiveOrganization()
+  if (
+    !pass ||
+    pass.purpose !== 'job' ||
+    !pass.refs.includes(runId) ||
+    !task ||
+    task.orgId !== pass.orgId ||
+    !isBoundTaskPath(task, `${window.location.pathname}${window.location.search}`) ||
+    activeOrg?.orgTenantId !== pass.orgId
+  ) {
+    return null
+  }
+
+  const personalToken = getPersonalToken()
+  if (!personalToken) return null
+
+  const refreshed = await openOrganizationForTask({
+    backendUrl,
+    orgTenantId: pass.orgId,
+    orgName: activeOrg.name,
+    personalToken,
+    purpose: 'job',
+    refs: pass.refs,
+  })
+  return refreshed.token
 }
 
 /** True when the session is already acting as this organization. */

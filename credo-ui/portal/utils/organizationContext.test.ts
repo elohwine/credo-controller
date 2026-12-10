@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import axios from 'axios'
 
-import { switchOrganizationContext } from './organizationContext'
+import { getPortalTaskPass, refreshPortalJobTaskPass, switchOrganizationContext } from './organizationContext'
+
+const PERSONAL_TOKEN = `header.${Buffer.from(JSON.stringify({ tenantId: 'user-a' })).toString('base64')}.signature`
 
 let storage: Storage
 
@@ -21,7 +23,7 @@ beforeEach(() => {
       values.set(key, value)
     },
   }
-  storage.setItem('walletToken', 'holder')
+  storage.setItem('walletToken', PERSONAL_TOKEN)
   storage.setItem('credoContextMode', 'personal')
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -39,7 +41,7 @@ describe('organisation switch response ownership', () => {
     switchOrganizationContext({
       backendUrl: 'http://localhost:3000',
       orgTenantId: 'org-b',
-      personalToken: 'holder',
+      personalToken: PERSONAL_TOKEN,
     })
 
   test('applies a switch response when its initiating context remains current', async () => {
@@ -68,4 +70,70 @@ describe('organisation switch response ownership', () => {
       expect(storage.getItem('tenantToken')).toBeNull()
     },
   )
+})
+
+describe('job task-pass refresh', () => {
+  const seedTaskContext = (refs: string[]) => {
+    storage.setItem(
+      'credoActiveOrg',
+      JSON.stringify({ orgTenantId: 'org-a', name: 'Org A', role: 'field_worker' }),
+    )
+    storage.setItem('credoContextMode', 'org')
+    storage.setItem('credoOrgToken', 'expired-org-token')
+    storage.setItem(
+      'credoTaskContext',
+      JSON.stringify({
+        orgId: 'org-a',
+        returnTo: '/inbox',
+        startedAt: Date.now(),
+        target: '/finance/job-cards?runId=run-a&orgTenantId=org-a',
+      }),
+    )
+    storage.setItem(
+      'credoTaskPass',
+      JSON.stringify({ orgId: 'org-a', purpose: 'job', refs, expiresAt: new Date(Date.now() - 1000).toISOString() }),
+    )
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: storage,
+        location: {
+          pathname: '/finance/job-cards',
+          search: '?runId=run-a&orgTenantId=org-a',
+        },
+        dispatchEvent: () => true,
+      },
+    })
+  }
+
+  test('renews only the matching active job pass', async () => {
+    seedTaskContext(['run-a'])
+    jest.spyOn(axios, 'post').mockResolvedValue({
+      data: {
+        token: 'renewed-org-token',
+        orgRole: 'field_worker',
+        orgName: 'Org A',
+        taskPass: true,
+        purpose: 'job',
+        refs: ['run-a'],
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      },
+    })
+
+    await expect(refreshPortalJobTaskPass('http://localhost:3000', 'run-a')).resolves.toBe('renewed-org-token')
+    expect(axios.post).toHaveBeenCalledWith(
+      'http://localhost:3000/api/organizations/org-a/task-access',
+      { purpose: 'job', refs: ['run-a'] },
+      { headers: { Authorization: `Bearer ${PERSONAL_TOKEN}` } },
+    )
+    expect(Date.parse(getPortalTaskPass()!.expiresAt!)).toBeGreaterThan(Date.now())
+  })
+
+  test('does not renew a pass for a different run', async () => {
+    seedTaskContext(['another-run'])
+    const post = jest.spyOn(axios, 'post')
+
+    await expect(refreshPortalJobTaskPass('http://localhost:3000', 'run-a')).resolves.toBeNull()
+    expect(post).not.toHaveBeenCalled()
+  })
 })

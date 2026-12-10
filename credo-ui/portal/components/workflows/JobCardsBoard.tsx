@@ -53,7 +53,7 @@ import JobCardDetail from './JobCardDetail'
 import NewJobModal from './NewJobModal'
 import { EnvContext } from '@/pages/_app'
 import { getPreferredTenantToken } from '@/utils/portalTenant'
-import { readActiveOrganization } from '@/utils/organizationContext'
+import { readActiveOrganization, refreshPortalJobTaskPass } from '@/utils/organizationContext'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
 import { jobNumberOf, jobSpecialInstructions } from '../finance/jobAuditTrail'
 import { endPortalTask, getPortalTask } from '@/lib/portalContext'
@@ -409,14 +409,12 @@ export default function JobCardsBoard() {
       // One list request. The next sign-in is tried only when the first one is refused or fails,
       // so a refresh no longer sends the heaviest request twice.
       const responses: Array<{ rows: any[]; context: 'org' | 'personal'; error: unknown }> = []
+      const requestUrl = taskRunId
+        ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}`
+        : `${credoBackend}/workflows/runs?limit=${limit}`
       for (const { token, context } of candidates) {
         try {
-          const res = await axios.get(
-            taskRunId
-              ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}`
-              : `${credoBackend}/workflows/runs?limit=${limit}`,
-            { headers: { Authorization: `Bearer ${token}` }, timeout: 45_000 },
-          )
+          const res = await axios.get(requestUrl, { headers: { Authorization: `Bearer ${token}` }, timeout: 45_000 })
           const rows = taskRunId ? [res.data] : Array.isArray(res.data) ? res.data : []
           responses.push({
             rows: rows.map((row: any) => ({ ...row, authToken: token, authContext: context })),
@@ -425,6 +423,21 @@ export default function JobCardsBoard() {
           })
           break
         } catch (error) {
+          if (taskRunId && context === 'org' && axios.isAxiosError(error) && error.response?.status === 401) {
+            const refreshedToken = await refreshPortalJobTaskPass(credoBackend, taskRunId)
+            if (refreshedToken) {
+              const res = await axios.get(requestUrl, {
+                headers: { Authorization: `Bearer ${refreshedToken}` },
+                timeout: 45_000,
+              })
+              responses.push({
+                rows: [{ ...res.data, authToken: refreshedToken, authContext: 'org' }],
+                context: 'org',
+                error: undefined,
+              })
+              break
+            }
+          }
           if (taskRunId) throw error
           responses.push({ rows: [], context, error })
         }
