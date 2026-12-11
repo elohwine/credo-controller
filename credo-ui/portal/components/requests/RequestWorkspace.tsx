@@ -3,8 +3,8 @@ import { EnvContext } from '@/pages/_app'
 import { feedback } from '@/lib/feedback'
 import { EmailJobFiles } from '../../../shared/operations/EmailJobFiles'
 import { operationsApi } from '../../../shared/operations/operationsApi'
-import { glowOnce } from '../../../shared/GuidedTour'
-import { jobAlertHighlight } from '../../../shared/tours'
+import { dismissHighlight, glowOnce } from '../../../shared/GuidedTour'
+import { isActionableJobAlertRow, jobAlertHighlight } from '../../../shared/tours'
 import JobDepositPanel from '@/components/requests/JobDepositPanel'
 import { milestone } from '@/components/feedback/Milestone'
 import { LottiePlayer } from '@/components/feedback/LottiePlayer'
@@ -728,10 +728,26 @@ function mapJobUpdateToRow(card: StageCardApiRow): RequestRow | null {
     updatedAt: cardActivityAt(card),
     context_json: JSON.stringify({
       source: 'job_update',
+      offerId: cardId,
+      warning,
       workflowRunId: String(card.workflowRunId || claims.workflowRunId || ''),
     }),
     workflowRequestContext: 'personal',
+    __source: 'workflow_request',
   }
+}
+
+function isJobUpdateRow(row: RequestRow | null): boolean {
+  if (!row) return false
+  const context = parseRequestContext(row) as Record<string, unknown>
+  return context.source === 'job_update' || normalizeRequestType(row) === 'workflow_update'
+}
+
+/** A read-only job completion/cancellation update (not a stuck-job warning). Never needs action. */
+function isJobUpdateNoticeRow(row: RequestRow | null): boolean {
+  if (!isJobUpdateRow(row)) return false
+  const context = parseRequestContext(row!) as Record<string, unknown>
+  return context.warning !== true
 }
 
 /**
@@ -1108,6 +1124,8 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const [detailLoading, setDetailLoading] = useState(false)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const [staleItemNotice, setStaleItemNotice] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [receiptsLoadError, setReceiptsLoadError] = useState<string | null>(null)
@@ -1232,7 +1250,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const openedNotificationItem = useRef('')
   useEffect(() => {
     const itemId = typeof router.query.item === 'string' ? router.query.item : ''
-    if (!itemId || loading || openedNotificationItem.current === itemId) return
+    if (!itemId || loading || !hasLoadedOnce || openedNotificationItem.current === itemId) return
     const row = items.find((item) => item.inboxItemId === itemId)
     if (row && isRecordOfferRow(row)) {
       // Card offers are accepted from their row, not the job drawer: bring the row into view instead.
@@ -1244,11 +1262,19 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       })
     } else if (row) {
       openedNotificationItem.current = itemId
-      setSelectedRequest(row)
+      openRequestDetails(row)
     } else {
-      setError('This inbox item is no longer available in this account. Refresh the inbox or check your records.')
+      openedNotificationItem.current = itemId
+      const isCardOfferLink = itemId.startsWith('omc-')
+      setStaleItemNotice(
+        isCardOfferLink
+          ? 'This card has already been handled or is no longer waiting in this inbox. Check your saved cards or Done.'
+          : 'This inbox item has already been handled or is no longer waiting in this inbox.',
+      )
+      const { item: _dropped, ...restQuery } = router.query
+      void router.replace({ pathname: router.pathname, query: restQuery }, undefined, { shallow: true })
     }
-  }, [router.query.item, items, loading])
+  }, [router.query.item, items, loading, hasLoadedOnce])
   useEffect(() => {
     if (!requestIdFromQuery || loading) return
     const row = items.find((item) => item.id === requestIdFromQuery)
@@ -1610,6 +1636,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       if (isCurrent()) {
         setLoading(false)
         setLoadingMore(false)
+        setHasLoadedOnce(true)
       }
     }
   }
@@ -1776,7 +1803,24 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   }
 
   const openRequestDetails = (row: RequestRow) => {
-    setSelectedRequest(row)
+    dismissHighlight()
+    if (isJobUpdateRow(row) && normalizeStatus(row.status) !== 'completed') {
+      const seen: RequestRow = { ...row, status: 'completed' }
+      setItems((prev) => prev.map((entry) => (entry.id === row.id ? seen : entry)))
+      setSelectedRequest(seen)
+      const context = parseRequestContext(row) as Record<string, unknown>
+      const offerId = String(context.offerId || row.inboxItemId || '').trim()
+      const personalToken = getPersonalToken()
+      if (offerId && personalToken && backendUrl) {
+        void axios
+          .delete(`${backendUrl}/api/wallet/credentials/offers/${encodeURIComponent(offerId)}`, {
+            headers: { Authorization: `Bearer ${personalToken}` },
+          })
+          .catch(() => {/* non-fatal: marked seen next time */})
+      }
+    } else {
+      setSelectedRequest(row)
+    }
     if (mode !== 'inbox' || !row.id || openedIds.has(row.id)) return
     const next = new Set(openedIds)
     next.add(row.id)
@@ -2366,7 +2410,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     inboxAttention({ status: normalizeStatus(row.status), isRead: openedIds.has(row.id), stillOpen: Boolean(row.nextStep) })
   // Waiting for this person's step: pinned under "Needs your action".
   const rowNeedsAction = (row: RequestRow) =>
-    !isRecordOfferRow(row) && isActionableStatus(normalizeStatus(row.status)) && rowAttentionOf(row) !== 'done'
+    !isRecordOfferRow(row) && !isJobUpdateNoticeRow(row) && isActionableStatus(normalizeStatus(row.status)) && rowAttentionOf(row) !== 'done'
   const inboxKindLabel = (row: RequestRow) => requestCategoryTab === 'all'
     ? INBOX_FLOW_SECTION_LABELS[inboxFlowSection(
       REQUEST_CATEGORY_TABS.filter((tab) => tab !== 'all' && matchesCategoryTab(row, tab)),
@@ -2374,12 +2418,22 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     )]
     : INBOX_TAB_LABELS[requestCategoryTab]
   const newInboxRows = mode === 'inbox' ? visibleItems.filter((row) => rowAttentionOf(row) === 'new') : []
-  const jobAlert = newInboxRows.find((row) => /job|practice/i.test(String(row.title || '')))
+  const jobAlert = newInboxRows.find((row) =>
+    isActionableJobAlertRow({
+      title: row.title,
+      isNew: true,
+      isRecordOffer: isRecordOfferRow(row),
+      isJobUpdate: isJobUpdateRow(row),
+      isActionableJobStep:
+        rowNeedsAction(row) &&
+        (isStageCardRow(row) || getSelectedWorkflowRouting(row).mode === 'field' || String(row.title || '').startsWith('Practice')),
+    }),
+  )
   const jobAlertPractice = String(jobAlert?.title || '').startsWith('Practice')
   useEffect(() => {
-    if (!jobAlert) return
+    if (!jobAlert || selectedRequest) return
     glowOnce(`job-alert:${jobAlert.id}`, [jobAlertHighlight(jobAlertPractice)])
-  }, [jobAlert, jobAlertPractice])
+  }, [jobAlert, jobAlertPractice, selectedRequest])
   const inboxFromLine = (row: RequestRow) => {
     const owner = ownerOrgFor(row)
     const named = (owner && organizationNameFor(owner)) || (owner && owner === orgTenantId ? orgName : '')
@@ -2393,6 +2447,10 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     return words.map((word) => word.charAt(0).toUpperCase()).join('') || 'IN'
   }
   const inboxStatusWord = (row: RequestRow) => {
+    if (isJobUpdateRow(row)) {
+      const context = parseRequestContext(row) as Record<string, unknown>
+      return context.warning === true ? 'Needs attention' : 'Done'
+    }
     const status = normalizeStatus(row.status)
     if (receivedSupplierInvoice(row)) return 'Invoice received'
     if (status === 'submitted' || status === 'draft') return 'Waiting'
@@ -2617,6 +2675,11 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         </Button>
       )}
 
+      {staleItemNotice && (
+        <Alert color="blue" variant="light" withCloseButton onClose={() => setStaleItemNotice(null)}>
+          {staleItemNotice}
+        </Alert>
+      )}
       {error && (
         <Alert icon={<IconAlertCircle size={16} />} color="red" title="Load error">
           {error}
@@ -3057,6 +3120,33 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   <Button leftSection={<IconFileText size={16} />} onClick={() => openRequestInOwnerOrg(selectedRequest)}>
                     {isDecidablePlatformRequest(selectedRequest) && !blocked ? 'Review and decide' : 'Open request'}
                   </Button>
+                </Stack>
+              )
+            })() : mode === 'inbox' && isJobUpdateRow(selectedRequest) ? (() => {
+              const context = parseRequestContext(selectedRequest) as Record<string, unknown>
+              const warning = context.warning === true
+              return (
+                <Stack gap="md">
+                  {selectedRequest.description && <Text size="sm">{selectedRequest.description}</Text>}
+                  {!warning && (
+                    <Text size="sm" c="dimmed">
+                      This job update is filed under Done. Nothing more is needed from you.
+                    </Text>
+                  )}
+                  <Group gap="sm">
+                    {selectedWorkflowRunId && warning ? (
+                      <Button leftSection={<IconFileText size={16} />} mih={48} onClick={() => openInOwnerOrg(selectedRequest, selectedRouting)}>
+                        Open job
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant={warning && selectedWorkflowRunId ? 'light' : 'filled'}
+                      mih={48}
+                      onClick={() => setSelectedRequest(null)}
+                    >
+                      Got it
+                    </Button>
+                  </Group>
                 </Stack>
               )
             })() : mode === 'inbox' && selectedRouting.mode === 'field' && selectedWorkflowRunId && (!selectedIsLegacyWorkflowItem || isStageCardRow(selectedRequest)) ? (() => {

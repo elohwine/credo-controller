@@ -16,6 +16,7 @@ const START_EVENT = 'credentis:start-tour'
 export const TOUR_STEP_EVENT = 'credentis:tour-step'
 const PENDING_KEY = 'credentisTourPending'
 const HIGHLIGHT_KEY = 'credentisHighlight'
+const DISMISS_HIGHLIGHT_EVENT = 'credentis:dismiss-highlight'
 const LAST_PAGE_KEY = 'credentisLastContentPage'
 const WAIT_FOR_PAGE_MS = 5000
 /** On the phone these sit in the bottom bar, so the words go above them, clear of the bar and the safe area. */
@@ -43,6 +44,17 @@ export function requestHighlight(steps: HighlightStep[]) {
   }
   window.dispatchEvent(new CustomEvent('credentis:highlight', { detail: steps }))
   window.dispatchEvent(new Event('credentis:tour-pending'))
+}
+
+/** Closes any active guide highlight ring and clears a queued one (e.g. when a detail sheet opens). */
+export function dismissHighlight(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.removeItem(HIGHLIGHT_KEY)
+  } catch {
+    /* ignore storage restrictions */
+  }
+  window.dispatchEvent(new Event(DISMISS_HIGHLIGHT_EVENT))
 }
 
 const GLOW_SEEN_KEY = 'credentisGlowSeen'
@@ -196,8 +208,13 @@ export function TourHost({
   const [pendingTick, setPendingTick] = useState(0)
   useEffect(() => {
     const bump = () => setPendingTick((value) => value + 1)
+    const dismiss = () => setRunning((prev) => (prev?.highlight ? null : prev))
     window.addEventListener('credentis:tour-pending', bump)
-    return () => window.removeEventListener('credentis:tour-pending', bump)
+    window.addEventListener(DISMISS_HIGHLIGHT_EVENT, dismiss)
+    return () => {
+      window.removeEventListener('credentis:tour-pending', bump)
+      window.removeEventListener(DISMISS_HIGHLIGHT_EVENT, dismiss)
+    }
   }, [])
 
   // Start a requested tour once its page has drawn at least one of the controls it points at.
@@ -251,7 +268,15 @@ export function TourHost({
       return undefined
     }
     const startedAt = Date.now()
+    const targetsSheet = steps.some((item) => item.target.includes('job-sheet') || item.target.includes('practice-job'))
     const timer = window.setInterval(() => {
+      if (!targetsSheet && blockingOverlayOpen()) {
+        if (Date.now() - startedAt >= WAIT_FOR_PAGE_MS) {
+          window.clearInterval(timer)
+          sessionStorage.removeItem(HIGHLIGHT_KEY)
+        }
+        return
+      }
       const shown = steps.filter((item) => visible(item.target))
       const card = shown.find((item) => item.target.includes('practice-card'))
       const wantsCard = steps.some((item) => item.target.includes('practice-card'))

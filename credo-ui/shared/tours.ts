@@ -279,6 +279,37 @@ export const SECTION_GLOWS: Partial<Record<TipKey, { target: string; title: stri
   },
 }
 
+/**
+ * True only when an unread inbox row is a real actionable field-job step (or practice job step)
+ * that the person opens to do a step — never a wallet card offer ("Job assignment record"),
+ * never a read-only job-completion update, and never a finished item.
+ */
+export function isActionableJobAlertRow(input: {
+  isNew: boolean
+  title?: string
+  sourceType?: string
+  isRecordOffer?: boolean
+  isJobUpdate?: boolean
+  isActionableJobStep?: boolean
+}): boolean {
+  if (!input.isNew) return false
+  if (input.isRecordOffer || input.isJobUpdate) return false
+  const src = String(input.sourceType || '').toLowerCase()
+  if (
+    src === 'workflow_vc_offer' ||
+    src === 'workflow_update' ||
+    src === 'credential_offer' ||
+    src === 'org_employee' ||
+    src === 'platform_identity'
+  ) {
+    return false
+  }
+  const title = String(input.title || '')
+  if (/^job assignment record\b/i.test(title)) return false
+  if (typeof input.isActionableJobStep === 'boolean') return input.isActionableJobStep
+  return src === 'workflow_stage_action' || /^practice\b/i.test(title)
+}
+
 /** The glow on a new job card. A practice job uses the practice card, which is already on the inbox. */
 export function jobAlertHighlight(practice: boolean): { target: string; title: string; body: string } {
   if (!practice) return GUIDE_HIGHLIGHTS.tapOpen

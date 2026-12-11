@@ -66,8 +66,8 @@ import { CARD_TARGET_ATTR, celebrateSaved } from '../../shared/cardMotion';
 import { milestone } from '@/components/feedback/Milestone';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { InboxGettingStarted } from '@/components/guides/SectionGuides';
-import { glowOnce } from '../../shared/GuidedTour';
-import { jobAlertHighlight } from '../../shared/tours';
+import { dismissHighlight, glowOnce } from '../../shared/GuidedTour';
+import { isActionableJobAlertRow, jobAlertHighlight } from '../../shared/tours';
 import BrandedDocumentView from '@/components/records/BrandedDocumentView';
 import { documentFromClaims } from '@/lib/brandedDocument';
 import { requestFamily } from '../../../src/config/requestExperience';
@@ -2824,6 +2824,7 @@ export default function InboxPage() {
   }, []);
 
   const openInboxItem = useCallback((item: InboxItemData) => {
+    dismissHighlight();
     if (item.isRead !== true) setReadState(item, true);
     // A document to sign opens on My documents, where it is read and signed.
     if (item.sourceType === 'staff_document' && item.status === 'pending') {
@@ -3819,15 +3820,24 @@ export default function InboxPage() {
     if (entry.kind !== 'item') continue;
     const item = entry.item.type === 'standalone' ? entry.item.data : entry.item.data.primaryItem;
     const title = String(item.title || '');
-    if (itemAttention(item) !== 'new' || !/job|practice/i.test(title)) continue;
+    const actionable = isActionableJobAlertRow({
+      title,
+      isNew: itemAttention(item) === 'new',
+      isRecordOffer: item.itemType === 'credential_offer' || item.sourceType === 'workflow_vc_offer',
+      isJobUpdate: item.sourceType === 'workflow_update',
+      isActionableJobStep:
+        item.status === 'pending' &&
+        (item.sourceType === 'workflow_stage_action' || item.module === 'field' || title.startsWith('Practice')),
+    });
+    if (!actionable) continue;
     jobAlertKey = getInboxItemKey(item);
     jobAlertPractice = title.startsWith('Practice');
     break;
   }
   useEffect(() => {
-    if (!jobAlertKey) return;
+    if (!jobAlertKey || selectedItem) return;
     glowOnce(`job-alert:${jobAlertKey}`, [jobAlertHighlight(jobAlertPractice)]);
-  }, [jobAlertKey, jobAlertPractice]);
+  }, [jobAlertKey, jobAlertPractice, selectedItem]);
   const hiddenEntries = groupedEntries.length - shownEntries;
   const newInView = filteredItems.filter((item) => itemAttention(item) === 'new');
   const markAllRead = () => {

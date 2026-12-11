@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 
 import { stepConsentLabel } from '../credo-ui/shared/stepConsent'
-import { jobStepHighlight } from '../credo-ui/shared/tours'
+import { isActionableJobAlertRow, jobStepHighlight } from '../credo-ui/shared/tours'
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 
@@ -150,5 +150,61 @@ describe('on-site check before photos are never repeated after job starts', () =
     expect(steps).toContain('const resetStepInputs = () =>')
     expect(steps).toContain('setPhotos([]);')
     expect(steps).toMatch(/useEffect\(\(\) => \{\s*resetStepInputs\(\);\s*\}, \[pauseReason\]\)/)
+  })
+})
+
+describe('portal inbox handles workflow_update, deep-link ?item= race, and job-alert glow', () => {
+  it('mapJobUpdateToRow marks updates as workflow_request, excludes notices from Needs your action, and marks seen on open', () => {
+    const portal = read('credo-ui/portal/components/requests/RequestWorkspace.tsx')
+    const mapper = portal.split('function mapJobUpdateToRow')[1]?.split('function isJobUpdateRow')[0] || ''
+    expect(mapper).toContain("__source: 'workflow_request'")
+    expect(portal).toContain('!isJobUpdateNoticeRow(row)')
+    expect(portal).toContain('mode === \'inbox\' && isJobUpdateRow(selectedRequest)')
+    expect(portal).toContain('/api/wallet/credentials/offers/${encodeURIComponent(offerId)}')
+  })
+
+  it('deep-link ?item= waits for initial load and clears stale links cleanly without a red Load error', () => {
+    const portal = read('credo-ui/portal/components/requests/RequestWorkspace.tsx')
+    expect(portal).toContain('if (!itemId || loading || !hasLoadedOnce || openedNotificationItem.current === itemId) return')
+    expect(portal).toContain('setStaleItemNotice(')
+    expect(portal).not.toContain("setError('This inbox item is no longer available in this account. Refresh the inbox or check your records.')")
+  })
+
+  it('job-alert tour glow only targets unread actionable job steps, never wallet card offers or read-only updates', () => {
+    expect(isActionableJobAlertRow({
+      title: 'Job assignment record · PO Po-Demo07',
+      isNew: true,
+      isRecordOffer: true,
+      isActionableJobStep: false,
+    })).toBe(false)
+    expect(isActionableJobAlertRow({
+      title: 'TEST ONLY - Internal QA · Job FR-1796888117405',
+      isNew: true,
+      isJobUpdate: true,
+      isActionableJobStep: false,
+    })).toBe(false)
+    expect(isActionableJobAlertRow({
+      title: 'PO Po-Demo04: Confirm arrival',
+      isNew: true,
+      isRecordOffer: false,
+      isJobUpdate: false,
+      isActionableJobStep: true,
+    })).toBe(true)
+    expect(isActionableJobAlertRow({
+      title: 'PO Po-Demo04: Confirm arrival',
+      isNew: false,
+      isActionableJobStep: true,
+    })).toBe(false)
+  })
+
+  it('both apps suppress job-alert glow while a detail sheet is open and dismiss active highlights on item open', () => {
+    const portal = read('credo-ui/portal/components/requests/RequestWorkspace.tsx')
+    const phone = read('credo-ui/mobile/pages/inbox.tsx')
+    const tour = read('credo-ui/shared/GuidedTour.tsx')
+    expect(tour).toContain('export function dismissHighlight()')
+    expect(portal).toContain('if (!jobAlert || selectedRequest) return')
+    expect(portal).toContain('dismissHighlight()')
+    expect(phone).toContain('if (!jobAlertKey || selectedItem) return;')
+    expect(phone).toContain('dismissHighlight();')
   })
 })
