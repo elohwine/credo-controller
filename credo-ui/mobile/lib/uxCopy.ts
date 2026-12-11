@@ -1029,8 +1029,23 @@ const JOB_ENGINE_ORDER = [
   'COMPLETED',
 ]
 
+// Steps that are not in the engine order (the on-site check, receipts, review, report, invoice) take
+// the engine step they sit in, so the stepper never falls back to "Job created" as current.
+const ENGINE_FALLBACK_FOR_STEP: Record<string, string> = {
+  ARRIVAL: 'ASSIGNED',
+  BEFORE_EVIDENCE: 'ASSIGNED',
+  RECEIPTS: 'IN_PROGRESS',
+  COMPLETION_REVIEW: 'EVIDENCE_CAPTURED',
+  ATTENDANCE_REPORT: 'ACKNOWLEDGED',
+  CLIENT_INVOICE: 'ACKNOWLEDGED',
+}
+
 function jobEngineIndex(stage?: string): number {
-  return JOB_ENGINE_ORDER.indexOf(String(stage || '').toUpperCase())
+  const key = String(stage || '').toUpperCase()
+  const index = JOB_ENGINE_ORDER.indexOf(key)
+  if (index >= 0) return index
+  const fallback = ENGINE_FALLBACK_FOR_STEP[key]
+  return fallback ? JOB_ENGINE_ORDER.indexOf(fallback) : -1
 }
 
 function jobCheckpointDone(output: any, name: string): boolean {
@@ -1056,12 +1071,14 @@ export function feptStages(stage?: string, output?: any, input?: any): JobStageV
     }))
   }
   const started = idx >= jobEngineIndex('IN_PROGRESS')
+  // A concealed-work photo pause means the job is still in progress: "Job started" is the current step.
+  const concealedPending = String(output?.pauseReason || '').trim().toLowerCase() === 'await_evidence_concealed'
   const afterDone = idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
   const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone || (Boolean(output?.checksBeforeStart) && started)
   const done: Record<string, boolean> = {
     REQUEST_CREATED: idx >= jobEngineIndex('REQUEST_CREATED'),
     ASSIGNED: idx >= jobEngineIndex('ASSIGNED'),
-    IN_PROGRESS: started,
+    IN_PROGRESS: started && !concealedPending,
     ARRIVAL: jobCheckpointDone(output, 'arrival') || beforeDone,
     BEFORE_EVIDENCE: beforeDone,
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,

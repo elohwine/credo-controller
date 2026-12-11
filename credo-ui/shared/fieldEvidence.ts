@@ -64,3 +64,40 @@ export function assertFieldStepSucceeded(result: { status?: string; error?: stri
   if (result.error || result.status === 'failed')
     throw new Error(result.error || 'This job step could not be recorded.')
 }
+
+const PAST_ON_SITE_CHECK_STAGES = new Set([
+  'IN_PROGRESS',
+  'EVIDENCE_CAPTURED',
+  'COMPLETION_REVIEW',
+  'ACKNOWLEDGED',
+  'ATTENDANCE_REPORT',
+  'CLIENT_INVOICE',
+  'PAYMENT_TRIGGERED',
+  'RECEIPT_ISSUED',
+  'RECONCILED',
+  'COMPLETED',
+])
+
+/**
+ * True once a field job is past its before photos. The before photos are part of the one on-site
+ * check, taken before the job starts, so a job that has started (or holds any later photo) is never
+ * asked for them again, even when a lighter job view leaves the photo record out.
+ */
+export function beforePhotosTaken(output: any): boolean {
+  if (!output) return false
+  if (output.evidenceBefore?.evidenceHash || output.evidence?.before?.evidenceHash) return true
+  if (
+    output.evidenceAfter?.evidenceHash ||
+    output.evidence?.after?.evidenceHash ||
+    output.evidenceConcealed?.evidenceHash ||
+    output.evidence?.concealed?.evidenceHash ||
+    output.evidenceReceipt?.evidenceHash ||
+    output.evidenceReceipt?.skipped ||
+    output.evidence?.receipt?.evidenceHash
+  ) {
+    return true
+  }
+  // Jobs made with the checks first cannot start until the on-site check, photos included, is in.
+  const stage = String(output.workflowStage || '').trim().toUpperCase()
+  return Boolean(output.checksBeforeStart) && PAST_ON_SITE_CHECK_STAGES.has(stage)
+}

@@ -9,6 +9,7 @@ import {
   getWorkflowCapabilityFlags,
   visibleFocusedInboxTabs,
 } from '../credo-ui/shared/workflowCapabilities'
+import { beforePhotosTaken } from '../credo-ui/shared/fieldEvidence'
 import { buildRunningJobCards, stageKeyFromPauseReason } from '../credo-ui/shared/inbox/runningJobs'
 import { feptStages as portalFeptStages } from '../credo-ui/portal/components/finance/financeStages'
 import { feptStages as mobileFeptStages } from '../credo-ui/mobile/lib/uxCopy'
@@ -124,5 +125,63 @@ describe('Running jobs strip model (portal & phone parity)', () => {
       expect(source).toContain('defaultInboxTab')
       expect(source).toContain('/workflows/runs/summaries')
     }
+  })
+})
+
+describe('Concealed-work photo pause sits inside Job started (portal & phone parity)', () => {
+  it('maps await_evidence_concealed to Job started, not After photos', () => {
+    expect(stageKeyFromPauseReason('await_evidence_concealed', 'IN_PROGRESS')).toBe('IN_PROGRESS')
+  })
+
+  it('keeps Job started active and receipts / after photos pending while the concealed photo is due', () => {
+    const output = {
+      checksBeforeStart: true,
+      workflowStage: 'IN_PROGRESS',
+      pauseReason: 'await_evidence_concealed',
+      evidenceBefore: { evidenceHash: 'before-hash' },
+      checkpoints: { arrival: { status: 'completed' } },
+    }
+    const input = { requireConcealedWorkPhoto: true }
+    for (const [label, stages] of [
+      ['portal', portalFeptStages('IN_PROGRESS', output, input)],
+      ['phone', mobileFeptStages('IN_PROGRESS', output, input)],
+    ] as const) {
+      const byKey = Object.fromEntries(stages.map((s) => [s.key, s.status]))
+      expect({ label, active: stages.find((s) => s.status === 'active')?.key }).toEqual({
+        label,
+        active: 'IN_PROGRESS',
+      })
+      expect(byKey.BEFORE_EVIDENCE).toBe('done')
+      expect(byKey.RECEIPTS).toBe('pending')
+      expect(byKey.EVIDENCE_CAPTURED).toBe('pending')
+    }
+  })
+
+  it('marks Job started done again once the concealed photo is in and the job moves on', () => {
+    const output = {
+      checksBeforeStart: true,
+      workflowStage: 'IN_PROGRESS',
+      pauseReason: 'await_evidence_receipt',
+      evidenceBefore: { evidenceHash: 'before-hash' },
+      evidenceConcealed: { evidenceHash: 'concealed-hash' },
+    }
+    const stages = portalFeptStages('RECEIPTS', output, { requireConcealedWorkPhoto: true })
+    expect(stages.find((s) => s.key === 'IN_PROGRESS')?.status).toBe('done')
+    expect(stages.find((s) => s.status === 'active')?.key).toBe('RECEIPTS')
+  })
+})
+
+describe('Before photos are never asked for again once the job is past the on-site check', () => {
+  it('knows the before photos are taken from the photo, a later photo, or a started job', () => {
+    expect(beforePhotosTaken({ evidenceBefore: { evidenceHash: 'h' } })).toBe(true)
+    expect(beforePhotosTaken({ evidenceReceipt: { skipped: true } })).toBe(true)
+    expect(beforePhotosTaken({ checksBeforeStart: true, workflowStage: 'IN_PROGRESS' })).toBe(true)
+    expect(beforePhotosTaken({ checksBeforeStart: true, workflowStage: 'EVIDENCE_CAPTURED' })).toBe(true)
+  })
+
+  it('still asks for them before the job starts, and on an older job started before its photos', () => {
+    expect(beforePhotosTaken(undefined)).toBe(false)
+    expect(beforePhotosTaken({ checksBeforeStart: true, workflowStage: 'ASSIGNED' })).toBe(false)
+    expect(beforePhotosTaken({ workflowStage: 'IN_PROGRESS' })).toBe(false)
   })
 })

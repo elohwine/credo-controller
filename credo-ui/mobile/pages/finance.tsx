@@ -117,7 +117,7 @@ import ReceiptProofField, { receiptProofPayload, type ReceiptProof } from '@/com
 import { ClientBillingDetails } from '@/components/shared/ClientBillingDetails'
 import { ContactPickerSelect } from '@/components/shared/ContactPickerSelect'
 import { fieldJobBillingExceptions, jobClientWait } from '../../shared/fieldJobOutcomes'
-import { assertFieldStepSucceeded } from '../../shared/fieldEvidence'
+import { assertFieldStepSucceeded, beforePhotosTaken } from '../../shared/fieldEvidence'
 import {
   FINANCE_TABLE_HEADERS,
   FinanceListRows,
@@ -2010,7 +2010,7 @@ function memberSelectData(members: OrgMemberLite[], valuePrefix = ''): Array<{ v
 
 function inferNextEvidencePhase(run: any): 'before' | 'concealed' | 'after' | 'receipt' {
   const output = run?.output || {}
-  const beforeHash = output?.evidenceBefore?.evidenceHash || output?.evidence?.before?.evidenceHash
+  const beforeHash = beforePhotosTaken(output)
   const receiptDone = Boolean(
     output?.evidenceReceipt?.evidenceHash ||
       output?.evidenceReceipt?.skipped ||

@@ -39,7 +39,7 @@ import AppShellMobile from '@/components/layout/AppShellMobile'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import api, { safeArray } from '@/lib/api'
 import { getActiveOrgId, getContextMode, getUserRole, getPreferredToken, getWalletToken, getOrgToken, getTaskContext } from '@/lib/auth'
-import { assertFieldStepSucceeded, fieldEvidenceResumePayload } from '../../shared/fieldEvidence'
+import { assertFieldStepSucceeded, beforePhotosTaken, fieldEvidenceResumePayload } from '../../shared/fieldEvidence'
 import { describeAuditEvent, getFriendlyActivityActionLabel, getFriendlyActivitySummary, stepRequiredLabel, toFeptStageLabel } from '@/lib/uxCopy'
 import PersonalActivityPanel, { type PersonalActivityClient } from '@/components/shared/PersonalActivityPanel'
 import { Anchor } from '@mantine/core'
@@ -868,8 +868,7 @@ export default function ActivityPage() {
         if (reason === 'await_evidence_receipt') { setRunPhase('receipt'); return }
         if (reason === 'await_acknowledgement') { setRunPhase('acknowledgement'); return }
         if (reason === 'await_evidence_before') { setRunPhase('before'); return }
-        const beforeHash = output?.evidenceBefore?.evidenceHash || output?.evidence?.before?.evidenceHash
-        setRunPhase(beforeHash ? 'after' : 'before')
+        setRunPhase(beforePhotosTaken(output) ? 'after' : 'before')
         return
       } catch {
         // try the next session token

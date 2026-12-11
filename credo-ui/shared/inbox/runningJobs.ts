@@ -56,7 +56,9 @@ const PAUSE_TO_STAGE: Record<string, string> = {
   await_receipt: 'RECEIPTS',
   await_evidence_receipt: 'RECEIPTS',
   await_receipt_evidence: 'RECEIPTS',
-  await_evidence_concealed: 'EVIDENCE_CAPTURED',
+  // The concealed-work photo is taken during the job, before the work is covered up: it belongs to
+  // "Job started", not to "After photos".
+  await_evidence_concealed: 'IN_PROGRESS',
   await_evidence_after: 'EVIDENCE_CAPTURED',
   await_after_evidence: 'EVIDENCE_CAPTURED',
   await_evidence: 'EVIDENCE_CAPTURED',
