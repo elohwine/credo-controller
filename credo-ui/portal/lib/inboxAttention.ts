@@ -154,6 +154,12 @@ export function inboxWhenLabel(iso?: string, _now = Date.now()): string {
   return formatTxnTime(iso)
 }
 
+/** Shown when the chosen view is empty but finished items are waiting under Done. */
+export function emptyInboxHint(attention: InboxAttentionFilter, doneCount: number): string | null {
+  if (attention === 'done' || attention === 'all' || doneCount <= 0) return null
+  return doneCount === 1 ? '1 finished item is under Done.' : `${doneCount} finished items are under Done.`
+}
+
 /** Date headings for the inbox, newest first. */
 export type InboxDayKey = 'today' | 'yesterday' | 'this_week' | 'older'
 

@@ -298,6 +298,7 @@ export default function InboxItem({ item, onClick, attention, kindLabel }: Inbox
         minHeight: 104,
         width: '100%',
         opacity: expired ? 0.72 : attentionState === 'done' ? 0.8 : 1,
+        borderLeft: isNew ? '3px solid var(--mantine-color-credentis-filled)' : undefined,
       }}
       onClick={() => onClick(item)}
     >

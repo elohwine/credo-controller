@@ -3997,7 +3997,7 @@ export default function InboxPage() {
                   key={tab}
                   value={tab}
                   rightSection={count > 0 ? (
-                    <Badge size="sm" circle variant={filter === tab ? 'filled' : 'light'} color="credentis">
+                    <Badge size="sm" radius="xl" px={6} variant={filter === tab ? 'filled' : 'light'} color="credentis">
                       {count > 99 ? '99+' : count}
                     </Badge>
                   ) : undefined}

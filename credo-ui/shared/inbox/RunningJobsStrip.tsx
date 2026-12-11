@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Badge, Box, Button, Group, Paper, ScrollArea, Stack, Text } from '@mantine/core'
+import { Badge, Box, Button, Group, Paper, Progress, ScrollArea, Stack, Text } from '@mantine/core'
 import { IconCheck, IconChevronRight, IconPlayerPlay } from '@tabler/icons-react'
 import type { RunningJobCard } from './runningJobs'
 
@@ -25,122 +25,161 @@ export default function RunningJobsStrip({ jobs, onOpenJob, compact = false }: R
   const hiddenCount = Math.max(0, jobs.length - visible.length)
 
   return (
-    <Stack gap="xs" data-testid="running-jobs-strip">
-      <Group justify="space-between" align="center" gap="xs">
-        <Group gap={8} align="center">
-          <Text size="sm" fw={600}>
-            Running jobs
-          </Text>
-          <Badge size="sm" variant="light" color="credentis" radius="xl">
-            {jobs.length}
-          </Badge>
-        </Group>
-        {jobs.length > DEFAULT_VISIBLE && (
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            color="gray"
-            radius="xl"
-            onClick={() => setExpanded((current) => !current)}
-          >
-            {expanded ? 'Show fewer' : `Show all ${jobs.length}`}
-          </Button>
-        )}
-      </Group>
-
+    <Paper
+      withBorder
+      radius="md"
+      p={compact ? 'xs' : 'sm'}
+      data-testid="running-jobs-strip"
+      style={{
+        background: 'light-dark(var(--mantine-color-credentis-0), rgba(29, 107, 114, 0.08))',
+        borderColor: 'light-dark(var(--mantine-color-credentis-2), rgba(29, 107, 114, 0.35))',
+      }}
+    >
       <Stack gap="xs">
-        {visible.map((job) => {
-          const doneCount = job.stages.filter((stage) => stage.status === 'done').length
-          const totalCount = job.stages.length
-          return (
-            <Paper
-              key={job.runId}
-              withBorder
-              radius="md"
-              p={compact ? 'sm' : 'md'}
-              style={{
-                borderColor: job.needsYou ? 'var(--mantine-color-credentis-outline)' : undefined,
-              }}
+        <Group justify="space-between" align="center" gap="xs" px={2}>
+          <Group gap={8} align="center">
+            <Text size="sm" fw={600}>
+              Running jobs
+            </Text>
+            <Badge size="sm" variant="filled" color="credentis" radius="xl">
+              {jobs.length}
+            </Badge>
+          </Group>
+          {jobs.length > DEFAULT_VISIBLE && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="credentis"
+              radius="xl"
+              onClick={() => setExpanded((current) => !current)}
             >
-              <Stack gap="xs">
-                <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-                  <Box style={{ minWidth: 0, flex: 1 }}>
-                    <Text size="sm" fw={500} lineClamp={1}>
-                      {job.title}
-                    </Text>
-                    {job.subtitle && (
+              {expanded ? 'Show fewer' : `Show all ${jobs.length}`}
+            </Button>
+          )}
+        </Group>
+
+        <Stack gap="xs">
+          {visible.map((job) => {
+            const doneCount = job.stages.filter((stage) => stage.status === 'done').length
+            const totalCount = Math.max(1, job.stages.length)
+            const pct = Math.round((doneCount / totalCount) * 100)
+            return (
+              <Paper
+                key={job.runId}
+                withBorder
+                radius="md"
+                p={compact ? 'sm' : 'sm'}
+                style={{
+                  background: 'light-dark(var(--mantine-color-white), var(--mantine-color-dark-6))',
+                  borderColor: job.needsYou
+                    ? 'light-dark(var(--mantine-color-credentis-4), var(--mantine-color-credentis-7))'
+                    : 'light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4))',
+                  borderLeft: job.needsYou
+                    ? '3px solid var(--mantine-color-credentis-filled)'
+                    : undefined,
+                }}
+              >
+                <Stack gap={8}>
+                  <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+                    <Box style={{ minWidth: 0, flex: 1 }}>
+                      <Group gap={6} wrap="nowrap" align="center">
+                        <Text size="sm" fw={600} lineClamp={1}>
+                          {job.title}
+                        </Text>
+                        <Badge
+                          size="xs"
+                          variant={job.needsYou ? 'filled' : 'light'}
+                          color={job.needsYou ? 'credentis' : 'gray'}
+                          radius="xl"
+                          style={{ flexShrink: 0 }}
+                        >
+                          {job.needsYou ? 'Needs you' : `Step ${Math.min(doneCount + 1, totalCount)}/${totalCount}`}
+                        </Badge>
+                      </Group>
                       <Text size="xs" c="dimmed" lineClamp={1} mt={2}>
-                        {job.subtitle}
+                        {job.subtitle ? `${job.subtitle} · ` : ''}Next: {job.currentStageLabel}
                       </Text>
+                    </Box>
+
+                    {!compact && (
+                      <Button
+                        size="xs"
+                        radius="xl"
+                        variant={job.needsYou ? 'filled' : 'light'}
+                        color="credentis"
+                        leftSection={<IconPlayerPlay size={13} />}
+                        style={{ flexShrink: 0 }}
+                        onClick={() => onOpenJob(job)}
+                      >
+                        {job.actionLabel}
+                      </Button>
                     )}
-                  </Box>
-                  <Badge
-                    size="sm"
-                    variant={job.needsYou ? 'filled' : 'light'}
-                    color={job.needsYou ? 'credentis' : 'gray'}
-                    radius="xl"
-                    style={{ flexShrink: 0 }}
-                  >
-                    {job.needsYou ? 'Needs you' : `Step ${Math.min(doneCount + 1, totalCount)} of ${totalCount}`}
-                  </Badge>
-                </Group>
-
-                <ScrollArea type="auto" offsetScrollbars={false} scrollbarSize={4}>
-                  <Group gap={6} wrap="nowrap" py={2}>
-                    {job.stages.map((stage, index) => {
-                      const isDone = stage.status === 'done'
-                      const isActive = stage.status === 'active'
-                      return (
-                        <React.Fragment key={stage.key}>
-                          <Badge
-                            size="sm"
-                            radius="xl"
-                            variant={isActive ? 'filled' : isDone ? 'light' : 'outline'}
-                            color={isActive ? 'credentis' : isDone ? 'success' : 'gray'}
-                            leftSection={isDone ? <IconCheck size={12} /> : undefined}
-                            style={{ flexShrink: 0, textTransform: 'none', fontWeight: isActive ? 600 : 500 }}
-                          >
-                            {isActive ? `Now: ${stage.label}` : stage.label}
-                          </Badge>
-                          {index < job.stages.length - 1 && (
-                            <IconChevronRight
-                              size={12}
-                              color="var(--mantine-color-dimmed)"
-                              style={{ flexShrink: 0 }}
-                            />
-                          )}
-                        </React.Fragment>
-                      )
-                    })}
                   </Group>
-                </ScrollArea>
 
-                <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
-                  <Text size="xs" c="dimmed" lineClamp={1}>
-                    Next: {job.currentStageLabel}
-                  </Text>
-                  <Button
-                    size={compact ? 'sm' : 'xs'}
-                    radius="xl"
-                    variant={job.needsYou ? 'filled' : 'light'}
-                    color="credentis"
-                    leftSection={<IconPlayerPlay size={14} />}
-                    styles={compact ? { root: { minHeight: 48, paddingInline: 18 } } : undefined}
-                    onClick={() => onOpenJob(job)}
-                  >
-                    {job.actionLabel}
-                  </Button>
-                </Group>
-              </Stack>
-            </Paper>
-          )
-        })}
-        {hiddenCount > 0 && !expanded && (
-          <Text size="xs" c="dimmed" ta="center">
-            +{hiddenCount} more running {hiddenCount === 1 ? 'job' : 'jobs'}
-          </Text>
-        )}
+                  <Progress value={Math.max(pct, 6)} size={4} radius="xl" color="credentis" />
+
+                  <ScrollArea type="auto" offsetScrollbars={false} scrollbarSize={4}>
+                    <Group gap={4} wrap="nowrap" py={1}>
+                      {job.stages.map((stage, index) => {
+                        const isDone = stage.status === 'done'
+                        const isActive = stage.status === 'active'
+                        return (
+                          <React.Fragment key={stage.key}>
+                            <Badge
+                              size="xs"
+                              radius="xl"
+                              variant={isActive ? 'filled' : isDone ? 'light' : 'transparent'}
+                              color={isActive ? 'credentis' : isDone ? 'success' : 'gray'}
+                              leftSection={isDone ? <IconCheck size={11} /> : undefined}
+                              style={{
+                                flexShrink: 0,
+                                textTransform: 'none',
+                                fontWeight: isActive ? 600 : 500,
+                                opacity: isActive || isDone ? 1 : 0.65,
+                              }}
+                            >
+                              {stage.label}
+                            </Badge>
+                            {index < job.stages.length - 1 && (
+                              <IconChevronRight
+                                size={11}
+                                color="var(--mantine-color-dimmed)"
+                                style={{ flexShrink: 0, opacity: 0.5 }}
+                              />
+                            )}
+                          </React.Fragment>
+                        )
+                      })}
+                    </Group>
+                  </ScrollArea>
+
+                  {compact && (
+                    <Group justify="flex-end" mt={2}>
+                      <Button
+                        fullWidth
+                        size="sm"
+                        radius="xl"
+                        variant={job.needsYou ? 'filled' : 'light'}
+                        color="credentis"
+                        leftSection={<IconPlayerPlay size={15} />}
+                        styles={{ root: { minHeight: 48 } }}
+                        onClick={() => onOpenJob(job)}
+                      >
+                        {job.actionLabel}
+                      </Button>
+                    </Group>
+                  )}
+                </Stack>
+              </Paper>
+            )
+          })}
+          {hiddenCount > 0 && !expanded && (
+            <Text size="xs" c="dimmed" ta="center">
+              +{hiddenCount} more running {hiddenCount === 1 ? 'job' : 'jobs'}
+            </Text>
+          )}
+        </Stack>
       </Stack>
-    </Stack>
+    </Paper>
   )
 }

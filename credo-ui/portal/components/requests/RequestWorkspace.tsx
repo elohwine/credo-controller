@@ -38,7 +38,7 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core'
-import { IconActivity, IconAlertCircle, IconArrowRight, IconCash, IconChevronRight, IconFileText, IconHistory, IconInbox, IconListDetails, IconReceipt, IconReceipt2, IconRefresh, IconShieldCheck, IconId, IconUserHeart, IconUsers } from '@tabler/icons-react'
+import { IconActivity, IconAlertCircle, IconArrowRight, IconCash, IconCheck, IconChevronRight, IconFileText, IconHistory, IconInbox, IconListDetails, IconReceipt, IconReceipt2, IconRefresh, IconShieldCheck, IconId, IconUserHeart, IconUsers } from '@tabler/icons-react'
 import {
   getOrgScopedToken,
   getPersonalToken,
@@ -80,6 +80,7 @@ import {
 import {
   buildInboxFeed,
   buildRunningJobCards,
+  emptyInboxHint,
   inboxAttention,
   inboxFlowSection,
   INBOX_FLOW_SECTION_LABELS,
@@ -2673,15 +2674,15 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   )
 
   return (
-    <Stack gap="lg">
+    <Stack gap={mode === 'inbox' ? 'sm' : 'lg'}>
       {taskOnly && error && <Alert color="red">{error}</Alert>}
       {taskOnly && !selectedRequest && !error && <Text size="sm">Opening this request…</Text>}
-      <Stack gap="lg" style={{ display: taskOnly ? 'none' : undefined }}>
+      <Stack gap={mode === 'inbox' ? 'sm' : 'lg'} style={{ display: taskOnly ? 'none' : undefined }}>
       {mode === 'inbox' ? (
-        <Group justify="space-between" align="center">
+        <Group justify="space-between" align="center" gap="xs">
           <Box>
-            <Title order={2} data-tour="inbox">Inbox</Title>
-            <Text size="sm" c="dimmed">
+            <Title order={3} fw={600} data-tour="inbox">Inbox</Title>
+            <Text size="xs" c="dimmed">
               {attentionCounts.new > 0
                 ? `${attentionCounts.new} new`
                 : attentionCounts.opened > 0
@@ -2689,16 +2690,32 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   : 'Nothing new'}
             </Text>
           </Box>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size={48}
-            aria-label="Refresh inbox"
-            onClick={() => void loadRequests(null, false)}
-            loading={loading}
-          >
-            <IconRefresh size={20} />
-          </ActionIcon>
+          <Group gap={6} align="center">
+            {orgTenantId && (
+              <Button
+                size="xs"
+                radius="xl"
+                variant="subtle"
+                color="gray"
+                leftSection={<IconHistory size={15} />}
+                component={Link}
+                href="/requests"
+              >
+                History
+              </Button>
+            )}
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size={40}
+              radius="xl"
+              aria-label="Refresh inbox"
+              onClick={() => void loadRequests(null, false)}
+              loading={loading}
+            >
+              <IconRefresh size={18} />
+            </ActionIcon>
+          </Group>
         </Group>
       ) : (
       <Paper withBorder radius="md" p="lg">
@@ -2725,6 +2742,8 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
 
       {mode === 'inbox' ? (
         <SegmentedControl
+          fullWidth
+          radius="md"
           value={attention}
           onChange={(value) => setAttention((value as InboxAttentionFilter) || 'all')}
           data={INBOX_ATTENTION_FILTERS.map((entry) => ({
@@ -2792,6 +2811,15 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       </Card>
       )}
 
+      {mode === 'inbox' && newInboxRows.length > 0 && (
+        <Group justify="space-between" align="center" gap="xs">
+          <Text size="xs" c="dimmed">{newInboxRows.length} new {newInboxRows.length === 1 ? 'item' : 'items'}</Text>
+          <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconCheck size={12} />} onClick={() => markAllRead(newInboxRows)}>
+            Mark all read
+          </Button>
+        </Group>
+      )}
+
       {!category && (
         mode === 'inbox' ? (
           <Tabs
@@ -2808,7 +2836,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                   key={tab}
                   value={tab}
                   rightSection={focusedInboxCounts[tab] > 0 ? (
-                    <Badge size="sm" circle variant={focusedInboxTab === tab ? 'filled' : 'light'} color="credentis">
+                    <Badge size="sm" radius="xl" px={6} variant={focusedInboxTab === tab ? 'filled' : 'light'} color="credentis">
                       {focusedInboxCounts[tab] > 99 ? '99+' : focusedInboxCounts[tab]}
                     </Badge>
                   ) : undefined}
@@ -2842,11 +2870,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         )
       )}
 
-      {mode === 'inbox' && orgTenantId && (
-        <Button variant="subtle" color="gray" component={Link} href="/requests">
-          Requests history and audit
-        </Button>
-      )}
+      {mode === 'inbox' && <Divider />}
 
       {staleItemNotice && (
         <Alert color="blue" variant="light" withCloseButton onClose={() => setStaleItemNotice(null)}>
@@ -2890,18 +2914,28 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
           <Text c="dimmed" size="sm">Loading…</Text>
         ) : visibleItems.length === 0 ? (
           <Stack align="center" py="xl" gap="xs">
-            {mode === 'inbox' && attention !== 'opened' && attention !== 'done' ? <LottiePlayer kind="empty_inbox" size={110} /> : mode === 'inbox' ? <IconInbox size={40} color="var(--mantine-color-gray-4)" /> : <IconListDetails size={40} color="var(--mantine-color-gray-4)" />}
-            <Text c="dimmed">
+            {mode === 'inbox' && attention !== 'opened' && attention !== 'done' ? <LottiePlayer kind="empty_inbox" size={104} /> : mode === 'inbox' ? <IconInbox size={36} color="var(--mantine-color-gray-4)" /> : <IconListDetails size={40} color="var(--mantine-color-gray-4)" />}
+            {mode === 'inbox' && (
+              <Text fw={500} size="sm">
+                {attention === 'new' ? 'Nothing new' : attention === 'opened' ? 'Nothing opened' : attention === 'done' ? 'Nothing finished' : 'All caught up'}
+              </Text>
+            )}
+            <Text c="dimmed" size="sm" ta="center" maw={360}>
               {mode === 'inbox'
                 ? attention === 'new'
-                  ? 'Nothing new. Items you have already opened are under Opened.'
+                  ? 'Items you have already opened are under Opened. Finished ones are under Done.'
                   : attention === 'opened'
-                    ? 'Nothing you have opened is still waiting.'
+                    ? 'Open a new item and it stays here until you finish it.'
                     : attention === 'done'
-                      ? 'Nothing finished yet.'
-                      : 'All caught up. Nothing is waiting for you.'
+                      ? 'Finished steps, saved records and closed jobs show up here.'
+                      : 'Nothing is waiting for you right now.'
                 : 'No requests found for the current filters.'}
             </Text>
+            {mode === 'inbox' && emptyInboxHint(attention, attentionCounts.done) && (
+              <Button variant="light" color="credentis" size="xs" radius="xl" mt={4} onClick={() => setAttention('done')}>
+                {emptyInboxHint(attention, attentionCounts.done)} Show Done
+              </Button>
+            )}
             {mode !== 'inbox' && (
               <Anchor component={Link} href="/organization/setup" size="sm" fw={500}>
                 Open organization setup
@@ -2944,15 +2978,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
             ]}
           />
         ) : (
-          <Stack gap="sm">
-            {mode === 'inbox' && newInboxRows.length > 0 && (
-              <Group justify="space-between" align="center" gap="xs">
-                <Text size="xs" c="dimmed">{newInboxRows.length} new {newInboxRows.length === 1 ? 'item' : 'items'}</Text>
-                <Button size="compact-xs" variant="subtle" color="gray" onClick={() => markAllRead(newInboxRows)}>
-                  Mark all read
-                </Button>
-              </Group>
-            )}
+          <Stack gap="xs">
             {mode === 'inbox' && arrivals > 0 && (
               <Button
                 size="xs"
@@ -3011,6 +3037,9 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
               const inboxSurface = {
                 background: 'light-dark(var(--mantine-color-white), var(--mantine-color-dark-5))',
                 borderColor: 'light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-3))',
+                ...(mode === 'inbox' && rowAttention === 'new'
+                  ? { borderLeft: '3px solid var(--mantine-color-credentis-filled)' }
+                  : null),
               }
               const staffDocumentId = staffDocumentIdOf(row)
               if (staffDocumentId !== null) {
@@ -3072,8 +3101,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                         </Group>
                         {row.description && <Text size="xs" c={rowAttention === 'new' ? undefined : 'dimmed'} fw={rowAttention === 'new' ? 600 : undefined} mt={6} lineClamp={2}>{row.description}</Text>}
                         <Group gap={6} mt={8} wrap="wrap">
-                          <Text size="xs" c="dimmed">{entry.label || 'Cards'}</Text>
-                          <Badge size="xs" color="orange" variant="light">Waiting</Badge>
+                          <Badge size="xs" color="orange" variant="light">{isReceipt ? 'Receipt ready' : 'Card ready'}</Badge>
                           <Text size="xs" c="dimmed">Your step: {recordStep}</Text>
                         </Group>
                       </Box>
@@ -3145,8 +3173,9 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
                           </Group>
                           {detail && <Text size="xs" c={rowAttention === 'new' ? undefined : 'dimmed'} fw={rowAttention === 'new' ? 600 : undefined} mt={6} lineClamp={2}>{detail}</Text>}
                           <Group gap={6} mt={8} wrap="wrap">
-                            <Text size="xs" c="dimmed">{entry.label || INBOX_TAB_LABELS[requestCategoryTab]}</Text>
-                            <Badge size="xs" color={inboxStatusWord(row) === 'Waiting' ? 'orange' : inboxStatusWord(row) === 'Declined' ? 'red' : 'gray'} variant="light">{inboxStatusWord(row)}</Badge>
+                            <Badge size="xs" color={currentStage ? 'credentis' : inboxStatusWord(row) === 'Waiting' ? 'orange' : inboxStatusWord(row) === 'Declined' ? 'red' : 'gray'} variant="light">
+                              {rowAttention !== 'done' && currentStage?.label ? currentStage.label : inboxStatusWord(row)}
+                            </Badge>
                             {stepRequired && rowAttention !== 'done' && (
                               <Text size="xs" c="dimmed">Your step: {stepRequired}</Text>
                             )}

@@ -7,8 +7,8 @@ import { InboxGettingStarted } from '@/components/guides/SectionGuides'
 export default function PortalInboxPage() {
   return (
     <Layout title="Inbox">
-      <Container size={760} py="lg">
-        <InboxGettingStarted wrap={{ maxWidth: 720, marginBottom: 16 }} />
+      <Container size={760} py="md">
+        <InboxGettingStarted wrap={{ width: '100%', marginBottom: 12 }} />
         <RequestWorkspace mode="inbox" />
       </Container>
     </Layout>
