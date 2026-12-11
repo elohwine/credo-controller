@@ -4891,6 +4891,7 @@ export default function FinancePage() {
         async () => {
         const response = await api.get(`/workflows/runs/${encodeURIComponent(runId)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          params: { view: 'light' },
         })
         return response.data
         },
