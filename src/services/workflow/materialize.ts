@@ -84,8 +84,25 @@ function refreshIfStale(
 export function ensureExecutableWorkflow(tenantId: string, templateRef: string): WorkflowRecord | undefined {
   const existing = workflowRepository.findById(templateRef)
   if (existing && existing.tenantId === tenantId) {
-    const own = findOrgTemplate(tenantId, templateRef)
-    return own && own.id === existing.id ? refreshIfStale(existing, tenantId, own) : existing
+    const own = findOrgTemplate(tenantId, templateRef) || findOrgTemplate(tenantId, existing.category)
+    if (own) {
+      const current = (own.steps || []).map((step) => ({ action: step.action, config: step.config || {} }))
+      if (existing.provider === 'workflow-template' && !sameActions(existing.actions as any, current)) {
+        workflowRepository.save({ ...existing, actions: current })
+        return workflowRepository.findById(existing.id) || existing
+      }
+      return existing
+    }
+    const canonical = normalizeWorkflowTypeAlias(existing.category || templateRef)
+    const inMemory = getTemplateById(canonical) || getTemplateById(templateRef)
+    if (inMemory && (existing.provider === 'workflow-template' || existing.id === `${inMemory.id}-${tenantId}`)) {
+      const record = instantiateTemplate(inMemory, tenantId)
+      if (!sameActions(existing.actions as any, record.actions as any)) {
+        workflowRepository.save({ ...existing, actions: record.actions })
+        return workflowRepository.findById(existing.id) || existing
+      }
+    }
+    return existing
   }
 
   const orgTemplate = findOrgTemplate(tenantId, templateRef)

@@ -27,6 +27,7 @@ import { workflowHandoffService } from '../src/services/workflow/WorkflowHandoff
 import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/components/finance/financeStages'
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
 import { attendanceReportOf, workerMayAddFiles } from '../src/config/stageAttachment'
+import { workflowRepository } from '../src/persistence/WorkflowRepository'
 import { workflowRunRepository } from '../src/persistence/WorkflowRunRepository'
 import { WorkflowTemplateRepository } from '../src/persistence/WorkflowTemplateRepository'
 import { buildJobAuditTrail as buildPortalTrail } from '../credo-ui/portal/components/finance/jobAuditTrail'
@@ -1663,5 +1664,79 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
     })
     expect(runState(exec.runId).workflowStage).toBe('EVIDENCE_CAPTURED')
     expect(runState(exec.runId).pauseReason).toBe('await_acknowledgement')
+  })
+
+  test('combined on-site check persists before photos eagerly so legacy snapshots and re-entered captureEvidence never re-prompt for before photos', async () => {
+    // 1. Legacy actionsSnapshot where IN_PROGRESS sits BEFORE await_evidence_before.
+    const exec = await workflowService.executeWorkflow(
+      workflowId,
+      {
+        assigneeId: worker,
+        clientName: 'Legacy Snapshot Store',
+        description: 'Eager before-photo persistence',
+        amount: 0,
+        currency: 'GBP',
+        reference: 'LEGACY-SNAP-EAGER-BEFORE',
+        practice: true,
+      },
+      org.orgTenantId,
+    )
+    const run = workflowRunRepository.findRunById(exec.runId)!
+    const snap = [...(run.actionsSnapshot || [])]
+    const beforePauseIdx = snap.findIndex((s: any) => s.action === 'field.pause' && s.config?.reason === 'await_evidence_before')
+    const beforeCapIdx = snap.findIndex((s: any) => s.action === 'field.capture_evidence' && s.config?.phase === 'before')
+    const [beforePauseStep, beforeCapStep] = [snap[beforePauseIdx], snap[beforeCapIdx]]
+    const legacySnap = snap.filter((_, i) => i !== beforePauseIdx && i !== beforeCapIdx)
+    const inProgIdx = legacySnap.findIndex((s: any) => s.action === 'field.transition' && s.config?.to === 'IN_PROGRESS')
+    legacySnap.splice(inProgIdx + 1, 0, beforePauseStep, beforeCapStep)
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE workflow_runs SET actions_snapshot = ? WHERE id = ?`)
+      .run(JSON.stringify(legacySnap), exec.runId)
+
+    await workflowService.resumeWorkflow(exec.runId, { arrival: { gps: { lat: 51.5, lng: -0.1 } } })
+    expect(runState(exec.runId).pauseReason).toBe('await_site_inspection')
+
+    await workflowService.resumeWorkflow(exec.runId, {
+      siteInspection: { outcome: 'passed', accessConfirmed: true, findings: 'All clear' },
+      riskAssessment: { decision: 'safe', hazards: [], controls: 'Standard', ppeConfirmed: true, safeToProceed: true },
+      phase: 'before',
+      evidenceHash: 'sha256:eager-before-1',
+      photoUri: 'data:image/jpeg;base64,/9j/eager-before',
+      gps: { lat: 51.5, lng: -0.1 },
+    })
+
+    // Before photos were saved eagerly during on-site check, so the legacy post-start pause & capture_evidence skip straight to receipts.
+    expect(runState(exec.runId).workflowStage).toBe('IN_PROGRESS')
+    expect(runState(exec.runId).pauseReason).toBe('await_evidence_receipt')
+    expect(runState(exec.runId).evidenceBefore?.evidenceHash).toBe('sha256:eager-before-1')
+
+    // 2. Re-entering captureEvidence(phase: 'before') without evidenceHash in input returns idempotently instead of throwing WORKFLOW_PAUSE.
+    const ctx: any = {
+      runId: exec.runId,
+      tenantId: org.orgTenantId,
+      workflowId,
+      input: {},
+      state: { evidenceBefore: { evidenceHash: 'sha256:eager-before-1' } },
+    }
+    await expect(FieldExecutionActions.captureEvidence(ctx, { phase: 'before', requireGps: true })).resolves.toBeUndefined()
+
+    // 3. Stale materialized FEPT row in `workflows` (with no matching workflow_templates id) is refreshed by ensureExecutableWorkflow.
+    const staleTenant = `stale-mat-org-${Date.now()}`
+    const staleWfId = `tpl-field-execution-fept-${staleTenant}`
+    workflowRepository.save({
+      id: staleWfId,
+      tenantId: staleTenant,
+      name: 'Stale FEPT',
+      category: 'field_execution_fept',
+      provider: 'workflow-template',
+      description: 'Stale materialized FEPT',
+      inputSchema: {},
+      actions: legacySnap,
+    })
+    const refreshed = ensureExecutableWorkflow(staleTenant, staleWfId)!
+    const refBefore = refreshed.actions.findIndex((s: any) => s.action === 'field.pause' && s.config?.reason === 'await_evidence_before')
+    const refStart = refreshed.actions.findIndex((s: any) => s.action === 'field.pause' && s.config?.reason === 'await_worker_start')
+    expect(refBefore).toBeGreaterThan(-1)
+    expect(refBefore).toBeLessThan(refStart)
   })
 })

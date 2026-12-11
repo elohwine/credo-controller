@@ -616,6 +616,7 @@ export class FieldExecutionActions {
       (context.state.evidenceBefore?.evidenceHash || context.state.evidence?.before?.evidenceHash)
     ) {
       FieldExecutionActions.markStageDone(context, 'await_evidence_before')
+      if (context.runId) FieldExecutionActions.closeOnSiteCheckCards(context.runId)
       return
     }
     if (FieldExecutionActions.onSiteCheckCarries(context, String(config?.reason || ''))) {
@@ -1057,6 +1058,18 @@ export class FieldExecutionActions {
     }
   }
 
+  /** Close any open inbox stage cards for the combined on-site check (site, safety, before photos). */
+  private static closeOnSiteCheckCards(runId: string): void {
+    for (const sourceId of [
+      `${runId}:inspection`,
+      `${runId}:stage:await_site_inspection`,
+      `${runId}:stage:await_risk_assessment`,
+      `${runId}:stage:await_evidence_before`,
+    ]) {
+      FieldExecutionActions.closeStageCards(runId, sourceId)
+    }
+  }
+
   /** Close open stage cards for a run (optionally one specific card source). */
   public static closeStageCards(runId: string, sourceId?: string): void {
     try {
@@ -1138,6 +1151,22 @@ export class FieldExecutionActions {
       FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:review`)
     if (context.runId && name === 'site_inspection')
       FieldExecutionActions.closeStageCards(context.runId, `${context.runId}:inspection`)
+
+    // Combined on-site check: if the worker already submitted the before photos alongside the
+    // site/safety answers, persist them durably right now so they can never be lost if a legacy
+    // snapshot pauses or stops before the later `field.capture_evidence` step.
+    if (
+      (name === 'site_inspection' || name === 'risk_assessment') &&
+      !(context.state.evidenceBefore?.evidenceHash || context.state.evidence?.before?.evidenceHash) &&
+      context.input?._resumeData &&
+      typeof context.input._resumeData === 'object' &&
+      beforePhotosIn(context.input._resumeData)
+    ) {
+      await FieldExecutionActions.captureEvidence(context, {
+        phase: 'before',
+        requireGps: Boolean(context.input._resumeData.gps),
+      })
+    }
 
     // A passing check clears every hold still gating it. The worker's "what changed" stays on the hold.
     const holdsCleared = FieldExecutionActions.clearHolds(context.state, name, {
@@ -1940,6 +1969,15 @@ export class FieldExecutionActions {
     }
 
     if (!evidence.evidenceHash) {
+      if (
+        (phase === 'before' && existingBeforeHash) ||
+        (phase === 'after' && existingAfterHash) ||
+        (phase === 'concealed' && existingConcealedHash) ||
+        (phase === 'receipt' && (existingReceiptHash || context.state.evidenceReceipt?.skipped))
+      ) {
+        logger.debug({ runId: context.runId, phase }, 'Idempotent evidence capture: phase already recorded')
+        return
+      }
       // FEPT: pause the run so the field worker can submit photo evidence from the mobile app
       logger.info({ runId: context.runId }, 'Pausing workflow � awaiting field evidence upload')
       throw new Error('WORKFLOW_PAUSE')
@@ -1972,6 +2010,7 @@ export class FieldExecutionActions {
         evidenceHash: evidence.evidenceHash,
         photoUri: evidence.photoUri,
       }
+      if (context.runId) FieldExecutionActions.closeOnSiteCheckCards(context.runId)
     } else if (phase === 'after') {
       if (!existingBeforeHash) {
         throw new Error('Before evidence must be uploaded before after evidence')
