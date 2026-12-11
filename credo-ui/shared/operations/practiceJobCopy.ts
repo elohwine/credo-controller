@@ -4,8 +4,7 @@ export const PRACTICE_JOB_NOTICE = 'Practice job. Nothing is billed, paid or rep
 export const PRACTICE_JOB_STEPS = [
   'Start',
   'Arrive',
-  'Safety check',
-  'Before photos',
+  'On-site check (site, safety, before photos)',
   'Receipts',
   'After photos',
   'Store signature',

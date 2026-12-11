@@ -180,7 +180,7 @@ export const TOURS: TourDef[] = [
       {
         target: 'job-sheet',
         title: 'The steps on a job',
-        body: 'Say when you arrive, do the site and safety checks, take the before photos, then start the job. Add receipts and after photos, then mark it done. A practice job uses these same steps.',
+        body: 'Say when you arrive, then do the on-site check: the site, the safety check and the before photos, all before the job starts. Add receipts and after photos, then mark it done. A practice job uses these same steps.',
       },
     ],
   },
@@ -299,7 +299,7 @@ export function jobStepHighlight(input: {
 }): { target: string; title: string; body: string } | null {
   const reason = String(input.pauseReason || '').toLowerCase()
   const words: Record<string, { title: string; body: string }> = {
-    await_worker_start: { title: 'Start the job', body: 'Start it when you are ready. Arriving and the on-site check come next.' },
+    await_worker_start: { title: 'Start the job', body: 'The job starts once you have arrived and the on-site check is done.' },
     await_arrival: { title: 'Say you have arrived', body: 'Confirm you are on site, with your location or the site code.' },
     await_site_inspection: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },
     await_risk_assessment: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },

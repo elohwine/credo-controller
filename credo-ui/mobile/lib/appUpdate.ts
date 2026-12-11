@@ -47,7 +47,11 @@ export async function markAppReady(): Promise<void> {
   await CapacitorUpdater.notifyAppReady()
 }
 
-/** The install file is ahead of this phone. Screens are handled by the updater on open. */
+/**
+ * The install file is ahead of this phone. Screens are handled by the updater on open.
+ * Any newer install is offered on open, not only when the screens need it, so a phone
+ * on an older shell gets the offer by itself. Android still asks the person to confirm.
+ */
 export async function newerInstall(): Promise<MobileNativeRelease | null> {
   const { Capacitor } = await import('@capacitor/core')
   if (Capacitor.getPlatform() !== 'android') return null
@@ -60,9 +64,8 @@ export async function newerInstall(): Promise<MobileNativeRelease | null> {
   if (!response.ok) return null
   const release = (await response.json()) as MobileRelease
   const native = release?.native
-  // A newer install file is offered only when the screens will not run on this phone.
-  // Screen updates still apply by themselves and do not open this sheet.
-  if (!native?.required || !(native.versionCode > build) || !native.url || !native.sha256) return null
+  // Screen updates still apply by themselves; this only offers the install file.
+  if (!native || !(native.versionCode > build) || !native.url || !native.sha256) return null
   return native
 }
 
