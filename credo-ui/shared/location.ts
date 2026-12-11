@@ -118,7 +118,7 @@ export const browserLocationReader: LocationReader = async (request) => {
 }
 
 /**
- * Best-effort optional location read (e.g. clock-in or photo place stamp) with a hard JS timeout guard
+ * Best-effort optional location read (e.g. photo place stamp) with a hard JS timeout guard
  * so a browser or WebView that ignores the geolocation timeout can never hang the UI.
  */
 export async function readOptionalLocation(timeoutMs = 4_000): Promise<LocationFix | null> {
@@ -135,6 +135,46 @@ export async function readOptionalLocation(timeoutMs = 4_000): Promise<LocationF
       }),
       timeoutMs + 1_000,
     )
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Where the person is for clock-in / clock-out. Uses the same attempt stack as job arrival and
+ * photos (precise, then network). On a Capacitor phone it asks through Capacitor Geolocation; on
+ * the website it uses the browser. Never throws: clock-in still works when location is refused.
+ */
+export async function readClockLocation(): Promise<LocationFix | null> {
+  try {
+    const native = await readNativeClockLocation()
+    if (native) return native
+    return await readLocationFix(browserLocationReader)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Capacitor Geolocation on the phone app. Loaded by string so the website build does not need the
+ * Capacitor packages. Returns null when Capacitor is not there or permission is refused.
+ */
+async function readNativeClockLocation(): Promise<LocationFix | null> {
+  try {
+    const load = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<any>
+    const core = await load('@capacitor/core')
+    if (!core?.Capacitor?.isNativePlatform?.()) return null
+    const { Geolocation } = await load('@capacitor/geolocation')
+    const current = await Geolocation.checkPermissions()
+    const granted = current.location === 'granted' || current.coarseLocation === 'granted'
+    if (!granted) {
+      const asked = await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] })
+      if (asked.location !== 'granted' && asked.coarseLocation !== 'granted') return null
+    }
+    return await readLocationFix(async (request) => {
+      const pos = await Geolocation.getCurrentPosition(request)
+      return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+    })
   } catch {
     return null
   }

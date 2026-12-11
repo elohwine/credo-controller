@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, Stack, Text } from '@mantine/core'
+import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Stack, Text } from '@mantine/core'
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
+import { AssigneePicker } from './AssigneeSuggestions'
 import { JobScheduleFields } from './JobScheduleFields'
 import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
@@ -333,14 +334,18 @@ export function IncomingJobs({
                     />
                   </Alert>
                 )}
-                <Select
-                  size={size}
+                <AssigneePicker
+                  api={api}
+                  surface={surface}
                   label="Who goes out"
                   placeholder={workers.length ? 'Choose a worker' : 'No field workers on the team yet'}
-                  data={workers}
-                  searchable
+                  options={workers}
                   value={draft.assigneeId}
                   onChange={(value) => setDraft({ ...draft, assigneeId: value })}
+                  storeNumber={payload.storeNumber || ''}
+                  location={payload.location || ''}
+                  date={payload.scheduledDate}
+                  allowedUserIds={workers.map((worker) => worker.value)}
                 />
                 <JobScheduleFields
                   api={api}

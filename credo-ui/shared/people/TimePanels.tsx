@@ -27,11 +27,11 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-import { readOptionalLocation } from '../location'
+import { readClockLocation } from '../location'
 
-/** Where the phone is, if the person allows it. Clocking in never waits long for it. */
+/** Where the person is for clock-in. Same path as job arrival; never blocks the clock. */
 async function position(): Promise<{ lat?: number; lng?: number }> {
-  const fix = await readOptionalLocation(5_000)
+  const fix = await readClockLocation()
   return fix ? { lat: fix.lat, lng: fix.lng } : {}
 }
 
@@ -95,6 +95,25 @@ function OneClock({
   }, [api, target.orgTenantId])
   useEffect(load, [load])
 
+  // If clock-in landed without a point, try once more with the same path as arrival (no separate share button).
+  useEffect(() => {
+    if (!api || !status?.open || status.open.located !== false) return
+    let cancelled = false
+    void (async () => {
+      const where = await position()
+      if (cancelled || where.lat === undefined || where.lng === undefined) return
+      try {
+        const entry = await api.clockIn(where, target.orgTenantId)
+        if (!cancelled && entry.located) load()
+      } catch {
+        // Still optional: leave the open entry as it is.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [api, status?.open?.id, status?.open?.located, target.orgTenantId, load])
+
   const act = async (key: string, task: () => Promise<unknown>, done: string) => {
     setBusy(key)
     try {
@@ -151,28 +170,14 @@ function OneClock({
             </Button>
           )}
         </Group>
-        {status.open && status.open.located === false && (
-          <Group justify="space-between" wrap="nowrap" gap="sm">
-            <Text size="sm" c="dimmed">
-              No location was shared when you clocked in.
-            </Text>
-            <Button
-              size="xs"
-              mih={surface === 'phone' ? 48 : undefined}
-              radius="xl"
-              variant="light"
-              loading={busy === 'where'}
-              onClick={() =>
-                void act('where', async () => api.clockIn(await position(), target.orgTenantId), 'Location shared with the office.')
-              }
-            >
-              Share my location
-            </Button>
-          </Group>
-        )}
         {!status.open && (
           <Text size="xs" c="dimmed">
             Clocking in shares where you are, once, so the office can see who is close to a job. You are not tracked afterwards.
+          </Text>
+        )}
+        {status.open && status.open.located === false && (
+          <Text size="xs" c="dimmed">
+            No location yet. The office cannot tell how close you are to a job until the phone shares one.
           </Text>
         )}
         <Group justify="space-between" wrap="nowrap">

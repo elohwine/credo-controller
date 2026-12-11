@@ -8,6 +8,7 @@ import {
   failedVisitsOf,
   openFailedVisit,
 } from '../../../src/config/failedVisit'
+import { AssigneePicker } from './AssigneeSuggestions'
 import { JobScheduleFields } from './JobScheduleFields'
 import { readableDate, type OperationsApi } from './operationsApi'
 
@@ -195,13 +196,18 @@ export function FailedVisitPanel({
               onChange={(event) => setDate(event.currentTarget.value)}
             />
             {people.length > 0 && (
-              <Select<string>
-                size={size}
+              <AssigneePicker
+                api={api}
+                surface={surface}
                 label="Who goes"
-                data={people}
+                options={people}
                 value={assignee}
                 onChange={setAssignee}
-                searchable
+                storeNumber={String(input.storeNumber || '')}
+                location={String(input.location || '')}
+                date={date || undefined}
+                excludeRunId={job.id}
+                allowedUserIds={people.map((person) => person.value.replace(/^member:/, ''))}
                 comboboxProps={{ withinPortal: true, zIndex: 1000 }}
               />
             )}

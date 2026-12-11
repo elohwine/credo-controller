@@ -249,7 +249,7 @@ import {
 } from '@/lib/uxCopy'
 import JobPaymentPlanFields, { jobPaymentPlanBody } from '@/components/shared/JobPaymentPlanFields'
 import { usePhoneOperations } from '@/lib/operations'
-import { AssigneeSuggestions } from '../../shared/operations/AssigneeSuggestions'
+import { AssigneePicker } from '../../shared/operations/AssigneeSuggestions'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/operations/JobScheduleFields'
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
 import {
@@ -8983,26 +8983,18 @@ export default function FinancePage() {
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, scheduledDate: e.currentTarget.value })}
           />
 
-          <Select
-            label="Who goes out"
-            description="Only active members who completed their invitation are listed."
-            value={fieldRunForm.assigneeId}
-            onChange={(val) => setFieldRunForm({ ...fieldRunForm, assigneeId: val || 'stage-actor' })}
-            data={[stageActorOption(fieldStageActors, FIELD_WORKER_STAGE, orgMembers), ...fieldJobPeople]}
-          />
-          <AssigneeSuggestions
+          <AssigneePicker
             api={phoneOperations}
             surface="phone"
+            label="Who goes out"
+            description="Only active members who completed their invitation are listed. Ordered by who is close and free when the store or address is set."
+            value={fieldRunForm.assigneeId}
+            onChange={(val) => setFieldRunForm({ ...fieldRunForm, assigneeId: val || 'stage-actor' })}
+            options={[stageActorOption(fieldStageActors, FIELD_WORKER_STAGE, orgMembers), ...fieldJobPeople]}
             storeNumber={fieldRunForm.storeNumber}
             location={fieldRunForm.location}
             date={fieldRunForm.scheduledDate}
             allowedUserIds={fieldJobPeople.map((option) => option.value).filter((value) => !parseJobContactSelection(value))}
-            selectedUserId={
-              fieldRunForm.assigneeId === 'stage-actor' || parseJobContactSelection(fieldRunForm.assigneeId)
-                ? null
-                : fieldRunForm.assigneeId
-            }
-            onPick={(userId) => setFieldRunForm((prev) => ({ ...prev, assigneeId: userId }))}
           />
 
           <JobScheduleFields

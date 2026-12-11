@@ -129,7 +129,8 @@ describe('location for a geotagged step photo', () => {
     expect(phone).toContain('captureLivePhotoDataUrl(gps)')
     expect(stamp).toContain('known?: { lat: number; lng: number } | null')
     expect(stamp).toContain('readOptionalLocation(')
-    expect(timePanels).toContain('readOptionalLocation(')
+    expect(timePanels).toContain('readClockLocation(')
+    expect(timePanels).not.toContain('Share my location')
     // Mobile arrival uses readDeviceLocation (Capacitor on native, browser on web) and shows inline locating/error state.
     expect(phoneFinance).toContain('readDeviceLocation(')
     expect(phoneFinance).toContain('cpLocationError')

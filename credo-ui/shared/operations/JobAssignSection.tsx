@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Group, Modal, Select, Stack, Text } from '@mantine/core'
+import { Alert, Button, Card, Group, Modal, Stack, Text } from '@mantine/core'
 import { IconAlertCircle, IconUser, IconUsers } from '@tabler/icons-react'
 import { ViewerFrame } from '../FileViewer'
-import { AssigneeSuggestions } from './AssigneeSuggestions'
+import { AssigneePicker } from './AssigneeSuggestions'
 import type { OperationsApi } from './operationsApi'
 
 export const UNASSIGN_JOB_WORKER = '__unassign_job_worker__'
@@ -126,7 +126,9 @@ export function JobAssignSection({
           <Text size="sm" c="dimmed">
             {currentName ? `Now: ${currentName}` : 'Not assigned'}
           </Text>
-          <Select
+          <AssigneePicker
+            api={removingAssignment ? null : suggest?.api}
+            surface={surface}
             label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
             placeholder="Choose a team member"
             description={
@@ -136,34 +138,20 @@ export function JobAssignSection({
                   ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
                   : ASSIGN_MOVE_HELP
             }
-            data={choices}
+            note={removingAssignment ? undefined : suggest?.materialsNote}
+            options={choices}
             value={value}
             onChange={onChange}
-            searchable
-            nothingFoundMessage="No enrolled members found"
+            storeNumber={removingAssignment ? undefined : suggest?.storeNumber}
+            location={removingAssignment ? undefined : suggest?.location}
+            date={removingAssignment ? undefined : suggest?.date}
+            excludeRunId={removingAssignment ? undefined : suggest?.excludeRunId}
+            need={removingAssignment ? undefined : suggest?.need}
+            allowedUserIds={removingAssignment ? undefined : suggest?.allowedUserIds}
             disabled={Boolean(loadError) || disabled}
-            size={phone ? 'md' : 'sm'}
-            styles={phone ? { input: { minHeight: 48 } } : undefined}
+            nothingFoundMessage="No enrolled members found"
             comboboxProps={{ withinPortal: true, zIndex: 2600 }}
           />
-          {suggest && !removingAssignment && (
-            <AssigneeSuggestions
-              api={suggest.api}
-              surface={surface}
-              storeNumber={suggest.storeNumber}
-              location={suggest.location}
-              date={suggest.date}
-              excludeRunId={suggest.excludeRunId}
-              need={suggest.need}
-              note={suggest.materialsNote}
-              allowedUserIds={suggest.allowedUserIds}
-              selectedUserId={value ? value.replace(/^member:/, '') : null}
-              onPick={(userId) => {
-                const option = options.find((item) => item.value === userId || item.value === `member:${userId}`)
-                if (option) onChange(option.value)
-              }}
-            />
-          )}
           {loadError && (
             <Alert color="red" icon={<IconAlertCircle size={16} />}>
               <Text size="sm">{loadError}</Text>

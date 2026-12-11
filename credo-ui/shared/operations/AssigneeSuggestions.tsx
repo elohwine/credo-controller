@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Group, Loader, Stack, Text, UnstyledButton } from '@mantine/core'
-import { IconMapPin, IconUser } from '@tabler/icons-react'
+import { Select, Stack, Text } from '@mantine/core'
 
 import type { AssignmentSuggestion, AssignmentSuggestions, OperationsApi } from './operationsApi'
 
 const STATUS_WORD = { free: 'Free', busy: 'Busy', away: 'Away' } as const
-const STATUS_COLOR = { free: 'green', busy: 'orange', away: 'gray' } as const
-const SHOWN_FIRST = 4
 
 /** "4.2 km from the site", or why there is no distance, in plain words. */
 export function suggestionDistanceLine(item: AssignmentSuggestion): string {
@@ -21,49 +18,79 @@ export function suggestionSupportLine(item: AssignmentSuggestion): string {
   return [suggestionDistanceLine(item), ...reasons, item.skillMatch ? 'Has the skill' : ''].filter(Boolean).join(' · ')
 }
 
+/** Label for the proximity dropdown: name, free/busy/away, then distance. */
+export function suggestionOptionLabel(item: AssignmentSuggestion): string {
+  return [item.name, STATUS_WORD[item.status], suggestionDistanceLine(item)].join(' · ')
+}
+
+function userIdOfOption(value: string): string {
+  return value.replace(/^member:/, '')
+}
+
+function isPersonOption(value: string): boolean {
+  return Boolean(value) && value !== 'stage-actor' && !value.startsWith('__')
+}
+
 /**
- * "Who is close and free" under the worker picker, on the website and the phone. It is a list of
- * the people the picker offers, nearest and free first, with the distance and the reason a person
- * is busy or away. Tapping a row chooses that person in the picker. Nobody's phone is tracked: the
- * distance is from today's clock-in point or the nearest job they already have that day.
+ * "Who goes out" as one searchable dropdown, ordered by who is close and free when the job has a
+ * store or address. Leading options (nobody chosen, not assigned, stage-actor) stay first. When
+ * there is no site yet, the caller's alpha list is used and a short line asks for the address.
+ * Same control on the website and the phone.
  */
-export function AssigneeSuggestions({
+export function AssigneePicker({
   api,
   surface,
+  label = 'Who goes out',
+  placeholder = 'Choose a worker',
+  description,
+  note,
+  options,
+  value,
+  onChange,
   storeNumber,
   location,
   date,
   excludeRunId,
   need,
-  note,
   allowedUserIds,
-  selectedUserId,
-  onPick,
+  disabled,
+  nothingFoundMessage = 'No enrolled members found',
+  comboboxProps,
+  'data-testid': testId = 'assignee-picker',
 }: {
-  api: OperationsApi | null
+  api?: OperationsApi | null
   surface: 'portal' | 'phone'
+  label?: string
+  placeholder?: string
+  description?: string
+  /** Said above the dropdown, such as "Materials are not confirmed yet." */
+  note?: string
+  options: Array<{ value: string; label: string }>
+  value: string | null
+  onChange: (value: string | null) => void
   storeNumber?: string
   location?: string
   date?: string
   excludeRunId?: string
   need?: string
-  /** A line of context above the list, such as "Materials are not confirmed yet." */
-  note?: string
-  /** Only these people can be chosen in the picker; others are not listed. */
+  /** Only these people can be chosen; others from suggestions are dropped. */
   allowedUserIds?: string[]
-  selectedUserId?: string | null
-  onPick: (userId: string) => void
+  disabled?: boolean
+  nothingFoundMessage?: string
+  comboboxProps?: { withinPortal?: boolean; zIndex?: number }
+  'data-testid'?: string
 }) {
   const [data, setData] = useState<AssignmentSuggestions | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   const phone = surface === 'phone'
   const hasSite = Boolean(storeNumber?.trim() || location?.trim())
+  const canSuggest = Boolean(api && hasSite)
 
   useEffect(() => {
-    if (!api || !hasSite) {
+    if (!canSuggest || !api) {
       setData(null)
+      setFailed(false)
       return
     }
     let live = true
@@ -81,101 +108,86 @@ export function AssigneeSuggestions({
         .then((result) => live && setData(result))
         .catch(() => live && (setData(null), setFailed(true)))
         .finally(() => live && setLoading(false))
-    }, 500)
+    }, 400)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [api, hasSite, storeNumber, location, date, excludeRunId, need])
+  }, [api, canSuggest, storeNumber, location, date, excludeRunId, need])
 
-  const people = useMemo(() => {
+  const ordered = useMemo(() => {
+    const leading = options.filter((item) => !isPersonOption(item.value))
+    const people = options.filter((item) => isPersonOption(item.value))
     const allowed = allowedUserIds ? new Set(allowedUserIds) : null
-    return (data?.suggestions || []).filter((item) => !allowed || allowed.has(item.userId))
-  }, [data, allowedUserIds])
+    const byUser = new Map(people.map((item) => [userIdOfOption(item.value), item]))
 
-  if (!hasSite) return null
-  const shown = showAll ? people : people.slice(0, SHOWN_FIRST)
+    if (!data?.suggestions?.length) {
+      const filtered = allowed ? people.filter((item) => allowed.has(userIdOfOption(item.value))) : people
+      return [...leading, ...filtered]
+    }
+
+    const seen = new Set<string>()
+    const ranked: Array<{ value: string; label: string }> = []
+    for (const suggestion of data.suggestions) {
+      if (allowed && !allowed.has(suggestion.userId)) continue
+      const option = byUser.get(suggestion.userId)
+      if (!option) continue
+      seen.add(suggestion.userId)
+      ranked.push({ value: option.value, label: suggestionOptionLabel(suggestion) })
+    }
+    for (const option of people) {
+      const userId = userIdOfOption(option.value)
+      if (seen.has(userId)) continue
+      if (allowed && !allowed.has(userId)) continue
+      ranked.push(option)
+    }
+    return [...leading, ...ranked]
+  }, [options, data, allowedUserIds])
 
   return (
-    <Stack gap={4} data-testid="assignee-suggestions">
-      <Group gap="xs" wrap="nowrap">
-        <IconMapPin size={phone ? 24 : 18} aria-hidden />
-        <Text fw={500} size="sm">
-          Who is close and free
-        </Text>
-        {loading && <Loader size="xs" />}
-      </Group>
+    <Stack gap={4} data-testid={testId}>
       {note && (
         <Text size="sm" c="orange.8">
           {note}
         </Text>
       )}
-      {failed && (
-        <Text size="sm" c="dimmed">
-          Could not work out who is close. You can still choose anyone above.
+      <Select
+        label={label}
+        placeholder={loading ? 'Finding who is close…' : placeholder}
+        description={description}
+        data={ordered}
+        value={value}
+        onChange={onChange}
+        searchable
+        nothingFoundMessage={nothingFoundMessage}
+        disabled={disabled}
+        size={phone ? 'md' : 'sm'}
+        styles={phone ? { input: { minHeight: 48 } } : undefined}
+        comboboxProps={comboboxProps || { withinPortal: true, zIndex: 2600 }}
+      />
+      {!hasSite && (
+        <Text size="xs" c="dimmed">
+          Add the store or address to order by who is close.
         </Text>
       )}
-      {data && data.site && !data.site.found && (
-        <Text size="sm" c="dimmed">
+      {hasSite && failed && (
+        <Text size="xs" c="dimmed">
+          Could not work out who is close. The team list is still available.
+        </Text>
+      )}
+      {hasSite && data?.site && !data.site.found && (
+        <Text size="xs" c="dimmed">
           The map could not place this address, so distances are not shown.
         </Text>
       )}
-      {data?.site?.approximate && (
-        <Text size="sm" c="dimmed">
+      {hasSite && data?.site?.approximate && (
+        <Text size="xs" c="dimmed">
           This address is only placed to its postcode area, so distances are rough.
         </Text>
-      )}
-      {data && !people.length && !loading && (
-        <Text size="sm" c="dimmed">
-          Nobody on the team can be chosen yet.
-        </Text>
-      )}
-      {shown.map((item) => {
-        const chosen = selectedUserId === item.userId
-        return (
-          <UnstyledButton
-            key={item.userId}
-            onClick={() => onPick(item.userId)}
-            aria-pressed={chosen}
-            data-testid={`suggestion-${item.userId}`}
-            style={{
-              minHeight: phone ? 56 : 48,
-              padding: '8px 12px',
-              borderRadius: 12,
-              border: `1px solid var(--mantine-color-${chosen ? 'credentis-6' : 'gray-3'})`,
-              background: chosen ? 'var(--mantine-color-credentis-light)' : undefined,
-            }}
-          >
-            <Group wrap="nowrap" gap="sm" justify="space-between">
-              <Group wrap="nowrap" gap="sm" style={{ minWidth: 0 }}>
-                <IconUser size={phone ? 24 : 18} aria-hidden />
-                <Stack gap={0} style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} truncate>
-                    {item.name}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {suggestionSupportLine(item)}
-                  </Text>
-                </Stack>
-              </Group>
-              <Badge variant="light" color={STATUS_COLOR[item.status]} style={{ flexShrink: 0 }}>
-                {STATUS_WORD[item.status]}
-              </Badge>
-            </Group>
-          </UnstyledButton>
-        )
-      })}
-      {people.length > SHOWN_FIRST && (
-        <Button
-          variant="subtle"
-          radius="xl"
-          size={phone ? 'md' : 'xs'}
-          style={phone ? { minHeight: 48 } : undefined}
-          onClick={() => setShowAll((value) => !value)}
-        >
-          {showAll ? 'Show fewer' : `Show everyone (${people.length})`}
-        </Button>
       )}
     </Stack>
   )
 }
+
+/** @deprecated Use AssigneePicker — the proximity list is now the dropdown itself. */
+export const AssigneeSuggestions = AssigneePicker
