@@ -712,7 +712,11 @@ export function stepRequiredLabel(input: StepRequiredInput): string | undefined 
     return (WORKER_PAUSES.has(pause) && STEP_REQUIRED_BY_PAUSE[pause]) || firstWorkerStep(input.output)
   }
   // A job already given to a worker is waiting for them to begin, not for someone to pick a worker.
-  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) return firstWorkerStep(input.output)
+  if (stage === 'ASSIGNED' && (!key || key === 'start_job')) {
+    // A known pause (the on-site check, for one) names the step better than the stage does.
+    const waiting = String(input.pauseReason || '').trim().toLowerCase()
+    return (WORKER_PAUSES.has(waiting) && STEP_REQUIRED_BY_PAUSE[waiting]) || firstWorkerStep(input.output)
+  }
   // A purchase shares the close step key with a job; for a purchase it means the goods arrived.
   if (key === 'acknowledge_execution' && String(input.module || '').toLowerCase() === 'requisitions') return 'Confirm delivery'
   // The site check, the safety check and the before photos are one on-site check.
@@ -1073,19 +1077,23 @@ export function feptStages(stage?: string, output?: any, input?: any): JobStageV
   const started = idx >= jobEngineIndex('IN_PROGRESS')
   // A concealed-work photo pause means the job is still in progress: "Job started" is the current step.
   const concealedPending = String(output?.pauseReason || '').trim().toLowerCase() === 'await_evidence_concealed'
-  const afterDone = idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
-  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone || (Boolean(output?.checksBeforeStart) && started)
+  // The step the job is waiting on right now is the current step, even when the strip names the stage by its pause.
+  const waitingAt = String(output?.pauseReason || '').trim().toLowerCase()
+  const afterPending = waitingAt === 'await_evidence_after' && !output?.evidenceAfter?.evidenceHash
+  const closePending = waitingAt === 'await_acknowledgement' || waitingAt === 'await_completion_review'
+  const afterDone = !afterPending && (idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash))
+  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone || afterPending || (Boolean(output?.checksBeforeStart) && started)
   const done: Record<string, boolean> = {
     REQUEST_CREATED: idx >= jobEngineIndex('REQUEST_CREATED'),
     ASSIGNED: idx >= jobEngineIndex('ASSIGNED'),
     IN_PROGRESS: started && !concealedPending,
     ARRIVAL: jobCheckpointDone(output, 'arrival') || beforeDone,
     BEFORE_EVIDENCE: beforeDone,
-    RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
+    RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone || afterPending,
     EVIDENCE_CAPTURED: afterDone,
     COMPLETION_REVIEW: jobCheckpointDone(output, 'completion_review') || idx >= jobEngineIndex('ACKNOWLEDGED'),
     ATTENDANCE_REPORT: Boolean(output?.attendanceReport?.receivedAt || output?.attendanceReport?.waived),
-    ACKNOWLEDGED: idx >= jobEngineIndex('ACKNOWLEDGED'),
+    ACKNOWLEDGED: idx >= jobEngineIndex('ACKNOWLEDGED') && !closePending,
     CLIENT_INVOICE:
       Boolean(output?.startedWorkflows?.['tpl-payment-collection']) || idx >= jobEngineIndex('PAYMENT_TRIGGERED'),
     PAYMENT_TRIGGERED: idx >= jobEngineIndex('PAYMENT_TRIGGERED') || output?.payment?.status === 'not_needed',

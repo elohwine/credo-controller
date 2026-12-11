@@ -25,6 +25,10 @@ import { ActionRegistry } from '../src/services/workflow/ActionRegistry'
 import { ensureExecutableWorkflow } from '../src/services/workflow/materialize'
 import { workflowHandoffService } from '../src/services/workflow/WorkflowHandoffService'
 import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/components/finance/financeStages'
+import { stepRequiredLabel as portalStepLabel } from '../credo-ui/portal/components/finance/financeStages'
+import { feptStages as mobileStages, stepRequiredLabel as mobileStepLabel } from '../credo-ui/mobile/lib/uxCopy'
+import { beforePhotosTaken } from '../credo-ui/shared/fieldEvidence'
+import { stageKeyFromPauseReason } from '../credo-ui/shared/inbox/runningJobs'
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
 import { attendanceReportOf, workerMayAddFiles } from '../src/config/stageAttachment'
 import { workflowRepository } from '../src/persistence/WorkflowRepository'
@@ -1664,6 +1668,99 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
     })
     expect(runState(exec.runId).workflowStage).toBe('EVIDENCE_CAPTURED')
     expect(runState(exec.runId).pauseReason).toBe('await_acknowledgement')
+  })
+
+  test('a whole job with the hidden-work photo on: the top action and the stepper name the right step at every pause, and the before photos are asked for once', async () => {
+    const input = {
+      assigneeId: worker,
+      clientName: 'Demo Store',
+      description: 'Full walk with hidden-work photo',
+      amount: 0,
+      currency: 'GBP',
+      reference: 'FULL-WALK-HIDDEN-PHOTO',
+      requireConcealedWorkPhoto: true,
+      practice: true,
+    }
+    const exec = await workflowService.executeWorkflow(workflowId, input, org.orgTenantId)
+    const seen: Array<{ pause: string; action?: string; mobileAction?: string; active: string; mobileActive: string; before: boolean }> = []
+    const look = () => {
+      const output = runState(exec.runId)
+      const pause = String(output.pauseReason || '')
+      const stage = stageKeyFromPauseReason(pause, output.workflowStage)
+      const active = portalStages(stage, output, input).find((step) => step.status === 'active')?.key || ''
+      const mobileActive = mobileStages(stage, output, input).find((step) => step.status === 'active')?.key || ''
+      const base = { pauseReason: pause, workflowStage: output.workflowStage, output }
+      seen.push({
+        pause,
+        action: portalStepLabel(base),
+        mobileAction: mobileStepLabel(base),
+        active,
+        mobileActive,
+        before: beforePhotosTaken(output),
+      })
+    }
+    const gps = { lat: 51.5, lng: -0.1 }
+    look()
+    await workflowService.resumeWorkflow(exec.runId, { arrival: { gps } })
+    look()
+    await workflowService.resumeWorkflow(exec.runId, {
+      siteInspection: { outcome: 'passed', accessConfirmed: true, findings: 'Clear site' },
+      riskAssessment: { decision: 'safe', hazards: ['None'], controls: 'Standard', ppeConfirmed: true, safeToProceed: true },
+      phase: 'before',
+      evidenceHash: 'sha256:walk-before',
+      photoUri: 'data:image/jpeg;base64,/9j/walk-before',
+      gps,
+    })
+    look()
+    await workflowService.resumeWorkflow(exec.runId, { phase: 'receipt', noReceipt: true })
+    look()
+    await workflowService.resumeWorkflow(exec.runId, {
+      phase: 'concealed',
+      evidenceHash: 'sha256:walk-hidden',
+      photoUri: 'data:image/jpeg;base64,/9j/walk-hidden',
+      gps,
+    })
+    look()
+    await workflowService.resumeWorkflow(exec.runId, {
+      phase: 'after',
+      evidenceHash: 'sha256:walk-after',
+      photoUri: 'data:image/jpeg;base64,/9j/walk-after',
+      gps,
+    })
+    look()
+
+    expect(seen.map((row) => row.pause)).toEqual([
+      'await_arrival',
+      'await_site_inspection',
+      'await_evidence_receipt',
+      'await_evidence_concealed',
+      'await_evidence_after',
+      'await_acknowledgement',
+    ])
+    // The top action and the current step, on the portal and the phone.
+    expect(seen.map((row) => row.action)).toEqual([
+      'Confirm arrival',
+      'Do the on-site check',
+      'Add receipts',
+      'Photo the hidden work',
+      'Add photos',
+      'Close the job',
+    ])
+    expect(seen.map((row) => row.mobileAction)).toEqual(seen.map((row) => row.action))
+    expect(seen.map((row) => row.active)).toEqual([
+      'ARRIVAL',
+      'BEFORE_EVIDENCE',
+      'RECEIPTS',
+      'IN_PROGRESS',
+      'EVIDENCE_CAPTURED',
+      'ACKNOWLEDGED',
+    ])
+    expect(seen.map((row) => row.mobileActive)).toEqual(seen.map((row) => row.active))
+    // The before photos are asked for once, in the on-site check, and never named again.
+    expect(seen.filter((row) => /before/i.test(String(row.action))).length).toBe(0)
+    expect(seen.map((row) => row.before)).toEqual([false, false, true, true, true, true])
+    expect(runState(exec.runId).evidenceBefore?.evidenceHash).toBe('sha256:walk-before')
+    expect(runState(exec.runId).evidenceConcealed?.evidenceHash).toBe('sha256:walk-hidden')
   })
 
   test('combined on-site check persists before photos eagerly so legacy snapshots and re-entered captureEvidence never re-prompt for before photos', async () => {
