@@ -118,7 +118,7 @@ export default function RunningJobsStrip({ jobs, onOpenJob, compact = false }: R
 
                   <Progress value={Math.max(pct, 6)} size={4} radius="xl" color="credentis" />
 
-                  <ScrollArea type="auto" offsetScrollbars={false} scrollbarSize={4}>
+                  <ScrollArea type="never" offsetScrollbars={false}>
                     <Group gap={4} wrap="nowrap" py={1}>
                       {job.stages.map((stage, index) => {
                         const isDone = stage.status === 'done'
