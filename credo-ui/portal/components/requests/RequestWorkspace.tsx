@@ -1342,7 +1342,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         needsYou,
         actionLabel: needsYou ? 'Continue' : 'Open job',
         updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at,
-        orgTenantId: ownerOrgFor(row) || undefined,
+        orgTenantId: String(context.ownerOrgTenantId || row.org_tenant_id || row.orgTenantId || (row.workflowRequestContext === 'org' ? orgTenantId : '')).trim() || undefined,
         itemId: row.id,
       })
     }
