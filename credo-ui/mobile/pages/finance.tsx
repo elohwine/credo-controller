@@ -6812,7 +6812,7 @@ export default function FinancePage() {
                   </Stack>
                 </Alert>
               )}
-              {seesJobOffice(getOrgRoleClaim()) && operations && fieldListRows.length > 0 && (
+              {seesJobOffice(getOrgRoleClaim()) && fieldJobApi && fieldListRows.length > 0 && (
                 <Paper withBorder radius="md" px="sm" py="xs" mb="sm">
                   <Group justify="space-between" wrap="wrap" gap="xs">
                     {!fieldBulkSelect ? (
@@ -6851,7 +6851,7 @@ export default function FinancePage() {
                               setFieldBulkBusy(true)
                               try {
                                 const nextArchived = fieldStatus !== 'archived'
-                                const res = await operations.archiveJobs(ids, nextArchived)
+                                const res = await fieldJobApi.archiveJobs(ids, nextArchived)
                                 phoneNotify(
                                   nextArchived
                                     ? `${res.updated} job${res.updated === 1 ? '' : 's'} archived.`
