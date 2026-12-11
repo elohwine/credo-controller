@@ -94,6 +94,7 @@ import {
   type RunningJobSource,
 } from '@/lib/inboxAttention'
 import RunningJobsStrip from '../../../shared/inbox/RunningJobsStrip'
+import { useJobRecordStates } from '../../../shared/inbox/useJobRecordStates'
 import { purchaseReceiptLine, trailFromRequest } from '@/components/finance/jobAuditTrail'
 import BottomSheet from '@/components/shared/BottomSheet'
 import { FamilyStrip, RelatedWorkLinks, useRelatedWorkNavigation } from '@/components/workflows/JobHandoffsPanel'
@@ -1321,6 +1322,18 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     return 'requests'
   }
 
+  const runIdsInStrip = useMemo(() => {
+    if (mode !== 'inbox') return [] as string[]
+    const ids: string[] = []
+    for (const row of items) {
+      if (isJobUpdateRow(row) || isRecordOfferRow(row) || focusedTabForRow(row) !== 'jobs') continue
+      const runId = String((parseRequestContext(row) as Record<string, any>).workflowRunId || '').trim()
+      if (runId) ids.push(runId)
+    }
+    return ids
+  }, [mode, items])
+  const stripApi = useMemo(() => (getOrgScopedToken() ? operationsApi(backendUrl, getOrgScopedToken()) : null), [backendUrl, items])
+  const recordStates = useJobRecordStates(stripApi, runIdsInStrip)
   const runningJobs = useMemo(() => {
     if (mode !== 'inbox') return [] as RunningJobCard[]
     const sources: RunningJobSource[] = []
@@ -1345,10 +1358,11 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at,
         orgTenantId: String(context.ownerOrgTenantId || row.org_tenant_id || row.orgTenantId || (row.workflowRequestContext === 'org' ? orgTenantId : '')).trim() || undefined,
         itemId: row.id,
+        records: recordStates[runId],
       })
     }
     return buildRunningJobCards(sources, feptStages)
-  }, [mode, items, runSummaries])
+  }, [mode, items, runSummaries, recordStates])
 
   const focusedInboxCounts = useMemo(() => {
     const counts: Record<FocusedInboxTabKey, number> = {

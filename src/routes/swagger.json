@@ -20724,6 +20724,13 @@
 				"type": "object",
 				"description": "Make all properties in T optional"
 			},
+			"MapScope": {
+				"type": "string",
+				"enum": [
+					"today",
+					"open"
+				]
+			},
 			"ResponsePriority": {
 				"type": "string",
 				"enum": [
@@ -20763,6 +20770,13 @@
 					"approximate": {
 						"type": "boolean",
 						"description": "Placed at the centre of the postcode district because the exact address was not found."
+					},
+					"scheduledDate": {
+						"type": "string"
+					},
+					"category": {
+						"type": "string",
+						"description": "Where the job stands (assigned, active, failed, …)."
 					}
 				},
 				"required": [
@@ -20778,6 +20792,10 @@
 				"properties": {
 					"date": {
 						"type": "string"
+					},
+					"scope": {
+						"$ref": "#/components/schemas/MapScope",
+						"description": "`today`: open jobs booked for today. `open`: every open job."
 					},
 					"jobs": {
 						"items": {
@@ -20800,6 +20818,7 @@
 				},
 				"required": [
 					"date",
+					"scope",
 					"jobs",
 					"pendingLocations",
 					"notFoundLocations"
@@ -21060,6 +21079,56 @@
 				"required": [
 					"date",
 					"suggestions"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"JobRecordState": {
+				"type": "string",
+				"enum": [
+					"accepted",
+					"waiting",
+					"declined"
+				]
+			},
+			"JobRecordStates": {
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"assignment": {
+						"properties": {
+							"at": {
+								"type": "string"
+							},
+							"state": {
+								"$ref": "#/components/schemas/JobRecordState"
+							}
+						},
+						"required": [
+							"state"
+						],
+						"type": "object",
+						"description": "The assignment card. Missing when the job has none (records switched off, or not given out yet)."
+					},
+					"completion": {
+						"properties": {
+							"at": {
+								"type": "string"
+							},
+							"state": {
+								"$ref": "#/components/schemas/JobRecordState"
+							}
+						},
+						"required": [
+							"state"
+						],
+						"type": "object",
+						"description": "The completion card. Missing until the job is closed."
+					}
+				},
+				"required": [
+					"runId"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -57948,7 +58017,16 @@
 						]
 					}
 				],
-				"parameters": []
+				"parameters": [
+					{
+						"in": "query",
+						"name": "scope",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
 			}
 		},
 		"/api/platform/operations/map/places": {
@@ -58134,6 +58212,9 @@
 						"application/json": {
 							"schema": {
 								"properties": {
+									"scope": {
+										"type": "string"
+									},
 									"limit": {
 										"type": "number",
 										"format": "double"
@@ -58315,6 +58396,69 @@
 				]
 			}
 		},
+		"/api/platform/operations/jobs/record-states": {
+			"get": {
+				"operationId": "JobRecordStates",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"states": {
+											"items": {
+												"$ref": "#/components/schemas/JobRecordStates"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"states"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"headers": {
+							"x-correlation-id": {
+								"description": "Correlation ID for tracing across systems",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"description": "Every job in one list: booked jobs and jobs waiting in intake (from the mailbox or added by\nthe office), with the same filters on both apps. Anyone who is not office sees their own jobs.\n`limit` and `offset` page the list (`total` is every match); `sort` is one of received, date,\nreference, store, client, status or amount, with `dir` asc or desc.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": []
+					}
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "runIds",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "query",
+						"name": "orgTenantId",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
 		"/api/platform/operations/jobs": {
 			"get": {
 				"operationId": "Jobs",
@@ -58338,7 +58482,6 @@
 						}
 					}
 				},
-				"description": "Every job in one list: booked jobs and jobs waiting in intake (from the mailbox or added by\nthe office), with the same filters on both apps. Anyone who is not office sees their own jobs.\n`limit` and `offset` page the list (`total` is every match); `sort` is one of received, date,\nreference, store, client, status or amount, with `dir` asc or desc.",
 				"tags": [
 					"Operations registers"
 				],

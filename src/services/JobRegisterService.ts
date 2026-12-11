@@ -333,6 +333,25 @@ function parseDetails(json: unknown): ImportedJobDetails | undefined {
   }
 }
 
+const UK_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i
+
+/**
+ * What to call a site on a card. `clientName` on a job is whoever sent the email (a person or an address), so it
+ * is never a site name. The town from the job's own address is: "Walsall Road 146, WS9 9AJ Walsall" is "Walsall".
+ * An imported record from an old system may carry a real site name, so that one is kept unless it is an address.
+ */
+export function siteNameOf(row: { kind?: string; clientName?: string; location?: string }): string | undefined {
+  const location = String(row.location || '').replace(/\s+/g, ' ').trim()
+  if (location) {
+    const afterPostcode = location.match(new RegExp(`${UK_POSTCODE.source}\\s*,?\\s*(.+)$`, 'i'))?.[1]?.trim()
+    const town = afterPostcode || location.split(',').pop()?.replace(UK_POSTCODE, '').trim()
+    if (town) return town.slice(0, 40)
+  }
+  const client = String(row.clientName || '').trim()
+  if (row.kind === 'history' && client && !client.includes('@')) return client
+  return undefined
+}
+
 export class JobRegisterService {
   public rows(orgTenantId: string, filter: JobRegisterFilter = {}): JobRegisterRow[] {
     const from = checkDate(filter.from, 'From')
@@ -613,7 +632,8 @@ export class JobRegisterService {
         if (row.category === 'failed' || row.returnVisit) store.failed += 1
         if (open) store.open += 1
         if (DONE.has(row.category)) store.completed += 1
-        if (!store.name && row.clientName) store.name = row.clientName
+        const site = siteNameOf(row)
+        if (!store.name && site) store.name = site
         stores.set(row.storeNumber, store)
       }
       const workerName = row.workerName?.trim()
@@ -740,7 +760,7 @@ function dayFigures(
     row.assigneeId ? names.get(row.assigneeId) || 'Team member' : row.workerName || undefined
   const named = (row: JobRegisterRow): NamedJob => {
     const other = row.sameStoreWith ? all.find((candidate) => candidate.id === row.sameStoreWith!.id) : undefined
-    const storeName = row.storeNumber ? storeNames.get(String(row.storeNumber)) || row.clientName : row.clientName
+    const storeName = (row.storeNumber ? storeNames.get(String(row.storeNumber)) : undefined) || siteNameOf(row)
     return {
       id: row.id,
       kind: row.kind,

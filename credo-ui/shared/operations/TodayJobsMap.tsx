@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActionIcon, Alert, Anchor, Badge, Box, Button, Checkbox, Group, Paper, Stack, Text } from '@mantine/core'
+import { ActionIcon, Alert, Anchor, Badge, Box, Button, Checkbox, Group, Paper, SegmentedControl, Stack, Text } from '@mantine/core'
 import { IconExternalLink, IconMapPin, IconMinus, IconPlus, IconRoute } from '@tabler/icons-react'
 
-import { directionsUrl as siteDirectionsUrl } from '../location'
+import { directionsUrl as siteDirectionsUrl, metresBetween } from '../location'
 import type { OperationsApi, TodayJobsMap as TodayJobsMapData, TodayMapJob } from './operationsApi'
 
 const WIDTH = 720
@@ -22,7 +22,14 @@ export function project(latitude: number, longitude: number, zoom: number): { x:
 }
 
 /** The closest zoom that keeps every pin on screen, and the centre of the pins (world units at zoom 0). */
-function fitView(jobs: TodayMapJob[]): { zoom: number; center: { x: number; y: number } } {
+function fitView(all: TodayMapJob[]): { zoom: number; center: { x: number; y: number } } {
+  // One test job in another country would shrink every real site to a dot: frame the main group of pins.
+  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+  const middle = { lat: median(all.map((job) => Number(job.latitude))), lng: median(all.map((job) => Number(job.longitude))) }
+  const near = all.filter(
+    (job) => metresBetween(middle, { lat: Number(job.latitude), lng: Number(job.longitude) }) <= 800_000,
+  )
+  const jobs = near.length ? near : all
   const points = jobs.map((job) => project(Number(job.latitude), Number(job.longitude), 0))
   const xs = points.map((point) => point.x)
   const ys = points.map((point) => point.y)
@@ -297,18 +304,20 @@ function MapImage({ data, onOpen }: { data: TodayJobsMapData; onOpen: (runId: st
 }
 
 export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (runId: string) => void }) {
+  const [scope, setScope] = useState<'today' | 'open'>('open')
   const [consented, setConsented] = useState(false)
   const [agree, setAgree] = useState(false)
   const [data, setData] = useState<TodayJobsMapData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const started = useRef(false)
+  const loaded = useRef<string | null>(null)
+  const phone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)').matches
 
-  const findLocations = async () => {
+  const findLocations = async (which: 'today' | 'open' = scope) => {
     setLoading(true)
     setError('')
     try {
-      setData(await api.geocodeTodayJobs(10))
+      setData(await api.geocodeTodayJobs(10, which))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The job locations could not be mapped.')
     } finally {
@@ -319,21 +328,22 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
   // Places found before are kept on our server, so they show without asking anything new.
   // New addresses are looked up once someone in this browser has agreed to share them.
   useEffect(() => {
-    if (started.current) return
-    started.current = true
+    if (loaded.current === scope) return
+    loaded.current = scope
     const agreed = typeof window !== 'undefined' && window.localStorage.getItem(JOB_MAP_CONSENT_KEY) === '1'
     setConsented(agreed)
     setLoading(true)
+    setError('')
     api
-      .todayJobsMap()
+      .todayJobsMap(scope)
       .then(async (cached) => {
         setData(cached)
-        if (agreed && cached.pendingLocations) await findLocations()
+        if (agreed && cached.pendingLocations) await findLocations(scope)
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'The map could not be loaded.'))
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [scope])
 
   const giveConsent = async () => {
     window.localStorage.setItem(JOB_MAP_CONSENT_KEY, '1')
@@ -342,23 +352,39 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
   }
 
   const total = data ? data.jobs.length + data.pendingLocations + data.notFoundLocations : 0
+  const sites = data ? new Set(data.jobs.map((job) => job.storeNumber || job.location)).size : 0
+  const everything = scope === 'open'
 
   return (
-    <Paper withBorder radius="md" p="md">
+    <Paper withBorder radius="md" p="md" data-testid="sites-map">
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start" wrap="nowrap">
           <div>
-            <Text fw={600}>Today’s sites</Text>
+            <Text fw={600}>Where the work is</Text>
             <Text size="sm" c="dimmed">
               {consented && data
                 ? data.jobs.length
-                  ? `${data.jobs.length} job${data.jobs.length === 1 ? '' : 's'} on the map for ${data.date}`
-                  : `Open jobs scheduled for ${data.date}`
-                : 'Where today’s scheduled jobs are, with directions for each site.'}
+                  ? `${data.jobs.length} open job${data.jobs.length === 1 ? '' : 's'} at ${sites} site${sites === 1 ? '' : 's'}${everything ? '' : ` for ${data.date}`}`
+                  : everything
+                    ? 'Open jobs at your sites'
+                    : `Open jobs booked for ${data.date}`
+                : 'Where open jobs are, with directions for each site.'}
             </Text>
           </div>
           <IconMapPin size={20} color="var(--mantine-color-dimmed)" />
         </Group>
+
+        <SegmentedControl
+          value={scope}
+          onChange={(value) => setScope(value as 'today' | 'open')}
+          data={[
+            { value: 'open', label: 'All open jobs' },
+            { value: 'today', label: 'Booked for today' },
+          ]}
+          radius="xl"
+          fullWidth={phone}
+          styles={{ root: { alignSelf: 'flex-start' }, label: { minHeight: phone ? 40 : undefined, display: 'flex', alignItems: 'center', justifyContent: 'center' } }}
+        />
 
         {!consented && (
           <Alert color="gray" variant="light" title="Before the map looks up addresses">
@@ -370,11 +396,11 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
               <Checkbox
                 checked={agree}
                 onChange={(event) => setAgree(event.currentTarget.checked)}
-                label="Share today’s job addresses to show them on the map"
+                label="Share job addresses to show them on the map"
               />
               <Group>
                 <Button size="xs" disabled={!agree} loading={loading} onClick={() => void giveConsent()}>
-                  Show today’s map
+                  Show the map
                 </Button>
               </Group>
             </Stack>
@@ -414,7 +440,9 @@ export function TodayJobsMap({ api, onOpen }: { api: OperationsApi; onOpen: (run
 
         {data && total === 0 && !loading && (
           <Text size="sm" c="dimmed">
-            No open jobs with an address are scheduled for today.
+            {everything
+              ? 'No open job has an address yet. Add the site address or postcode to a job to see it here.'
+              : 'No open jobs with an address are booked for today.'}
           </Text>
         )}
       </Stack>

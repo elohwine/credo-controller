@@ -127,19 +127,20 @@ export default function RunningJobsStrip({ jobs, onOpenJob, compact = false }: R
                       {job.stages.map((stage, index) => {
                         const isDone = stage.status === 'done'
                         const isActive = stage.status === 'active'
+                        const isHeld = stage.status === 'held'
                         return (
                           <React.Fragment key={stage.key}>
                             <Badge
                               size="xs"
                               radius="xl"
-                              variant={isActive ? 'filled' : isDone ? 'light' : 'transparent'}
-                              color={isActive ? 'credentis' : isDone ? 'success' : 'gray'}
+                              variant={isActive ? 'filled' : isDone || isHeld ? 'light' : 'transparent'}
+                              color={isActive ? 'credentis' : isDone ? 'success' : isHeld ? 'warning' : 'gray'}
                               leftSection={isDone ? <IconCheck size={11} /> : undefined}
                               style={{
                                 flexShrink: 0,
                                 textTransform: 'none',
                                 fontWeight: isActive ? 600 : 500,
-                                opacity: isActive || isDone ? 1 : 0.65,
+                                opacity: isActive || isDone || isHeld ? 1 : 0.65,
                               }}
                             >
                               {stage.label}

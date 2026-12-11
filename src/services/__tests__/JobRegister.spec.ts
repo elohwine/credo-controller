@@ -17,7 +17,7 @@ import { jobSheetMissing, quoteTotal } from '../../config/jobSheet'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { jobIntakeRepository } from '../../persistence/JobIntakeRepository'
 import { FieldJobSheetService } from '../FieldJobSheetService'
-import { JobRegisterService } from '../JobRegisterService'
+import { JobRegisterService, siteNameOf } from '../JobRegisterService'
 import { JobStatusLinkService } from '../JobStatusLinkService'
 import { OperationsRegisterService, VAN_DAILY_CHECKS } from '../OperationsRegisterService'
 import { OrganizationService } from '../OrganizationService'
@@ -798,5 +798,14 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(links.view('not-a-real-code-at-all')).toBeUndefined()
     expect(links.revokeAll(ORG, 'RUN-2')).toBe(1)
     expect(links.view(code)).toBeUndefined()
+  })
+})
+
+describe('site names on cards (2026-12-11)', () => {
+  it('never uses the person or address that sent the email', () => {
+    expect(siteNameOf({ kind: 'job', clientName: 'prue.nickson@lidl.co.uk', location: 'Walsall Road 146, WS9 9AJ Walsall' })).toBe('Walsall')
+    expect(siteNameOf({ kind: 'job', clientName: 'Carly Upton' })).toBeUndefined()
+    expect(siteNameOf({ kind: 'history', clientName: 'Lidl Walsall' })).toBe('Lidl Walsall')
+    expect(siteNameOf({ kind: 'history', clientName: 'a@b.co' })).toBeUndefined()
   })
 })

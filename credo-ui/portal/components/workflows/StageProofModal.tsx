@@ -10,7 +10,7 @@ import { shareWithLines } from '@/components/finance/financeStages';
 import { clientStageOf, matchStepCards, resolveCredentialId, shareAndFinishStep, SHARE_STEP_PHASES, stepConsentOf, type ShareStepPhase, type StepReview } from '@/lib/stepProofShare';
 import StepShareCards from './StepShareCards';
 import { SignOffSuccess } from '../../../shared/SignOffSuccess';
-import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../../shared/jobActivity';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, orgRoleOfToken, signOffStaysOnJob } from '../../../shared/jobActivity';
 import { isOrgContextActive } from '@/utils/portalTenant';
 import { getPortalTaskPass } from '@/utils/organizationContext';
 import { leaveTaskTo } from '@/lib/portalContext';
@@ -163,7 +163,7 @@ export default function StageProofModal({
                 review: stepReview,
                 onPhase: setBusyStep,
             });
-            setStaysOnJob(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()) }));
+            setStaysOnJob(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()), orgRole: orgRoleOfToken(window.localStorage.getItem('credoOrgToken')) }));
             setPhase('done');
         } catch (err: any) {
             setFailure(plainProofError(err?.response?.data?.message || err?.response?.data?.error || err?.message));

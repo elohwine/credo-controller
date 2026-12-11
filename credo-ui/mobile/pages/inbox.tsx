@@ -88,6 +88,9 @@ import {
   type RunningJobSource,
 } from '@/lib/inboxAttention';
 import RunningJobsStrip from '../../shared/inbox/RunningJobsStrip';
+import { useJobRecordStates } from '../../shared/inbox/useJobRecordStates';
+import { operationsApi } from '../../shared/operations/operationsApi';
+import { resolveMobileApiBaseUrl } from '@/lib/baseUrl';
 
 const MODULE_BY_FEATURE: Record<string, string> = {
   ECOMMERCE: 'ecommerce',
@@ -3768,7 +3771,14 @@ export default function InboxPage() {
       itemId: item.id,
     });
   }
-  const runningJobs = buildRunningJobCards(runningJobSources, feptStages);
+  const recordStates = useJobRecordStates(
+    getOrgToken() ? operationsApi(resolveMobileApiBaseUrl(), getOrgToken()) : null,
+    runningJobSources.map((source) => source.runId),
+  );
+  const runningJobs = buildRunningJobCards(
+    runningJobSources.map((source) => ({ ...source, records: recordStates[source.runId] })),
+    feptStages,
+  );
 
   const tabCounts: Partial<Record<FocusedInboxTabKey, number>> = {
     jobs: 0,

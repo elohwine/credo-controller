@@ -623,6 +623,15 @@ export const ATTENTION_WORDS: Record<AttentionKind, { label: string; color: stri
 export type ResponsePriority = 'urgent' | 'out_of_hours' | 'normal'
 export type JobResponseTargets = Record<ResponsePriority, number | null>
 
+export type JobRecordState = 'accepted' | 'waiting' | 'declined'
+
+/** Where a job's assignment card and completion card are in the worker's inbox. */
+export interface JobRecordStates {
+  runId: string
+  assignment?: { state: JobRecordState; at?: string }
+  completion?: { state: JobRecordState; at?: string }
+}
+
 export interface TodayMapJob {
   runId: string
   reference: string
@@ -634,6 +643,8 @@ export interface TodayMapJob {
   longitude?: number
   /** Placed at the centre of the postcode district because the exact address was not found. */
   approximate?: boolean
+  scheduledDate?: string
+  category?: string
 }
 
 export interface ActivityPlace {
@@ -661,6 +672,7 @@ export interface ActivityMapPlaces {
 
 export interface TodayJobsMap {
   date: string
+  scope?: 'today' | 'open'
   jobs: TodayMapJob[]
   pendingLocations: number
   notFoundLocations: number
@@ -1055,6 +1067,11 @@ export function operationsApi(backend: string, token: string | null | undefined)
       excludeRunId?: string
       need?: string
     }) => call<AssignmentSuggestions>(`${base}/assignment-suggestions${query(params)}`),
+    /** Whether each job's assignment card and completion card were accepted. */
+    jobRecordStates: (runIds: string[], orgTenantId?: string) =>
+      call<{ states: JobRecordStates[] }>(`${base}/jobs/record-states${query({ runIds: runIds.join(','), orgTenantId })}`).then(
+        (data) => data.states,
+      ),
     attention: (orgTenantId?: string) =>
       call<{ items: AttentionItem[] }>(`${base}/attention${query({ orgTenantId })}`).then((data) => data.items),
     responseTargets: () =>
@@ -1063,9 +1080,9 @@ export function operationsApi(backend: string, token: string | null | undefined)
       call<{ targets: JobResponseTargets }>(`${base}/response-targets`, { method: 'PUT', body: { targets } }).then(
         (data) => data.targets,
       ),
-    todayJobsMap: () => call<TodayJobsMap>(`${base}/map/today`),
-    geocodeTodayJobs: (limit = 10) =>
-      call<TodayJobsMap>(`${base}/map/today/geocode`, { method: 'POST', body: { confirmed: true, limit } }),
+    todayJobsMap: (scope: 'today' | 'open' = 'today') => call<TodayJobsMap>(`${base}/map/today${query({ scope })}`),
+    geocodeTodayJobs: (limit = 10, scope: 'today' | 'open' = 'today') =>
+      call<TodayJobsMap>(`${base}/map/today/geocode`, { method: 'POST', body: { confirmed: true, limit, scope } }),
     activityPlaces: (input: { points: Array<{ latitude: number; longitude: number }>; address?: string }) =>
       call<ActivityMapPlaces>(`${base}/map/places`, { method: 'POST', body: { confirmed: true, ...input } }),
     siteCheck: (input: { address: string; latitude: number; longitude: number; accuracy?: number }) =>

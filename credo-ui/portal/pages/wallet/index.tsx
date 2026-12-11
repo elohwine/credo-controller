@@ -63,7 +63,7 @@ import { plainProofError } from '@/components/workflows/StageProofModal';
 import { formatCredentialType, matchStepCards, parseCredentialSummary, resolveCredentialId, shareAndFinishStep, splitShareClaims, stepConsentOf } from '@/lib/stepProofShare';
 import { leaveTaskTo } from '@/lib/portalContext';
 import { getPortalTaskPass } from '@/utils/organizationContext';
-import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../../shared/jobActivity';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, orgRoleOfToken, signOffStaysOnJob } from '../../../shared/jobActivity';
 import { SignOffSuccess } from '../../../shared/SignOffSuccess';
 import {
     RECORD_SECTION_LABELS, RECORD_SECTION_ORDER, recordCardTitle, recordSectionOf, type RecordSectionKey,
@@ -638,7 +638,7 @@ export default function WalletPage() {
             });
 
             if (isFieldSignoffApproval) {
-                setFieldSignOffStays(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()) }));
+                setFieldSignOffStays(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()), orgRole: orgRoleOfToken(window.localStorage.getItem('credoOrgToken')) }));
                 setFieldProofResult({ status: 'success' });
             } else {
                 feedback.success('The selected details were shared and this step has continued.', { title: 'Proof shared' });

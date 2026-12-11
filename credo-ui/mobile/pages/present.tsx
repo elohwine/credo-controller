@@ -33,7 +33,7 @@ import { requireSensitiveOrgReauth } from '@/lib/offline/localReauth';
 import { confirmWithDevice } from '@/lib/deviceTrust';
 import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBundle } from '@/lib/offline/orgContextBundle';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
-import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../shared/jobActivity';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, orgRoleOfToken, signOffStaysOnJob } from '../../shared/jobActivity';
 import { SignOffSuccess } from '../../shared/SignOffSuccess';
 import { stepConsentLabel } from '../../shared/stepConsent';
 
@@ -439,13 +439,23 @@ export default function PresentPage() {
     const currentMode = queryValue(router.query.mode);
     const currentWorkflowRunId = queryValue(router.query.workflowRunId);
     const isFieldSignoff = normalizePresentationMode(currentMode) === 'field-signoff';
+    // Any step of a job done with a staff card (sign-off, payout, a step from the inbox) ends the same way as on the website.
+    const isJobStep = Boolean(currentWorkflowRunId) && ['field-signoff', 'field-payout', 'workflow-step'].includes(normalizePresentationMode(currentMode) || '');
+    // A worker holding a pass for one job always sees the job summary; someone inside the organisation sees it for the sign-off.
+    const showsJobSummary = isJobStep && (isFieldSignoff || !signOffStays);
 
     const leaveSignOff = () => {
         if (!currentWorkflowRunId) return;
         // An owner or admin goes back to the job; a worker with a pass for this job, to their own activity.
-        void router.replace(signOffStays
-            ? `/finance?tab=field&runId=${encodeURIComponent(currentWorkflowRunId)}`
-            : jobActivityPath(currentWorkflowRunId));
+        if (!signOffStays) {
+            void router.replace(jobActivityPath(currentWorkflowRunId));
+            return;
+        }
+        void router.replace(
+            normalizePresentationMode(currentMode) === 'workflow-step'
+                ? '/inbox'
+                : `/finance?tab=field&runId=${encodeURIComponent(currentWorkflowRunId)}`,
+        );
     };
 
     const ensureOrgContextForRequisitionFlow = useCallback(async (targetOrgTenantId?: string) => {
@@ -944,7 +954,7 @@ export default function PresentPage() {
             }
 
             // Decided before the context changes: who works inside the organisation stays on the job.
-            const staysOnJob = signOffStaysOnJob({ orgContext: getContextMode() === 'org' && Boolean(getOrgToken()), taskPass: Boolean(getTaskPass()) });
+            const staysOnJob = signOffStaysOnJob({ orgContext: getContextMode() === 'org' && Boolean(getOrgToken()), taskPass: Boolean(getTaskPass()), orgRole: orgRoleOfToken(getOrgToken()) });
             setSignOffStays(staysOnJob);
             setSubmitStage('success');
             // The step is done, so nothing is left to resume for it, whatever the workflow.
@@ -955,7 +965,8 @@ export default function PresentPage() {
                 setTimeout(() => router.push(demoReturn), 4000);
             }
 
-            if (mode === 'field-signoff' && workflowRunId) {
+            if (workflowRunId && (mode === 'field-signoff' || ((mode === 'field-payout' || mode === 'workflow-step') && !staysOnJob))) {
+                // The success screen takes the person to the job summary (or back to the job) when they close it.
                 if (!staysOnJob) setPersonalContext();
                 return;
             }
@@ -1490,21 +1501,21 @@ export default function PresentPage() {
                         </Center>
                     )}
 
-                    {submitStage === 'success' && isFieldSignoff && currentWorkflowRunId && (
+                    {submitStage === 'success' && showsJobSummary && (
                         <Paper p="lg" radius="md" style={{ background: 'var(--mantine-color-green-light)', border: '1px solid var(--mantine-color-green-light-hover)' }}>
                             <SignOffSuccess
                                 animation={<LottiePlayer kind="workflow_complete" size={140} loop={false} />}
-                                title="Job sign-off complete"
+                                title={isFieldSignoff ? 'Job sign-off complete' : 'Step complete'}
                                 detail={signOffStays
                                     ? 'Your staff-card sign-off is saved. The job shows it now.'
-                                    : 'Your staff-card sign-off is saved. Your name, the time and each step are kept in your activity.'}
+                                    : 'Your staff-card step is saved. Your name, the time and each step are kept in your activity.'}
                                 staysOnJob={signOffStays}
                                 autoCloseMs={JOB_SIGNOFF_REDIRECT_DELAY_MS}
                                 onClose={leaveSignOff}
                             />
                         </Paper>
                     )}
-                    {submitStage === 'success' && !(isFieldSignoff && currentWorkflowRunId) && (
+                    {submitStage === 'success' && !showsJobSummary && (
                         <Paper p="xl" radius="md" style={{ background: 'var(--mantine-color-green-light)', border: '1px solid var(--mantine-color-green-light-hover)' }}>
                             <Center mb="md">
                                 <LottiePlayer kind="workflow_complete" size={140} loop={false} />

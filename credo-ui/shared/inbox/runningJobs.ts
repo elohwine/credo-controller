@@ -11,7 +11,15 @@ export interface RunningJobStage {
   status: 'done' | 'active' | 'pending' | 'skipped' | 'held'
 }
 
+/** Where a job's two cards are: accepted by the worker, waiting in their inbox, or turned down. */
+export interface RunningJobRecords {
+  assignment?: { state: 'accepted' | 'waiting' | 'declined' }
+  completion?: { state: 'accepted' | 'waiting' | 'declined' }
+}
+
 export interface RunningJobSource {
+  /** The job's cards, when known. Adds "accepted" steps to the stepper. */
+  records?: RunningJobRecords
   runId: string
   title: string
   subtitle?: string
@@ -41,6 +49,40 @@ export interface RunningJobCard {
   updatedAt?: string
   orgTenantId?: string
   itemId?: string
+}
+
+export const ASSIGNMENT_CARD_STAGE = 'ASSIGNMENT_ACCEPTED'
+export const COMPLETION_CARD_STAGE = 'COMPLETION_ACCEPTED'
+
+/**
+ * Adds the two steps the worker does in their inbox to a job's stepper: accepting the job assignment card
+ * (after "Assigned") and accepting the job completion card (after the close). They run beside the work, so
+ * a card still waiting never becomes the current step; it shows as held until it is accepted.
+ */
+export function withCardStages(stages: RunningJobStage[], records?: RunningJobRecords): RunningJobStage[] {
+  if (!records?.assignment && !records?.completion) return stages
+  const out: RunningJobStage[] = []
+  const reached = (key: string) => stages.find((stage) => stage.key === key)?.status === 'done'
+  const statusFor = (state?: string): RunningJobStage['status'] =>
+    state === 'accepted' ? 'done' : state === 'waiting' ? 'held' : state === 'declined' ? 'skipped' : 'pending'
+  for (const stage of stages) {
+    out.push(stage)
+    if (stage.key === 'ASSIGNED' && records.assignment) {
+      out.push({
+        key: ASSIGNMENT_CARD_STAGE,
+        label: records.assignment.state === 'waiting' ? 'Job assignment card: waiting to be accepted' : 'Job assignment card accepted',
+        status: reached('ASSIGNED') ? statusFor(records.assignment.state) : 'pending',
+      })
+    }
+    if (stage.key === 'ACKNOWLEDGED' && records.completion) {
+      out.push({
+        key: COMPLETION_CARD_STAGE,
+        label: records.completion.state === 'waiting' ? 'Job completion card: waiting to be accepted' : 'Job completion card accepted',
+        status: reached('ACKNOWLEDGED') ? statusFor(records.completion.state) : 'pending',
+      })
+    }
+  }
+  return out
 }
 
 const FINISHED_STATUSES = new Set(['completed', 'cancelled', 'canceled', 'failed', 'archived'])
@@ -119,6 +161,7 @@ export function buildRunningJobCards(
       pauseReason: src.pauseReason || existing.pauseReason,
       output: existing.output || src.output,
       input: existing.input || src.input,
+      records: existing.records || src.records,
       needsYou: Boolean(existing.needsYou || src.needsYou),
       actionLabel: existing.needsYou ? existing.actionLabel || src.actionLabel : src.actionLabel || existing.actionLabel,
       updatedAt: parseTime(src.updatedAt) > parseTime(existing.updatedAt) ? src.updatedAt : existing.updatedAt,
@@ -131,7 +174,7 @@ export function buildRunningJobCards(
   for (const src of byRun.values()) {
     const effectiveStage = stageKeyFromPauseReason(src.pauseReason, src.workflowStage)
     if (!isRunningJobStatus(src.status, src.workflowStage)) continue
-    const stages = computeStages(effectiveStage, src.output, src.input)
+    const stages = withCardStages(computeStages(effectiveStage, src.output, src.input), src.records)
     if (!stages.length) continue
     const activeStage = stages.find((s) => s.status === 'active') || stages[stages.length - 1]
     cards.push({

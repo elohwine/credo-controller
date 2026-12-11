@@ -185,3 +185,32 @@ describe('Before photos are never asked for again once the job is past the on-si
     expect(beforePhotosTaken({ workflowStage: 'IN_PROGRESS' })).toBe(false)
   })
 })
+
+describe('Running jobs strip shows the two card steps (2026-12-11)', () => {
+  const source = {
+    runId: 'run-cards',
+    title: 'Door repair',
+    status: 'paused',
+    workflowStage: 'ASSIGNED',
+    pauseReason: 'await_before_evidence',
+    needsYou: false,
+  }
+
+  it('adds assignment and completion card steps next to their stage, the same on portal and phone', () => {
+    const records = { assignment: { state: 'accepted' as const }, completion: { state: 'waiting' as const } }
+    for (const stages of [portalFeptStages, mobileFeptStages]) {
+      const [card] = buildRunningJobCards([{ ...source, records }], stages)
+      const keys = card.stages.map((s) => s.key)
+      expect(keys.indexOf('ASSIGNMENT_ACCEPTED')).toBe(keys.indexOf('ASSIGNED') + 1)
+      expect(keys.indexOf('COMPLETION_ACCEPTED')).toBe(keys.indexOf('ACKNOWLEDGED') + 1)
+      expect(card.stages.find((s) => s.key === 'ASSIGNMENT_ACCEPTED')?.status).toBe('done')
+      expect(card.stages.find((s) => s.key === 'COMPLETION_ACCEPTED')?.status).toBe('pending')
+      expect(card.currentStageKey).toBe('BEFORE_EVIDENCE')
+    }
+  })
+
+  it('adds nothing for a job with no cards', () => {
+    const [card] = buildRunningJobCards([source], portalFeptStages)
+    expect(card.stages.map((s) => s.key)).not.toContain('ASSIGNMENT_ACCEPTED')
+  })
+})

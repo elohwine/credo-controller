@@ -19,7 +19,12 @@ export interface TodayMapJob {
   longitude?: number
   /** Placed at the centre of the postcode district because the exact address was not found. */
   approximate?: boolean
+  scheduledDate?: string
+  /** Where the job stands (assigned, active, failed, …). */
+  category?: string
 }
+
+export type MapScope = 'today' | 'open'
 
 export interface ActivityPlace {
   latitude: number
@@ -37,6 +42,8 @@ export interface ActivityMapPlaces {
 
 export interface TodayJobsMap {
   date: string
+  /** `today`: open jobs booked for today. `open`: every open job. */
+  scope: MapScope
   jobs: TodayMapJob[]
   pendingLocations: number
   notFoundLocations: number
@@ -190,21 +197,22 @@ export class JobDashboardSettingsService {
     return this.responseTargets(orgTenantId)
   }
 
-  public todayJobsMap(orgTenantId: string): TodayJobsMap {
-    return this.mapForJobs(orgTenantId, operationsRegisterService.listJobs(orgTenantId))
+  public todayJobsMap(orgTenantId: string, scope: MapScope = 'today'): TodayJobsMap {
+    return this.mapForJobs(orgTenantId, operationsRegisterService.listJobs(orgTenantId), scope)
   }
 
   public async geocodeTodayJobs(
     orgTenantId: string,
     confirmed: boolean,
     requestedLimit?: number,
+    scope: MapScope = 'today',
   ): Promise<TodayJobsMap> {
     if (confirmed !== true) throw new Error('Confirm sharing job locations with the map services before mapping them.')
     const limit = Math.max(
       1,
       Math.min(MAX_GEOCODES_PER_REQUEST, Math.trunc(Number(requestedLimit) || MAX_GEOCODES_PER_REQUEST)),
     )
-    const jobs = operationsRegisterService.listJobs(orgTenantId).filter((job) => this.isTodayOpenJob(job))
+    const jobs = operationsRegisterService.listJobs(orgTenantId).filter((job) => this.isMapJob(job, scope))
     const locations = [...new Set(jobs.map((job) => String(job.location || '').trim()).filter(Boolean))]
     const budget = { lookups: MAX_LOOKUPS_PER_REQUEST }
     let completed = 0
@@ -227,7 +235,13 @@ export class JobDashboardSettingsService {
       }
       completed += 1
     }
-    return { ...this.mapForJobs(orgTenantId, jobs), ...(notice ? { notice } : {}) }
+    return { ...this.mapForJobs(orgTenantId, jobs, scope), ...(notice ? { notice } : {}) }
+  }
+
+  /** Today's open jobs, or every open job at any site (`open`). */
+  private isMapJob(job: JobSummary, scope: MapScope): boolean {
+    if (scope === 'open') return !['completed', 'reconciled', 'cancelled'].includes(job.category)
+    return this.isTodayOpenJob(job)
   }
 
   private isTodayOpenJob(job: JobSummary): boolean {
@@ -237,9 +251,9 @@ export class JobDashboardSettingsService {
     )
   }
 
-  private mapForJobs(orgTenantId: string, jobs: JobSummary[]): TodayJobsMap {
+  private mapForJobs(orgTenantId: string, jobs: JobSummary[], scope: MapScope = 'today'): TodayJobsMap {
     const date = new Date().toISOString().slice(0, 10)
-    const todayJobs = jobs.filter((job) => this.isTodayOpenJob(job))
+    const todayJobs = jobs.filter((job) => this.isMapJob(job, scope))
     const mapped: TodayMapJob[] = []
     const pending = new Set<string>()
     const notFound = new Set<string>()
@@ -269,13 +283,15 @@ export class JobDashboardSettingsService {
           storeNumber: job.storeNumber,
           location,
           priority: job.priority,
+          ...(job.scheduledDate ? { scheduledDate: job.scheduledDate.slice(0, 10) } : {}),
+          category: job.category,
           latitude: Number(cached.latitude),
           longitude: Number(cached.longitude),
           ...(cached.status === 'approximate' ? { approximate: true } : {}),
         })
       }
     }
-    return { date, jobs: mapped, pendingLocations: pending.size, notFoundLocations: notFound.size }
+    return { date, scope, jobs: mapped, pendingLocations: pending.size, notFoundLocations: notFound.size }
   }
 
   private geocodeOne(orgTenantId: string, key: string, location: string, budget: { lookups: number }): Promise<void> {

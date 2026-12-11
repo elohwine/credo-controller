@@ -9,6 +9,7 @@ import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { memberTenant } from '../orgAccess'
 import { FIELD_IMPORT_KINDS, isFieldImportKind } from '../../config/fieldDataImport'
 import type { JobSheetItem } from '../../config/jobSheet'
+import { jobRecordStateService } from '../../services/JobRecordStateService'
 import { assignmentSuggestionService } from '../../services/AssignmentSuggestionService'
 import { fieldDataImportService } from '../../services/FieldDataImportService'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
@@ -465,9 +466,9 @@ export class OperationsRegisterController {
   }
 
   @Get('/map/today')
-  public todayJobsMap(@Request() request: ExRequest) {
+  public todayJobsMap(@Request() request: ExRequest, @Query() scope?: string) {
     const principal = principalOf(request, true)
-    return jobDashboardSettingsService.todayJobsMap(principal.tenantId)
+    return jobDashboardSettingsService.todayJobsMap(principal.tenantId, scope === 'open' ? 'open' : 'today')
   }
 
   /** The street and place for a job's photo and arrival points, after the office has agreed to share them. */
@@ -506,13 +507,17 @@ export class OperationsRegisterController {
   }
 
   @Post('/map/today/geocode')
-  public async geocodeTodayJobs(@Request() request: ExRequest, @Body() body: { confirmed: boolean; limit?: number }) {
+  public async geocodeTodayJobs(
+    @Request() request: ExRequest,
+    @Body() body: { confirmed: boolean; limit?: number; scope?: string },
+  ) {
     const principal = principalOf(request, true)
     try {
       return await jobDashboardSettingsService.geocodeTodayJobs(
         principal.tenantId,
         body?.confirmed === true,
         body?.limit,
+        body?.scope === 'open' ? 'open' : 'today',
       )
     } catch (error) {
       return asBadRequest(() => {
@@ -578,6 +583,24 @@ export class OperationsRegisterController {
    * `limit` and `offset` page the list (`total` is every match); `sort` is one of received, date,
    * reference, store, client, status or amount, with `dir` asc or desc.
    */
+  /**
+   * Whether the assignment card and the completion card of these jobs were accepted, for the Running jobs strip.
+   * Managers see every job of the organisation; anyone else only the jobs given to them.
+   */
+  @Get('/jobs/record-states')
+  @Security('jwt')
+  public jobRecordStates(@Request() request: ExRequest, @Query() runIds?: string, @Query() orgTenantId?: string) {
+    const principal = memberPrincipalOf(request, orgTenantId)
+    const manager = MANAGERS.includes(principal.role)
+    return {
+      states: jobRecordStateService.forRuns(
+        principal.tenantId,
+        String(runIds || '').split(','),
+        manager ? undefined : principal.subjectId,
+      ),
+    }
+  }
+
   @Get('/jobs')
   @Security('jwt')
   public jobs(

@@ -418,6 +418,8 @@ export function JobsDashboard({
         </Stack>
       )}
 
+      {canManage && <TodayJobsMap api={api} onOpen={(runId) => onOpen({ kind: 'job', runId })} />}
+
       {marked.length > 0 && (
         <Section
           title="Urgent jobs"
@@ -761,12 +763,7 @@ export function JobsDashboard({
           </Section>
         )}
       </SimpleGrid>
-      {canManage && (
-        <SimpleGrid cols={phone ? 1 : { base: 1, md: 2 }} spacing="md">
-          <ResponseTargetsPanel api={api} onSaved={async () => setAttention(await api.attention())} />
-          <TodayJobsMap api={api} onOpen={(runId) => onOpen({ kind: 'job', runId })} />
-        </SimpleGrid>
-      )}
+      {canManage && <ResponseTargetsPanel api={api} onSaved={async () => setAttention(await api.attention())} />}
     </Stack>
   )
 }

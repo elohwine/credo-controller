@@ -6900,6 +6900,11 @@ const models: TsoaRoute.Models = {
         "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"normal":{"dataType":"double"},"urgent":{"dataType":"double"},"out_of_hours":{"dataType":"double"}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MapScope": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["today"]},{"dataType":"enum","enums":["open"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ResponsePriority": {
         "dataType": "refAlias",
         "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["urgent"]},{"dataType":"enum","enums":["out_of_hours"]}],"validators":{}},
@@ -6917,6 +6922,8 @@ const models: TsoaRoute.Models = {
             "latitude": {"dataType":"double"},
             "longitude": {"dataType":"double"},
             "approximate": {"dataType":"boolean"},
+            "scheduledDate": {"dataType":"string"},
+            "category": {"dataType":"string"},
         },
         "additionalProperties": false,
     },
@@ -6925,6 +6932,7 @@ const models: TsoaRoute.Models = {
         "dataType": "refObject",
         "properties": {
             "date": {"dataType":"string","required":true},
+            "scope": {"ref":"MapScope","required":true},
             "jobs": {"dataType":"array","array":{"dataType":"refObject","ref":"TodayMapJob"},"required":true},
             "pendingLocations": {"dataType":"double","required":true},
             "notFoundLocations": {"dataType":"double","required":true},
@@ -7016,6 +7024,21 @@ const models: TsoaRoute.Models = {
             "date": {"dataType":"string","required":true},
             "site": {"dataType":"nestedObjectLiteral","nestedProperties":{"approximate":{"dataType":"boolean"},"found":{"dataType":"boolean","required":true},"address":{"dataType":"string","required":true}}},
             "suggestions": {"dataType":"array","array":{"dataType":"refObject","ref":"AssignmentSuggestion"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "JobRecordState": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["accepted"]},{"dataType":"enum","enums":["waiting"]},{"dataType":"enum","enums":["declined"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "JobRecordStates": {
+        "dataType": "refObject",
+        "properties": {
+            "runId": {"dataType":"string","required":true},
+            "assignment": {"dataType":"nestedObjectLiteral","nestedProperties":{"at":{"dataType":"string"},"state":{"ref":"JobRecordState","required":true}}},
+            "completion": {"dataType":"nestedObjectLiteral","nestedProperties":{"at":{"dataType":"string"},"state":{"ref":"JobRecordState","required":true}}},
         },
         "additionalProperties": false,
     },
@@ -30068,6 +30091,7 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOperationsRegisterController_todayJobsMap: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                scope: {"in":"query","name":"scope","dataType":"string"},
         };
         app.get('/api/platform/operations/map/today',
             authenticateMiddleware([{"jwt":["tenant"]}]),
@@ -30178,7 +30202,7 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOperationsRegisterController_geocodeTodayJobs: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
-                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"limit":{"dataType":"double"},"confirmed":{"dataType":"boolean","required":true}}},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"scope":{"dataType":"string"},"limit":{"dataType":"double"},"confirmed":{"dataType":"boolean","required":true}}},
         };
         app.post('/api/platform/operations/map/today/geocode',
             authenticateMiddleware([{"jwt":["tenant"]}]),
@@ -30285,6 +30309,44 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'assignmentSuggestions',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOperationsRegisterController_jobRecordStates: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                runIds: {"in":"query","name":"runIds","dataType":"string"},
+                orgTenantId: {"in":"query","name":"orgTenantId","dataType":"string"},
+        };
+        app.get('/api/platform/operations/jobs/record-states',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.jobRecordStates)),
+
+            async function OperationsRegisterController_jobRecordStates(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOperationsRegisterController_jobRecordStates, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OperationsRegisterController>(OperationsRegisterController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'jobRecordStates',
                 controller,
                 response,
                 next,
