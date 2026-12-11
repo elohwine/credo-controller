@@ -4775,6 +4775,7 @@ export default function FinancePage() {
       try {
         const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          params: { view: 'light' },
         })
         setSelectedFieldRun(refreshed.data)
       } catch {
@@ -4806,6 +4807,7 @@ export default function FinancePage() {
       try {
         const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          params: { view: 'light' },
         })
         setSelectedFieldRun(refreshed.data)
       } catch {
@@ -4849,6 +4851,7 @@ export default function FinancePage() {
       try {
         const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          params: { view: 'light' },
         })
         setSelectedFieldRun(refreshed.data)
       } catch {
@@ -5123,6 +5126,7 @@ export default function FinancePage() {
       await fetchFieldRuns()
       const refreshed = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
         headers: { Authorization: `Bearer ${token}` },
+        params: { view: 'light' },
       })
       setSelectedFieldRun(refreshed.data)
     } catch (err: any) {
@@ -5234,7 +5238,7 @@ export default function FinancePage() {
       assertFieldStepSucceeded(data)
       feedback.success('This step is now on the job.', { title: 'Step saved' })
       const refreshed = await openSavedFieldStep(normalizedRunId)
-      if (payload.phase === 'before') {
+      if (refreshed && payload.phase === 'before') {
         const evidence = (refreshed as any)?.output?.evidenceBefore || (refreshed as any)?.output?.evidence?.before
         if (!evidence?.evidenceHash) {
           feedback.error('The server did not record the before photo. Open this step again and retry.', {
