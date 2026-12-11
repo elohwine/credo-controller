@@ -1673,8 +1673,12 @@ export class FieldExecutionActions {
     await FieldExecutionActions.measureArrival(run.tenantId, value)
     if (value.site && (value.site as { approximate?: boolean }).approximate) return
     if (value.site && (value.site as { atSite?: boolean }).atSite === false) {
+      const meters = Number((value.site as { distanceMeters?: number }).distanceMeters)
+      const away = Number.isFinite(meters)
+        ? ` This phone is ${meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`} from ${address}.`
+        : ''
       throw new Error(
-        'This arrival is not at the site. Share a location at the site, or ask the office to accept it with a reason.',
+        `This arrival is not at the site.${away} Share a location at the site, enter the site code, or ask the office to accept it with a reason.`,
       )
     }
   }

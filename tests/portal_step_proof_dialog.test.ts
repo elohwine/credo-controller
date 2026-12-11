@@ -83,6 +83,26 @@ describe('the hint on an open job names the step that is the viewer\'s to do', (
   })
 })
 
+describe('a refused worker step says why on the portal, as on the phone', () => {
+  it('the step dialog gets the server reason, not the request status', () => {
+    const detail = read('credo-ui/portal/components/workflows/JobCardDetail.tsx')
+    const resume = detail.slice(detail.indexOf('const resumeWithOrgToken'), detail.indexOf('const handleRetry'))
+    expect(resume).toContain('error?.response?.data?.error')
+    expect(resume).toContain('throw new Error(message)')
+    expect(resume).not.toMatch(/throw error\b/)
+  })
+})
+
+describe('phone Home survives answers saved by older screens', () => {
+  it('fills missing fields of a saved Home and drops saved answers from before the Home fields changed', () => {
+    const home = read('credo-ui/mobile/pages/index.tsx')
+    expect(home).toContain('({ ...EMPTY_HOME_SNAPSHOT, ...homeQuery.data })')
+    expect(home).not.toMatch(/const home = homeQuery\.data \?\? EMPTY_HOME_SNAPSHOT/)
+    const client = read('credo-ui/mobile/lib/queries/client.ts')
+    expect(client).toContain("QUERY_CACHE_BUSTER = 'credentis-query-v2'")
+  })
+})
+
 describe('consent line is the same on the phone and the portal', () => {
   it('names the step', () => {
     expect(stepConsentLabel('field-signoff')).toBe('I agree to share my card to close this job')

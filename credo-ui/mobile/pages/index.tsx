@@ -393,7 +393,8 @@ export default function HomePage() {
     staleTime: STALE_TIME.home,
     meta: { persist: true },
   })
-  const home = homeQuery.data ?? EMPTY_HOME_SNAPSHOT
+  // A copy saved by older screens can lack a field; every missing one reads as empty.
+  const home = useMemo<HomeSnapshot>(() => ({ ...EMPTY_HOME_SNAPSHOT, ...homeQuery.data }), [homeQuery.data])
   const {
     nextSteps,
     pendingOfferCount,

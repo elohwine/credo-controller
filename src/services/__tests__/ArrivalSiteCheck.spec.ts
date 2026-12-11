@@ -79,6 +79,14 @@ describe('Arrival against a site set from the current location', () => {
     await expect(confirm({ lat: HERE.lat + 0.004, lng: HERE.lng, accuracy: 800 })).resolves.toBeUndefined()
   })
 
+  it('says how far the phone is from the site and what else the worker can do', async () => {
+    placeSite('found', HERE.lat, HERE.lng)
+    await expect(confirm({ lat: HERE.lat + 0.004, lng: HERE.lng, accuracy: 20 })).rejects.toThrow(
+      new RegExp(`This phone is 4\\d\\d m from ${SITE}\\..*enter the site code`),
+    )
+    await expect(confirm({ lat: HERE.lat + 0.03, lng: HERE.lng, accuracy: 20 })).rejects.toThrow(/This phone is 3\.\d km from/)
+  })
+
   it('lets an approximate site proceed even when the pin is only the area, not the door', async () => {
     placeSite('approximate', HERE.lat, HERE.lng)
     await expect(confirm({ lat: -17.9, lng: 31.1, accuracy: 30 })).resolves.toBeUndefined()

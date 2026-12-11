@@ -436,9 +436,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       }))
       assertFieldStepSucceeded(data)
     } catch (error: any) {
-      const message = error?.response?.data?.error || error?.message || 'Step could not be recorded'
-      setActionError(String(message))
-      throw error
+      const message = String(
+        error?.response?.data?.error || error?.response?.data?.message || error?.message || 'Step could not be recorded',
+      )
+      setActionError(message)
+      throw new Error(message)
     }
   }
 

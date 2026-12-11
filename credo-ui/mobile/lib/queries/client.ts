@@ -3,8 +3,12 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import { keyBelongsToAccount } from './keys'
 import { createQueryCacheStorage } from './persister'
 
-/** Bump when the shape of saved answers changes, so old saved copies are dropped. */
-export const QUERY_CACHE_BUSTER = 'credentis-query-v1'
+/**
+ * Bump when the shape of saved answers changes, so old saved copies are dropped. v2: Home gained
+ * `completedItems` and `unreadInboxRows`; a copy saved before them crashed the Home screen on open.
+ * Home also fills any missing field from its empty snapshot, so a later missing field cannot crash it.
+ */
+export const QUERY_CACHE_BUSTER = 'credentis-query-v2'
 export const QUERY_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 
 function httpStatus(error: unknown): number {
