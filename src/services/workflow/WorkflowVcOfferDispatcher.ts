@@ -310,6 +310,7 @@ export class WorkflowVcOfferDispatcher {
         409,
       )
     }
+    this.withdrawAssignmentOffers(runId, holder.run.tenantId, 'replaced by JobAssignmentVC', result.offerId)
     return {
       offerId: result.offerId,
       recipientUserId: holder.userId,
