@@ -264,11 +264,6 @@ export const GUIDE_HIGHLIGHTS = {
     title: 'Tap to open',
     body: 'A new job is waiting. Tap the card to open it and do the step.',
   },
-  task: {
-    target: 'job-sheet',
-    title: 'This step',
-    body: 'Tap the step to do it. A practice job uses the same steps, and nothing is billed or paid.',
-  },
 }
 
 /** First time a section opens, point at the control on that page. */
@@ -291,6 +286,36 @@ export function jobAlertHighlight(practice: boolean): { target: string; title: s
     target: 'practice-card',
     title: 'Tap to open',
     body: 'A practice job is waiting. Tap the card to open it. Nothing is billed or paid.',
+  }
+}
+
+/**
+ * The hint on an open job, worded for the step the person has to do now, and for nobody else's.
+ * `null` when the step is not theirs or needs no hint, so a job waiting on someone else shows none.
+ */
+export function jobStepHighlight(input: {
+  pauseReason?: string
+  practice?: boolean
+}): { target: string; title: string; body: string } | null {
+  const reason = String(input.pauseReason || '').toLowerCase()
+  const words: Record<string, { title: string; body: string }> = {
+    await_worker_start: { title: 'Start the job', body: 'Start it when you are ready. Arriving and the on-site check come next.' },
+    await_arrival: { title: 'Say you have arrived', body: 'Confirm you are on site, with your location or the site code.' },
+    await_site_inspection: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },
+    await_risk_assessment: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },
+    await_evidence_before: { title: 'Before photos', body: 'Take the photos of the work area before you start.' },
+    await_evidence_concealed: { title: 'Photo before it is covered', body: 'Take a photo of the work in progress before it is covered up.' },
+    await_evidence_receipt: { title: 'Receipts', body: 'Add the receipt for any materials you bought, or say none were bought.' },
+    await_evidence_after: { title: 'After photos', body: 'Finish the work, then take the photos of what you did.' },
+    await_acknowledgement: { title: 'Close the job', body: 'Share your staff card to close it. The store then emails the completion report.' },
+    await_completion_review: { title: 'Close the job', body: 'Share your staff card to close it. The store then emails the completion report.' },
+  }
+  const step = words[reason]
+  if (!step) return null
+  return {
+    target: 'job-sheet',
+    title: step.title,
+    body: input.practice ? `${step.body} Nothing is billed or paid.` : step.body,
   }
 }
 

@@ -33,10 +33,10 @@ import { requireSensitiveOrgReauth } from '@/lib/offline/localReauth';
 import { confirmWithDevice } from '@/lib/deviceTrust';
 import { evaluateOrgActionPolicy, getCachedOrgContextBundle, refreshOrgContextBundle } from '@/lib/offline/orgContextBundle';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
-import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../shared/jobActivity';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../shared/jobActivity';
+import { SignOffSuccess } from '../../shared/SignOffSuccess';
 import { stepConsentLabel } from '../../shared/stepConsent';
 
-const SIGNOFF_REDIRECT_SECONDS = Math.round(JOB_SIGNOFF_REDIRECT_DELAY_MS / 1000);
 
 function formatType(type: unknown): string {
     if (Array.isArray(type)) {
@@ -428,7 +428,7 @@ export default function PresentPage() {
     const [initStage, setInitStage] = useState<'loading' | 'ready' | 'error'>('loading');
     const [submitStage, setSubmitStage] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
     const [errorText, setErrorText] = useState<string | null>(null);
-    const [successCountdown, setSuccessCountdown] = useState<number | null>(null);
+    const [signOffStays, setSignOffStays] = useState(false);
 
     const [matches, setMatches] = useState<any[]>([]);
     const [selectedCredentials, setSelectedCredentials] = useState<string[]>([]);
@@ -440,26 +440,13 @@ export default function PresentPage() {
     const currentWorkflowRunId = queryValue(router.query.workflowRunId);
     const isFieldSignoff = normalizePresentationMode(currentMode) === 'field-signoff';
 
-    useEffect(() => {
-        if (submitStage !== 'success' || !isFieldSignoff || !currentWorkflowRunId) {
-            setSuccessCountdown(null);
-            return;
-        }
-
-        const updateCountdown = () => {
-            setSuccessCountdown((seconds) => seconds === null ? SIGNOFF_REDIRECT_SECONDS : Math.max(0, seconds - 1));
-        };
-        setSuccessCountdown(SIGNOFF_REDIRECT_SECONDS);
-        const interval = window.setInterval(updateCountdown, 1000);
-        const timeout = window.setTimeout(() => {
-            void router.replace(jobActivityPath(currentWorkflowRunId));
-        }, JOB_SIGNOFF_REDIRECT_DELAY_MS);
-
-        return () => {
-            window.clearInterval(interval);
-            window.clearTimeout(timeout);
-        };
-    }, [submitStage, isFieldSignoff, currentWorkflowRunId, router]);
+    const leaveSignOff = () => {
+        if (!currentWorkflowRunId) return;
+        // An owner or admin goes back to the job; a worker with a pass for this job, to their own activity.
+        void router.replace(signOffStays
+            ? `/finance?tab=field&runId=${encodeURIComponent(currentWorkflowRunId)}`
+            : jobActivityPath(currentWorkflowRunId));
+    };
 
     const ensureOrgContextForRequisitionFlow = useCallback(async (targetOrgTenantId?: string) => {
         const normalizedOrgId = typeof targetOrgTenantId === 'string' ? targetOrgTenantId.trim() : '';
@@ -956,6 +943,9 @@ export default function PresentPage() {
                 });
             }
 
+            // Decided before the context changes: who works inside the organisation stays on the job.
+            const staysOnJob = signOffStaysOnJob({ orgContext: getContextMode() === 'org' && Boolean(getOrgToken()), taskPass: Boolean(getTaskPass()) });
+            setSignOffStays(staysOnJob);
             setSubmitStage('success');
             // The step is done, so nothing is left to resume for it, whatever the workflow.
             if (finishRef) removeRunningProofResume(finishRef);
@@ -966,7 +956,7 @@ export default function PresentPage() {
             }
 
             if (mode === 'field-signoff' && workflowRunId) {
-                setPersonalContext();
+                if (!staysOnJob) setPersonalContext();
                 return;
             }
 
@@ -1500,7 +1490,21 @@ export default function PresentPage() {
                         </Center>
                     )}
 
-                    {submitStage === 'success' && (
+                    {submitStage === 'success' && isFieldSignoff && currentWorkflowRunId && (
+                        <Paper p="lg" radius="md" style={{ background: 'var(--mantine-color-green-light)', border: '1px solid var(--mantine-color-green-light-hover)' }}>
+                            <SignOffSuccess
+                                animation={<LottiePlayer kind="workflow_complete" size={140} loop={false} />}
+                                title="Job sign-off complete"
+                                detail={signOffStays
+                                    ? 'Your staff-card sign-off is saved. The job shows it now.'
+                                    : 'Your staff-card sign-off is saved. Your name, the time and each step are kept in your activity.'}
+                                staysOnJob={signOffStays}
+                                autoCloseMs={JOB_SIGNOFF_REDIRECT_DELAY_MS}
+                                onClose={leaveSignOff}
+                            />
+                        </Paper>
+                    )}
+                    {submitStage === 'success' && !(isFieldSignoff && currentWorkflowRunId) && (
                         <Paper p="xl" radius="md" style={{ background: 'var(--mantine-color-green-light)', border: '1px solid var(--mantine-color-green-light-hover)' }}>
                             <Center mb="md">
                                 <LottiePlayer kind="workflow_complete" size={140} loop={false} />
@@ -1510,23 +1514,10 @@ export default function PresentPage() {
                             </Title>
                             <Text ta="center" size="sm" c="dimmed">
                                 {isFieldSignoff
-                                    ? 'Your staff-card sign-off is saved. Opening the job summary in My Activity.'
+                                    ? 'Your staff-card sign-off is saved.'
                                     : 'The selected details were shared. You can return to the page that requested them.'}
                             </Text>
-                            {isFieldSignoff && (
-                                <>
-                                    <Text role="status" ta="center" size="sm" fw={600} mt="sm">
-                                        Opening your job summary in {successCountdown ?? SIGNOFF_REDIRECT_SECONDS}…
-                                    </Text>
-                                    {currentWorkflowRunId && (
-                                        <Button fullWidth variant="light" color="green" mt="md" radius="xl" mih={48}
-                                            onClick={() => void router.replace(jobActivityPath(currentWorkflowRunId))}>
-                                            Dismiss
-                                        </Button>
-                                    )}
-                                </>
-                            )}
-                            {normalizePresentationMode(queryValue(router.query.mode)) !== 'field-signoff' && (
+                            {!isFieldSignoff && (
                                 <Button fullWidth variant="light" color="green" mt="xl" radius="md" onClick={() => {
                                     const demoReturn = queryValue(router.query.returnTo);
                                     router.push(demoReturn && demoReturn.startsWith('/demo/') ? demoReturn : '/proofs');

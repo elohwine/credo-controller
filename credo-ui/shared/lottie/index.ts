@@ -35,7 +35,7 @@ export const MILESTONE_ANIMATION: Record<MilestoneKind, MilestoneAnimation> = {
 export const MILESTONE_LOOPS: Partial<Record<MilestoneKind, boolean>> = { empty_inbox: true }
 
 /** How long an overlay milestone stays before it closes itself (ms). */
-export const MILESTONE_DURATION_MS = 2600
+export const MILESTONE_DURATION_MS = 10000
 
 export function loadMilestoneAnimation(kind: MilestoneKind): Promise<object> {
   switch (MILESTONE_ANIMATION[kind]) {

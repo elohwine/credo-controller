@@ -89,6 +89,12 @@ export function useRequireOrgContext(redirectTo = '/inbox'): PortalContextState 
   useEffect(() => {
     if (window.localStorage.getItem(TASK_CONTEXT_KEY)) hadInboxTask.current = true
     if (!ctx.mounted || ctx.isOrg) return
+    // The person just ended this session on purpose (a sign-off) and named where to go.
+    const leavingTo = window.sessionStorage.getItem(AFTER_TASK_KEY)
+    if (leavingTo?.startsWith('/')) {
+      void router.replace(leavingTo)
+      return
+    }
     if (hadInboxTask.current) {
       void router.replace(redirectTo)
       return
@@ -190,6 +196,27 @@ export function switchToPersonalPortalContext() {
   window.dispatchEvent(new Event(CONTEXT_UPDATED_EVENT))
 }
 
+const AFTER_TASK_KEY = 'credoAfterTaskPath'
+
+/**
+ * End the one-item session on purpose and land on `path` (for example the person's own activity
+ * after a sign-off), instead of the inbox the task guard sends everyone back to.
+ */
+export function leaveTaskTo(router: { replace: (url: string) => Promise<boolean> | void }, path: string) {
+  if (typeof window === 'undefined') return
+  window.sessionStorage.setItem(AFTER_TASK_KEY, path)
+  // Both the task guard and the page being left read it, so it is kept for a few seconds, not consumed.
+  window.setTimeout(() => window.sessionStorage.removeItem(AFTER_TASK_KEY), 8000)
+  switchToPersonalPortalContext()
+  void router.replace(path)
+}
+
+function afterTaskPath(): string | null {
+  if (typeof window === 'undefined') return null
+  const path = window.sessionStorage.getItem(AFTER_TASK_KEY)
+  return path && path.startsWith('/') ? path : null
+}
+
 /** Restore the personal session (same storage writes as the account picker's "personal"). */
 export function endPortalTask(): string | null {
   if (typeof window === 'undefined') return null
@@ -233,7 +260,8 @@ export function usePortalTaskGuard(enabled = true): PortalTaskContext | null {
       if (!returning) return
       returning = false
       hadTask = false
-      if (window.location.pathname !== '/inbox') void router.replace('/inbox')
+      const destination = afterTaskPath() || '/inbox'
+      if (window.location.pathname !== destination.split('?')[0]) void router.replace(destination)
     }
     // The address in the bar, not `router.asPath`: after a full page load (opening an item from the
     // inbox) asPath has no query until the router is ready, and the job's own page looked like a

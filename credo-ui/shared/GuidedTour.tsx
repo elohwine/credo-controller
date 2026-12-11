@@ -46,6 +46,20 @@ export function requestHighlight(steps: HighlightStep[]) {
 }
 
 const GLOW_SEEN_KEY = 'credentisGlowSeen'
+const ALERT_GLOW_AT_KEY = 'credentisAlertGlowAt'
+
+/**
+ * True when a new-job message on the inbox was pointed at a moment ago. The job that message opens
+ * does not need a second hint on top of it.
+ */
+export function pointedAtJobJustNow(withinMs = 90_000): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return Date.now() - Number(sessionStorage.getItem(ALERT_GLOW_AT_KEY) || 0) < withinMs
+  } catch {
+    return false
+  }
+}
 
 /**
  * The same ring, once for this sign-in. A new job, a section or a job the person has not opened
@@ -57,6 +71,7 @@ export function glowOnce(key: string, steps: HighlightStep[]): void {
     const seen = JSON.parse(sessionStorage.getItem(GLOW_SEEN_KEY) || '[]') as string[]
     if (seen.includes(key)) return
     sessionStorage.setItem(GLOW_SEEN_KEY, JSON.stringify([...seen, key].slice(-40)))
+    if (key.startsWith('job-alert:')) sessionStorage.setItem(ALERT_GLOW_AT_KEY, String(Date.now()))
   } catch {
     return
   }
@@ -290,6 +305,19 @@ export function TourHost({
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)
   }, [running])
+  // A hint belongs to the screen it points at. When that control leaves (the job was signed off and
+  // the person moved on, or the sheet closed), the hint goes with it and does not follow them.
+  useEffect(() => {
+    if (!running?.highlight) return undefined
+    let missing = 0
+    const timer = window.setInterval(() => {
+      const target = running.steps[stepRef.current]?.target || ''
+      missing = target && visible(target) ? 0 : missing + 1
+      if (missing >= 3) setRunning(null)
+    }, 400)
+    return () => window.clearInterval(timer)
+  }, [running])
+
   const close = () => {
     if (!running) return
     const finished = finishRef.current

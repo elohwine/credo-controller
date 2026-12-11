@@ -117,9 +117,9 @@ import {
 } from '../../../../src/config/stageAttachment'
 import { EmailJobFiles, JobDocumentKindBadge, OfficeAddedDocuments, emailJobDocuments, emailJobPhotos, jobPoSources } from '../../../shared/operations/EmailJobFiles'
 import { AttendanceReportStep, PoQrCode, ViewerFrame } from '../../../shared/FileViewer'
-import { glowOnce } from '../../../shared/GuidedTour'
-import { GUIDE_HIGHLIGHTS } from '../../../shared/tours'
 import { PracticeJobBanner } from '../../../shared/operations/PracticeJobBanner'
+import { glowOnce, pointedAtJobJustNow } from '../../../shared/GuidedTour'
+import { jobStepHighlight } from '../../../shared/tours'
 import { JobActivityMap, activityPins, photoLocationLines } from '../../../shared/operations/JobActivityMap'
 import { intakeFilePreview, openIntakeFile } from '../../../shared/operations/openIntakeFile'
 
@@ -204,11 +204,6 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   useEffect(() => {
     setTab(initialTab === 'receipts' ? 'receipts' : 'details')
   }, [initialTab, job?.id])
-
-  useEffect(() => {
-    if (!opened || !job?.id) return
-    glowOnce(`job-open:${job.id}`, [GUIDE_HIGHLIGHTS.task])
-  }, [opened, job?.id])
 
   useEffect(() => {
     if (!opened || !backend) return
@@ -331,6 +326,15 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   const childWait = handoffWaitingLine(state?.handoffs)
   const pauseReason = String(state?.pauseReason || '').toLowerCase()
+  // A hint for the step that is the viewer's to do, once per step. None when the new-job message
+  // on the inbox was just pointed at, and none for a job that waits on someone else.
+  const stepIsMine = Boolean(currentUserId) && assigneeId === currentUserId && job?.status === 'paused'
+  useEffect(() => {
+    if (!opened || !job?.id || !stepIsMine || pointedAtJobJustNow()) return
+    const hint = jobStepHighlight({ pauseReason, practice: isPracticeJob(input) })
+    if (hint) glowOnce(`job-step:${job.id}:${pauseReason}`, [hint])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, job?.id, pauseReason, stepIsMine])
   const workerName = assigneeName || 'The person assigned'
   const waitingFor: Record<string, string> = {
     await_site_inspection: `${workerName} to do the on-site check (site, safety, before photos)`,

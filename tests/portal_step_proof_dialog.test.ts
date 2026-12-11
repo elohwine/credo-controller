@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 
 import { stepConsentLabel } from '../credo-ui/shared/stepConsent'
+import { jobStepHighlight } from '../credo-ui/shared/tours'
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 
@@ -46,6 +47,39 @@ describe('portal staff-card step happens inside the step dialog', () => {
     const wallet = read('credo-ui/portal/pages/wallet/index.tsx')
     expect(wallet).toMatch(/from '@\/lib\/stepProofShare'/)
     expect(wallet).toMatch(/shareAndFinishStep\(/)
+  })
+})
+
+describe('the hint on an open job names the step that is the viewer\'s to do', () => {
+  it('words each worker step, and gives nothing for a step nobody needs a hint for', () => {
+    expect(jobStepHighlight({ pauseReason: 'await_acknowledgement' })?.title).toBe('Close the job')
+    expect(jobStepHighlight({ pauseReason: 'await_evidence_after' })?.title).toBe('After photos')
+    expect(jobStepHighlight({ pauseReason: 'await_evidence_receipt' })?.body).toMatch(/receipt/i)
+    expect(jobStepHighlight({ pauseReason: 'await_assignment' })).toBeNull()
+    expect(jobStepHighlight({ pauseReason: '' })).toBeNull()
+  })
+
+  it('says nothing is billed only on a practice job', () => {
+    expect(jobStepHighlight({ pauseReason: 'await_arrival', practice: true })?.body).toMatch(/Nothing is billed or paid/)
+    expect(jobStepHighlight({ pauseReason: 'await_arrival' })?.body).not.toMatch(/billed/)
+  })
+
+  it('both apps show it for the assigned worker only, once per step, and not right after the inbox glow', () => {
+    for (const file of ['credo-ui/portal/components/workflows/JobCardDetail.tsx', 'credo-ui/mobile/pages/finance.tsx']) {
+      const source = read(file)
+      expect(source).toMatch(/glowOnce\(`job-step:\$\{/)
+      expect(source).toMatch(/pointedAtJobJustNow\(\)/)
+      expect(source).not.toMatch(/job-open:/)
+    }
+  })
+
+  it('a hint is dropped when the control it points at leaves, so it does not follow the person', () => {
+    expect(read('credo-ui/shared/GuidedTour.tsx')).toMatch(/missing >= 3/)
+  })
+
+  it('the inbox list item keeps its own glow on both apps', () => {
+    expect(read('credo-ui/portal/components/requests/RequestWorkspace.tsx')).toMatch(/glowOnce\(`job-alert:/)
+    expect(read('credo-ui/mobile/pages/inbox.tsx')).toMatch(/glowOnce\(`job-alert:/)
   })
 })
 

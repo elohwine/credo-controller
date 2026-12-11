@@ -47,7 +47,7 @@ import {
     IconSearch,
 } from '@tabler/icons-react';
 import axios from 'axios';
-import { getPersonalWalletTenantId, getPersonalWalletToken } from '@/utils/portalTenant';
+import { getPersonalWalletTenantId, getPersonalWalletToken, isOrgContextActive } from '@/utils/portalTenant';
 import { clearCurrentSession } from '@/lib/savedAccounts';
 import { cardLife, readArchivedCardIds, setCardArchived } from '@/lib/cardLife';
 import { formatTxnTime, openInboxOffers } from '@/lib/inboxAttention';
@@ -61,13 +61,13 @@ import { shareWithLines } from '@/components/finance/financeStages';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { plainProofError } from '@/components/workflows/StageProofModal';
 import { formatCredentialType, matchStepCards, parseCredentialSummary, resolveCredentialId, shareAndFinishStep, splitShareClaims, stepConsentOf } from '@/lib/stepProofShare';
-import { switchToPersonalPortalContext } from '@/lib/portalContext';
-import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath } from '../../../shared/jobActivity';
+import { leaveTaskTo } from '@/lib/portalContext';
+import { getPortalTaskPass } from '@/utils/organizationContext';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../../shared/jobActivity';
+import { SignOffSuccess } from '../../../shared/SignOffSuccess';
 import {
     RECORD_SECTION_LABELS, RECORD_SECTION_ORDER, recordCardTitle, recordSectionOf, type RecordSectionKey,
 } from '@/lib/workflowCapabilities';
-
-const SIGNOFF_REDIRECT_SECONDS = Math.round(JOB_SIGNOFF_REDIRECT_DELAY_MS / 1000);
 
 interface WalletCredential {
     id: string;
@@ -261,7 +261,8 @@ export default function WalletPage() {
     const [approvalError, setApprovalError] = useState<string | null>(null);
     const [approvalAttempt, setApprovalAttempt] = useState(0);
     const [fieldProofResult, setFieldProofResult] = useState<FieldProofResult | null>(null);
-    const [fieldProofCountdown, setFieldProofCountdown] = useState(SIGNOFF_REDIRECT_SECONDS);
+    // Set when the sign-off is saved: an owner or admin goes back to the job, a worker to their own activity.
+    const [fieldSignOffStays, setFieldSignOffStays] = useState(false);
     const [walletReady, setWalletReady] = useState(false);
     const [category, setCategory] = useState('all');
     const [walletTab, setWalletTab] = useState<string | null>('saved');
@@ -319,24 +320,18 @@ export default function WalletPage() {
     const isFieldSignoffApproval = presentationMode === 'approval'
         && proofStage === 'acknowledgement';
 
-    useEffect(() => {
-        if (fieldProofResult?.status !== 'success' || !workflowRunId) return;
-
-        const updateCountdown = () => {
-            setFieldProofCountdown((seconds) => Math.max(0, seconds - 1));
-        };
-        setFieldProofCountdown(SIGNOFF_REDIRECT_SECONDS);
-        const interval = window.setInterval(updateCountdown, 1000);
-        const timeout = window.setTimeout(() => {
-            switchToPersonalPortalContext();
-            void router.replace(jobActivityPath(workflowRunId));
-        }, JOB_SIGNOFF_REDIRECT_DELAY_MS);
-
-        return () => {
-            window.clearInterval(interval);
-            window.clearTimeout(timeout);
-        };
-    }, [fieldProofResult, router, workflowRunId]);
+    const leaveSignOff = () => {
+        if (!workflowRunId) {
+            setFieldProofResult(null);
+            return;
+        }
+        if (fieldSignOffStays) {
+            // They work inside the organisation: back to where they came from, the job.
+            void router.replace(returnTo.startsWith('/') ? returnTo : `/finance/job-cards?runId=${encodeURIComponent(workflowRunId)}`);
+            return;
+        }
+        leaveTaskTo(router, jobActivityPath(workflowRunId));
+    };
 
     /** The organisation's own records: what it holds and what is waiting to be added. */
     const fetchOrganisationRecords = useCallback(async () => {
@@ -643,6 +638,7 @@ export default function WalletPage() {
             });
 
             if (isFieldSignoffApproval) {
+                setFieldSignOffStays(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()) }));
                 setFieldProofResult({ status: 'success' });
             } else {
                 feedback.success('The selected details were shared and this step has continued.', { title: 'Proof shared' });
@@ -717,62 +713,43 @@ export default function WalletPage() {
                     opened={Boolean(fieldProofResult)}
                     onClose={() => {
                         if (fieldProofResult?.status === 'error') setFieldProofResult(null);
+                        else if (fieldProofResult?.status === 'success') leaveSignOff();
                     }}
                     title={fieldProofResult?.status === 'success' ? 'Job sign-off complete' : 'Sign-off needs attention'}
                     centered
-                    closeOnClickOutside={fieldProofResult?.status === 'error'}
-                    closeOnEscape={fieldProofResult?.status === 'error'}
-                    withCloseButton={fieldProofResult?.status === 'error'}
+                    withCloseButton
                 >
-                    {fieldProofResult && (
+                    {fieldProofResult?.status === 'success' && (
+                        <SignOffSuccess
+                            animation={<LottiePlayer kind="workflow_complete" size={140} loop={false} />}
+                            title="Your job sign-off is saved"
+                            detail={fieldSignOffStays
+                                ? 'The job shows it now, with your name and the time.'
+                                : 'Your name, the time and each step are kept in your activity.'}
+                            staysOnJob={fieldSignOffStays}
+                            autoCloseMs={JOB_SIGNOFF_REDIRECT_DELAY_MS}
+                            onClose={leaveSignOff}
+                        />
+                    )}
+                    {fieldProofResult?.status === 'error' && (
                         <Stack align="center" gap="sm" py="xs">
-                            <LottiePlayer
-                                kind={fieldProofResult.status === 'success' ? 'workflow_complete' : 'action_failed'}
-                                size={160}
-                                loop={false}
-                            />
-                            <Title order={4} ta="center">
-                                {fieldProofResult.status === 'success' ? 'Your job sign-off is saved' : 'We could not confirm the sign-off'}
-                            </Title>
+                            <LottiePlayer kind="action_failed" size={160} loop={false} />
+                            <Title order={4} ta="center">We could not confirm the sign-off</Title>
                             <Text size="sm" c="dimmed" ta="center">
-                                {fieldProofResult.status === 'success'
-                                    ? 'Opening My Activity and this job summary.'
-                                    : fieldProofResult.message || 'The step was not confirmed. Review the request and retry.'}
+                                {fieldProofResult.message || 'The step was not confirmed. Review the request and retry.'}
                             </Text>
-                            {fieldProofResult.status === 'success' ? (
-                                <>
-                                    <Text role="status" fw={600} ta="center">
-                                        Opening your job summary in {fieldProofCountdown}…
-                                    </Text>
-                                    {workflowRunId && (
-                                        <Button
-                                            fullWidth
-                                            variant="light"
-                                            color="green"
-                                            radius="xl"
-                                            onClick={() => {
-                                                switchToPersonalPortalContext();
-                                                void router.replace(jobActivityPath(workflowRunId));
-                                            }}
-                                        >
-                                            Dismiss
-                                        </Button>
-                                    )}
-                                </>
-                            ) : (
-                                <Button
-                                    fullWidth
-                                    color="red"
-                                    variant="light"
-                                    loading={approvalSubmitting}
-                                    onClick={() => {
-                                        setFieldProofResult(null);
-                                        void handleApprovalSubmit();
-                                    }}
-                                >
-                                    Try again
-                                </Button>
-                            )}
+                            <Button
+                                fullWidth
+                                color="red"
+                                variant="light"
+                                loading={approvalSubmitting}
+                                onClick={() => {
+                                    setFieldProofResult(null);
+                                    void handleApprovalSubmit();
+                                }}
+                            >
+                                Try again
+                            </Button>
                         </Stack>
                     )}
                 </Modal>

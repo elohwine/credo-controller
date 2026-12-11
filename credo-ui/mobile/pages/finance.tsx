@@ -154,9 +154,9 @@ import {
   type JobSheetPhoto,
   type StageMediaItem,
 } from '@/lib/jobAuditTrail'
-import { glowOnce } from '../../shared/GuidedTour'
-import { GUIDE_HIGHLIGHTS } from '../../shared/tours'
 import { PracticeJobBanner } from '../../shared/operations/PracticeJobBanner'
+import { glowOnce, pointedAtJobJustNow } from '../../shared/GuidedTour'
+import { jobStepHighlight } from '../../shared/tours'
 import { relatedWorkLine, requestStatusWords } from '@/lib/uxCopy'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { captureHashedPhoto } from '@/lib/evidenceHash'
@@ -2276,10 +2276,25 @@ export default function FinancePage() {
     return token ? operationsApi(API_BASE_URL, token) : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFieldRun?.id])
+  // A hint for the step that is the viewer's to do, once per step; none when the new-job message on
+  // the inbox was just pointed at, and none for a job that waits on someone else.
+  const fieldHintReason = getFieldPauseReason(selectedFieldRun)
+  const fieldHintAssignee = String(
+    selectedFieldRun?.output?.assignment?.assigneeId ||
+      (selectedFieldRun?.output?.workflowInput || selectedFieldRun?.input || {}).assigneeId ||
+      '',
+  )
   useEffect(() => {
-    if (!selectedFieldRun?.id) return
-    glowOnce(`job-open:${selectedFieldRun.id}`, [GUIDE_HIGHLIGHTS.task])
-  }, [selectedFieldRun?.id])
+    if (!selectedFieldRun?.id || !fieldHintReason || pointedAtJobJustNow()) return
+    const me = currentUserId()
+    if (!me || fieldHintAssignee !== me) return
+    const hint = jobStepHighlight({
+      pauseReason: fieldHintReason,
+      practice: isPracticeJob(selectedFieldRun.output?.workflowInput || selectedFieldRun.input),
+    })
+    if (hint) glowOnce(`job-step:${selectedFieldRun.id}:${fieldHintReason}`, [hint])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFieldRun?.id, fieldHintReason, fieldHintAssignee])
   const refreshSelectedFieldRun = async () => {
     const runId = normalizeRunId(String(selectedFieldRun?.id || ''))
     const token = getPreferredToken()

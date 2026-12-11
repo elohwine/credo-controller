@@ -9,6 +9,11 @@ import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { shareWithLines } from '@/components/finance/financeStages';
 import { clientStageOf, matchStepCards, resolveCredentialId, shareAndFinishStep, SHARE_STEP_PHASES, stepConsentOf, type ShareStepPhase, type StepReview } from '@/lib/stepProofShare';
 import StepShareCards from './StepShareCards';
+import { SignOffSuccess } from '../../../shared/SignOffSuccess';
+import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, signOffStaysOnJob } from '../../../shared/jobActivity';
+import { isOrgContextActive } from '@/utils/portalTenant';
+import { getPortalTaskPass } from '@/utils/organizationContext';
+import { leaveTaskTo } from '@/lib/portalContext';
 
 interface StageProofModalProps {
     opened: boolean;
@@ -90,6 +95,8 @@ export default function StageProofModal({
     const [busyStep, setBusyStep] = useState<ShareStepPhase>('sharing');
     const [failure, setFailure] = useState('');
     const [attempt, setAttempt] = useState(0);
+    // Decided when the step is saved: an owner or admin stays on the job; a worker with only a pass for it goes to their activity.
+    const [staysOnJob, setStaysOnJob] = useState(true);
     const walletLink = requestUrl ? toWalletLink(requestUrl) : '';
     const canShowQr = walletLink.length > 0 && walletLink.length <= MAX_QR_LINK_LENGTH;
     const missingRoleCard = isMissingRoleCardError(error);
@@ -156,6 +163,7 @@ export default function StageProofModal({
                 review: stepReview,
                 onPhase: setBusyStep,
             });
+            setStaysOnJob(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()) }));
             setPhase('done');
         } catch (err: any) {
             setFailure(plainProofError(err?.response?.data?.message || err?.response?.data?.error || err?.message));
@@ -172,6 +180,12 @@ export default function StageProofModal({
     const close = () => {
         if (phase === 'busy') return;
         setMoreOpen(false);
+        if (phase === 'done' && stepReview.workflowRunId && !staysOnJob) {
+            // A worker holds a pass for this one job: their own activity keeps the exact summary for their audit.
+            onClose();
+            leaveTaskTo(router, jobActivityPath(stepReview.workflowRunId));
+            return;
+        }
         onClose();
         // The screen reloads the step after the person has seen it is done; reloading earlier closes this dialog.
         if (phase === 'done') onFinished?.();
@@ -293,12 +307,17 @@ export default function StageProofModal({
                 </Stack>
             )}
             {phase === 'done' && (
-                <Stack align="center" gap="xs">
-                    <LottiePlayer kind="workflow_complete" size={140} loop={false} />
-                    <Title order={4} ta="center">{jobSignOff ? 'Your job sign-off is saved' : 'This step is done'}</Title>
-                    <Text size="sm" c="dimmed" ta="center">The job shows it now, with your name and the time.</Text>
-                    <Button fullWidth radius="xl" color="green" variant="light" onClick={close}>Done</Button>
-                </Stack>
+                <SignOffSuccess
+                    animation={<LottiePlayer kind="workflow_complete" size={140} loop={false} />}
+                    title={jobSignOff ? 'Your job sign-off is saved' : 'This step is done'}
+                    detail={stepReview.workflowRunId && !staysOnJob
+                        ? 'Your name, the time and each step are kept in your activity.'
+                        : 'The job shows it now, with your name and the time.'}
+                    staysOnJob={staysOnJob}
+                    autoCloseMs={stepReview.workflowRunId ? JOB_SIGNOFF_REDIRECT_DELAY_MS : undefined}
+                    closeLabel={stepReview.workflowRunId ? 'Close' : 'Done'}
+                    onClose={close}
+                />
             )}
             {!creating && phase === 'failed' && (
                 <>
