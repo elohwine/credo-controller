@@ -831,42 +831,40 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
     })
   }
 
-  // 12. Client invoice: sent by the payment collection workflow once the worker closed the job and any report is in.
+  // 12. Client invoice: never skipped unless explicitly marked no-charge; manual invoicing stays open at any stage.
   const collection = state.startedWorkflows?.['tpl-payment-collection']
   const invoiceAmount = moneyWords(input.amount, input.currency)
-  if (collection || signedOff) {
-    const collectionStatus = String(collection?.status || '')
-    const noCharge = state.jobPrice?.noCharge === true
-    push(outsideInvoiceOnTrail<Parameters<typeof push>[0]>({
-      id: 'client_invoice',
-      title: 'Client invoice',
-      status:
-        collectionStatus === 'started' || collectionStatus === 'completed'
-          ? 'done'
-          : collectionStatus === 'awaiting_price' || pauseReason === 'await_job_price'
-            ? 'active'
-            : collection
-              ? 'skipped'
-              : 'pending',
-      at: collection?.startedAt || collection?.at,
-      ref: shortRef(collection?.childRunId || collection?.runId),
-      details: [
-        collectionStatus === 'started' || collectionStatus === 'completed'
-          ? `Invoice sent to the client${invoiceAmount ? ` for ${invoiceAmount}` : ''}`
-          : collectionStatus === 'awaiting_price' || pauseReason === 'await_job_price'
-            ? 'Waiting for the office to set the price and how the client pays'
+  const collectionStatus = String(collection?.status || '')
+  const noCharge = state.jobPrice?.noCharge === true || input.noCharge === true
+  push(outsideInvoiceOnTrail<Parameters<typeof push>[0]>({
+    id: 'client_invoice',
+    title: 'Client invoice',
+    status:
+      collectionStatus === 'started' || collectionStatus === 'completed'
+        ? 'done'
+        : collectionStatus === 'awaiting_price' || pauseReason === 'await_job_price'
+          ? 'active'
           : noCharge
-            ? 'No charge for this job'
-          : collectionStatus === 'not_needed'
-            ? 'No client to invoice on this job'
-            : collectionStatus === 'blocked'
-              ? 'Invoice not sent: payments are not set up for this organization yet'
-              : collectionStatus === 'skipped'
-                ? 'Invoice not sent'
-                : '',
-      ],
-    }, state, input, signedOff))
-  }
+            ? 'skipped'
+            : signedOff
+              ? 'active'
+              : 'pending',
+    at: collection?.startedAt || collection?.at,
+    ref: shortRef(collection?.childRunId || collection?.runId),
+    details: [
+      collectionStatus === 'started' || collectionStatus === 'completed'
+        ? `Invoice sent to the client${invoiceAmount ? ` for ${invoiceAmount}` : ''}`
+        : collectionStatus === 'awaiting_price' || pauseReason === 'await_job_price'
+          ? 'Waiting for the office to set the price and how the client pays'
+        : noCharge
+          ? 'No charge for this job'
+        : collectionStatus === 'blocked'
+          ? 'Invoice not sent: payments are not set up for this organization yet'
+          : signedOff
+            ? 'Job closed. Client billing is still open.'
+            : 'Client billing can be added and the invoice attached at any stage.',
+    ],
+  }, state, input, signedOff))
 
   // 13. Worker or subcontractor payout: only when the job has a payout amount.
   const payment = state.payment || {}

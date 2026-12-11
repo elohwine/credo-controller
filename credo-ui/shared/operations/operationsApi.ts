@@ -1282,6 +1282,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
         method: 'POST',
         body,
       }),
+    /** Archive or restore one or more jobs to keep the working board tidy. Never deletes records. */
+    archiveJobs: (runIds: string[], archived: boolean) =>
+      call<{ updated: number; archived: boolean; runIds: string[] }>(`/workflows/runs/archive`, {
+        method: 'POST',
+        body: { runIds, archived },
+      }),
     /** Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent. */
     invoiceEmailDraft: (runId: string) =>
       call<InvoiceEmailDraft>(`/workflows/runs/${encodeURIComponent(runId)}/invoice-email`),

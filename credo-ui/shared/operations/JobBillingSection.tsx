@@ -12,6 +12,7 @@ import {
   jobClientInvoiceOf,
   jobInvoiceEmailReadiness,
   jobInvoiceRefs,
+  jobSignedOff,
 } from '../../../src/config/jobClientInvoice'
 import { ViewerFrame } from '../FileViewer'
 import { jobAlreadyUnderMoneyIn, type ClientBillingJob } from './OutsideInvoiceSheet'
@@ -72,15 +73,23 @@ export function JobBillingSection({
       </Text>
     </Group>
   )
+  const paid = state.clientBill?.status === 'paid'
+  const underMoneyIn = Boolean(invoice?.moneyIn || jobAlreadyUnderMoneyIn(state))
+  const closed = jobSignedOff(state)
+  const billingBadge = paid
+    ? { label: 'Paid & reconciled', color: 'green' }
+    : underMoneyIn
+      ? { label: 'Billed · Under Money in', color: 'teal' }
+      : invoice
+        ? { label: 'Invoice attached', color: 'blue' }
+        : { label: 'Not billed yet', color: closed ? 'orange' : 'gray' }
   return (
     <Stack gap="xs" data-job-billing>
       <Group justify="space-between" wrap="nowrap">
         <Text fw={600}>Client billing</Text>
-        {(invoice?.moneyIn || jobAlreadyUnderMoneyIn(state)) && (
-          <Badge size="sm" variant="light" color="teal">
-            Under Money in
-          </Badge>
-        )}
+        <Badge size="sm" variant="light" color={billingBadge.color}>
+          {billingBadge.label}
+        </Badge>
       </Group>
       <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
         {summary}

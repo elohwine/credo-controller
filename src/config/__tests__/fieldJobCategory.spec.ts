@@ -1,4 +1,4 @@
-import { fieldJobCategory, fieldJobOnWorkingList, fieldJobUrgent, isFieldJobRun } from '../fieldJobCategory'
+import { fieldJobArchived, fieldJobCategory, fieldJobOnWorkingList, fieldJobUrgent, isFieldJobRun } from '../fieldJobCategory'
 
 const assigned = { workflowInput: { assigneeId: 'worker-1' } }
 
@@ -63,9 +63,11 @@ describe('fieldJobCategory: arrived on site', () => {
 })
 
 describe('fieldJobOnWorkingList', () => {
-  it('keeps open jobs on the list and leaves a cancelled one for the Cancelled filter', () => {
+  it('keeps open jobs on the list and leaves cancelled or archived ones for their filters', () => {
     expect(fieldJobOnWorkingList({ status: 'paused', output: { workflowStage: 'REQUEST_CREATED' } })).toBe(true)
     expect(fieldJobOnWorkingList({ status: 'cancelled', output: { workflowStage: 'CANCELLED' } })).toBe(false)
+    expect(fieldJobArchived({ status: 'completed', output: { archivedAt: '2026-12-11T00:00:00Z' } })).toBe(true)
+    expect(fieldJobOnWorkingList({ status: 'completed', output: { archivedAt: '2026-12-11T00:00:00Z' } })).toBe(false)
   })
 
   describe('fieldJobCategory: worker sign-off and reconciliation', () => {

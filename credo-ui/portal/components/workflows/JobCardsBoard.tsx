@@ -10,6 +10,7 @@ import {
   Paper,
   Badge,
   Button,
+  Checkbox,
   Skeleton,
   Stack,
   Grid,
@@ -42,6 +43,7 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconArchive,
+  IconArchiveOff,
   IconMail,
   IconInbox,
 } from '@tabler/icons-react'
@@ -60,6 +62,7 @@ import { endPortalTask, getPortalTask } from '@/lib/portalContext'
 import { usePortalOperations } from '@/lib/operations'
 import {
   OPEN_FIELD_JOB_CATEGORIES,
+  fieldJobArchived,
   fieldJobAssigneeId,
   fieldJobCategory,
   fieldJobInput,
@@ -269,6 +272,8 @@ export default function JobCardsBoard() {
   const [storeChoices, setStoreChoices] = useState<Array<{ value: string; label: string }>>([])
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list')
   const [selectedJob, setSelectedJob] = useState<JobCard | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [showNewJob, setShowNewJob] = useState(false)
   const [showBoard, setShowBoard] = useState(false)
   const [boardView, setBoardView] = useState<'list' | 'reports'>('list')
@@ -651,19 +656,25 @@ export default function JobCardsBoard() {
 
   const attentionOf = (job: JobCard) => attention.get(String(job.id))
   const needsAttention = (job: JobCard) => Boolean(attentionOf(job)) || jobCategory(job) === 'failed'
+  const archivedCount = jobs.filter((job) => fieldJobArchived(job)).length
     const filteredJobs = jobs.filter((job) => {
-        if (statusFilter === 'urgent') {
-          if (!(fieldJobUrgent(job) && OPEN_FIELD_JOB_CATEGORIES.has(fieldJobCategory(job)))) return false
-        } else if (statusFilter === 'waiting') {
-          if (!isWaitingOverWeek(job)) return false
-        } else if (statusFilter === 'pending') {
-          if (jobCategory(job) !== 'pending') return false
-        } else if (statusFilter === 'failed') {
-          if (!needsAttention(job)) return false
-        } else if (statusFilter && statusFilter !== 'all' && jobCategory(job) !== statusFilter) {
-          return false
-        } else if ((!statusFilter || statusFilter === 'all') && !fieldJobOnWorkingList(job)) {
-          return false
+        if (statusFilter === 'archived') {
+          if (!fieldJobArchived(job)) return false
+        } else {
+          if (fieldJobArchived(job)) return false
+          if (statusFilter === 'urgent') {
+            if (!(fieldJobUrgent(job) && OPEN_FIELD_JOB_CATEGORIES.has(fieldJobCategory(job)))) return false
+          } else if (statusFilter === 'waiting') {
+            if (!isWaitingOverWeek(job)) return false
+          } else if (statusFilter === 'pending') {
+            if (jobCategory(job) !== 'pending') return false
+          } else if (statusFilter === 'failed') {
+            if (!needsAttention(job)) return false
+          } else if (statusFilter && statusFilter !== 'all' && jobCategory(job) !== statusFilter) {
+            return false
+          } else if ((!statusFilter || statusFilter === 'all') && !fieldJobOnWorkingList(job)) {
+            return false
+          }
         }
         const input = jobInput(job)
         if (sourceFilter && sourceFilter !== 'all' && fieldJobSourceOf(input) !== sourceFilter) return false
@@ -690,14 +701,15 @@ export default function JobCardsBoard() {
           .toLowerCase()
         return hay.includes(words)
     })
-  const categoryCounts = jobs.reduce<Record<BoardCategory, number>>(
+  const activeBoardJobs = jobs.filter((job) => !fieldJobArchived(job))
+  const categoryCounts = activeBoardJobs.reduce<Record<BoardCategory, number>>(
     (counts, job) => {
         counts[jobCategory(job)] += 1
         return counts
     },
     { pending: 0, assigned: 0, active: 0, on_hold: 0, failed: 0, completed: 0, reconciled: 0, cancelled: 0 },
   )
-    const teamWorkload = jobs
+    const teamWorkload = activeBoardJobs
         .filter((job) => job.authContext === 'org')
         .reduce<Record<string, { active: number; completed: number }>>((workload, job) => {
             const assigneeId = jobAssigneeId(job)
@@ -710,8 +722,8 @@ export default function JobCardsBoard() {
             return workload
         }, {})
   const attentionCount = new Set([
-    ...attention.keys(),
-    ...jobs.filter((job) => jobCategory(job) === 'failed').map((job) => String(job.id)),
+    ...Array.from(attention.keys()).filter((id) => !fieldJobArchived(jobs.find((j) => String(j.id) === id) || {})),
+    ...activeBoardJobs.filter((job) => jobCategory(job) === 'failed').map((job) => String(job.id)),
   ]).size
     const tileCount = (category: BoardCategory) =>
         totals ? (category === 'active' ? totals.active + totals.arrived : totals[category]) : categoryCounts[category]
@@ -792,7 +804,76 @@ export default function JobCardsBoard() {
         notify(error instanceof Error ? error.message : 'The job could not be updated.', 'error')
       }
     }
+    const visibleIds = (viewMode === 'list' ? listItems : filteredJobs).map((job) => String(job.id))
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
+    const someVisibleSelected = visibleIds.some((id) => selectedIds.has(id))
+    const toggleSelected = (id: string) => {
+      setSelectedIds((current) => {
+        const next = new Set(current)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+    }
+    const toggleSelectAllVisible = () => {
+      setSelectedIds((current) => {
+        const next = new Set(current)
+        if (allVisibleSelected) {
+          for (const id of visibleIds) next.delete(id)
+        } else {
+          for (const id of visibleIds) next.add(id)
+        }
+        return next
+      })
+    }
+    const handleBulkArchive = async (archived: boolean) => {
+      if (!operations || selectedIds.size === 0) return
+      const ids = Array.from(selectedIds)
+      setBulkBusy(true)
+      try {
+        const res = await operations.archiveJobs(ids, archived)
+        notify(
+          archived
+            ? `${res.updated} job${res.updated === 1 ? '' : 's'} archived.`
+            : `${res.updated} job${res.updated === 1 ? '' : 's'} restored.`,
+          'success',
+        )
+        setSelectedIds(new Set())
+        await fetchJobs({ quiet: true })
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not update selected jobs.', 'error')
+      } finally {
+        setBulkBusy(false)
+      }
+    }
     const jobColumns: Array<DataColumn<JobCard>> = [
+        ...(canCreate && operations
+          ? [
+              {
+                key: 'select',
+                title: (
+                  <Checkbox
+                    size="xs"
+                    aria-label="Select all visible jobs"
+                    checked={allVisibleSelected}
+                    indeterminate={someVisibleSelected && !allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                  />
+                ),
+                nowrap: true,
+                render: (job: JobCard) => (
+                  <Box onClick={(event) => event.stopPropagation()}>
+                    <Checkbox
+                      size="xs"
+                      aria-label={`Select job ${jobNumberOf(jobInput(job)) || job.id}`}
+                      checked={selectedIds.has(String(job.id))}
+                      onChange={() => toggleSelected(String(job.id))}
+                    />
+                  </Box>
+                ),
+              } as DataColumn<JobCard>,
+            ]
+          : []),
         {
           key: 'priority',
           title: 'Priority',
@@ -1014,9 +1095,11 @@ export default function JobCardsBoard() {
                       { value: 'completed', label: 'Completed' },
                       { value: 'reconciled', label: 'Closed' },
                       { value: 'cancelled', label: 'Cancelled' },
+                      { value: 'archived', label: archivedCount > 0 ? `Archived (${archivedCount})` : 'Archived' },
                     ],
                     value: statusFilter,
                     onChange: (value) => {
+                      setSelectedIds(new Set())
                       setLimit((current) => Math.max(current, 1000))
                       setStatusFilter(value)
                     },
@@ -1165,6 +1248,45 @@ export default function JobCardsBoard() {
               </Stack>
             )}
             <Box data-tour="job-list">
+            {canCreate && operations && selectedIds.size > 0 && (
+              <Paper withBorder radius="md" px="md" py="xs" mb="sm">
+                <Group justify="space-between" wrap="wrap" gap="sm">
+                  <Text size="sm" fw={600}>
+                    {selectedIds.size} job{selectedIds.size === 1 ? '' : 's'} selected
+                  </Text>
+                  <Group gap="xs">
+                    {statusFilter === 'archived' ? (
+                      <Button
+                        size="xs"
+                        color="teal"
+                        variant="light"
+                        radius="xl"
+                        loading={bulkBusy}
+                        leftSection={<IconArchiveOff size={14} />}
+                        onClick={() => void handleBulkArchive(false)}
+                      >
+                        Restore selected
+                      </Button>
+                    ) : (
+                      <Button
+                        size="xs"
+                        color="gray"
+                        variant="light"
+                        radius="xl"
+                        loading={bulkBusy}
+                        leftSection={<IconArchive size={14} />}
+                        onClick={() => void handleBulkArchive(true)}
+                      >
+                        Archive selected
+                      </Button>
+                    )}
+                    <Button size="xs" variant="subtle" radius="xl" disabled={bulkBusy} onClick={() => setSelectedIds(new Set())}>
+                      Clear
+                    </Button>
+                  </Group>
+                </Group>
+              </Paper>
+            )}
             {viewMode === 'list' ? (
                 <DataTable
                     rows={listItems}
@@ -1217,6 +1339,14 @@ export default function JobCardsBoard() {
                             >
                                 <Group justify="space-between" mb="xs">
                                     <Group gap="xs">
+                                      {canCreate && operations && (
+                                        <Checkbox
+                                          size="xs"
+                                          aria-label={`Select job ${number}`}
+                                          checked={selectedIds.has(String(job.id))}
+                                          onChange={() => toggleSelected(String(job.id))}
+                                        />
+                                      )}
                         <div
                           style={{
                             backgroundColor: 'var(--mantine-primary-color-light)',

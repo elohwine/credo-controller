@@ -1052,6 +1052,34 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * Archive or restore one or more field jobs to clean up the working board. Office roles only.
+   * Never deletes a job or its audit trail.
+   */
+  @Post('runs/archive')
+  @Security('jwt', ['tenant'])
+  public archiveRuns(
+    @Body() body: { runIds: string[]; archived: boolean },
+    @Request() request: ExRequest,
+  ): { updated: number; archived: boolean; runIds: string[] } | { error: string } {
+    try {
+      const user = (request as any).user || {}
+      const tenantId = String(user.tenantId || '').trim()
+      const callerUserId = String(user.id || '').trim()
+      if (!tenantId) throw new StatusException('Select an organization first.', 400)
+      const membership = membershipFor(tenantId, callerUserId)
+      if (callerUserId !== tenantId && !seesJobOffice(membership?.role)) {
+        throw new StatusException('Only the office can archive or restore jobs.', 403)
+      }
+      const runIds = Array.isArray(body?.runIds) ? body.runIds.map((id) => String(id || '').trim()).filter(Boolean) : []
+      if (runIds.length === 0) throw new StatusException('Choose at least one job.', 400)
+      return fieldJobSheetService.archiveJobs(tenantId, runIds, body?.archived !== false, callerUserId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
    * The client billing section of this job: the client, the amount, and the invoice made outside (the provider,
    * the external invoice ref and, when chosen, the PDF). The office only, at any time before the job is cancelled.
    * With an amount, the job invoice is a client receivable under Money in; it does not move the job.

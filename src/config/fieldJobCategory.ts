@@ -35,9 +35,14 @@ export interface FieldJobRunLike {
   output?: any
 }
 
-/** The ordinary Jobs list is open work. A cancelled job is shown only when Cancelled is chosen. */
+/** True when the office archived this job to clear the working board. Never deletes the record. */
+export function fieldJobArchived(job: FieldJobRunLike): boolean {
+  return Boolean(job?.output?.archivedAt)
+}
+
+/** The ordinary Jobs list is open work. Cancelled and archived jobs are shown only when that filter is chosen. */
 export function fieldJobOnWorkingList(job: FieldJobRunLike): boolean {
-  return fieldJobCategory(job) !== 'cancelled'
+  return fieldJobCategory(job) !== 'cancelled' && !fieldJobArchived(job)
 }
 
 export const OPEN_FIELD_JOB_CATEGORIES: ReadonlySet<FieldJobCategory> = new Set([

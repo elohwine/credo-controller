@@ -88,6 +88,8 @@ import {
   IconDotsVertical,
   IconBuildingStore,
   IconQrcode,
+  IconArchive,
+  IconArchiveOff,
 } from '@tabler/icons-react'
 import AppShellMobile from '@/components/layout/AppShellMobile'
 import BottomSheet from '@/components/shared/BottomSheet'
@@ -97,7 +99,7 @@ import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
-import { FIELD_JOB_CATEGORY_LABELS, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobStep, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
+import { FIELD_JOB_CATEGORY_LABELS, fieldJobArchived, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobStep, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
@@ -693,6 +695,22 @@ function JobEvidenceTabs({
   const [editOpen, setEditOpen] = useState(false)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
+  const isArchived = fieldJobArchived(run || {})
+  const handleArchiveToggle = async () => {
+    if (!run?.id || !operations || !notify) return
+    setArchiving(true)
+    try {
+      const next = !isArchived
+      await operations.archiveJobs([String(run.id)], next)
+      notify(next ? 'Job archived from the working board.' : 'Job restored to the working board.', 'success')
+      void onRefresh()
+    } catch (error: any) {
+      notify(friendlyRequestError(error, 'Could not update the job.'), 'error')
+    } finally {
+      setArchiving(false)
+    }
+  }
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const auditTrail = buildJobAuditTrail(run, orgMembers)
@@ -847,6 +865,29 @@ function JobEvidenceTabs({
         </Tabs.List>
         <Tabs.Panel value="details">
           <Stack gap="md">
+            {canNote && operations && notify && run?.id && (
+              <Group justify="space-between" align="center">
+                {isArchived ? (
+                  <Badge color="gray" variant="light">
+                    Archived
+                  </Badge>
+                ) : (
+                  <Box />
+                )}
+                <Button
+                  size="sm"
+                  mih={48}
+                  variant="light"
+                  color={isArchived ? 'teal' : 'gray'}
+                  radius="xl"
+                  loading={archiving}
+                  leftSection={isArchived ? <IconArchiveOff size={18} /> : <IconArchive size={18} />}
+                  onClick={() => void handleArchiveToggle()}
+                >
+                  {isArchived ? 'Restore job' : 'Archive job'}
+                </Button>
+              </Group>
+            )}
             <Card withBorder radius="md">
               <StageActorTimeline
                 caption={jobWorkLine(jobInput) || undefined}
@@ -854,7 +895,7 @@ function JobEvidenceTabs({
                   String(run?.output?.workflowStage || run?.output?.stage || run?.status || ''),
                   run?.output,
                   run?.input,
-                )}
+                ).filter((stage) => canNote || stage.key !== 'CLIENT_INVOICE')}
                 actors={actors}
                 people={orgMembers}
                 assigneeName={assigneeName}
@@ -2925,6 +2966,9 @@ export default function FinancePage() {
   const [fieldQuery, setFieldQuery] = useState('')
   const [fieldSource, setFieldSource] = useState<string | null>('all')
   const [fieldStatus, setFieldStatus] = useState<string | null>('all')
+  const [fieldBulkSelect, setFieldBulkSelect] = useState(false)
+  const [fieldSelectedIds, setFieldSelectedIds] = useState<Set<string>>(new Set())
+  const [fieldBulkBusy, setFieldBulkBusy] = useState(false)
   const [fieldStore, setFieldStore] = useState<string | null>('all')
   const [fieldWorker, setFieldWorker] = useState<string | null>('all')
   const [fieldFrom, setFieldFrom] = useState('')
@@ -5939,16 +5983,22 @@ export default function FinancePage() {
       fieldAttentionOnly ||
       fieldUrgentOnly,
   )
+  const fieldArchivedCount = fieldRuns.filter((run: any) => fieldJobArchived(run)).length
   const fieldListRows: FinanceListRow[] = fieldRuns
     .filter((run: any) => !fieldAttentionOnly || fieldRunNeedsAttention(run))
     .filter((run: any) => !fieldUrgentOnly || fieldRunIsUrgent(run))
     .filter((run: any) => {
       const input = run.output?.workflowInput || run.input || {}
-      // In progress includes an arrived job, as on the website board and the Home count.
-      const category = fieldJobCategory(run)
-      const shownAs = fieldStatus === 'active' && category === 'arrived' ? 'active' : category
-      if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) return false
-      if ((!fieldStatus || fieldStatus === 'all') && !fieldJobOnWorkingList(run)) return false
+      if (fieldStatus === 'archived') {
+        if (!fieldJobArchived(run)) return false
+      } else {
+        if (fieldJobArchived(run)) return false
+        // In progress includes an arrived job, as on the website board and the Home count.
+        const category = fieldJobCategory(run)
+        const shownAs = fieldStatus === 'active' && category === 'arrived' ? 'active' : category
+        if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) return false
+        if ((!fieldStatus || fieldStatus === 'all') && !fieldJobOnWorkingList(run)) return false
+      }
       if (fieldSource && fieldSource !== 'all' && fieldJobSourceOf(input) !== fieldSource) return false
       if (fieldStore && fieldStore !== 'all' && String(input.storeNumber || '') !== fieldStore) return false
       if (fieldWorker && fieldWorker !== 'all' && fieldJobAssigneeId(run) !== fieldWorker) return false
@@ -5998,12 +6048,26 @@ export default function FinancePage() {
       ],
       financeLine: [input.storeNumber ? `Store ${input.storeNumber}` : '', input.location].filter(Boolean).join(' · ') || undefined,
       amountLabel: input.amount ? fmt(Number(input.amount), input.currency || 'USD') : undefined,
-      trailing: (
-        <Badge size="xs" color={closed ? 'gray' : 'teal'} variant="dot">
-          {closed ? 'Closed' : 'Open'}
+      trailing: fieldBulkSelect ? (
+        <Badge size="sm" color={fieldSelectedIds.has(String(run.id)) ? 'credentis' : 'gray'} variant={fieldSelectedIds.has(String(run.id)) ? 'filled' : 'light'}>
+          {fieldSelectedIds.has(String(run.id)) ? 'Selected' : 'Tap to select'}
+        </Badge>
+      ) : (
+        <Badge size="xs" color={fieldJobArchived(run) ? 'gray' : closed ? 'gray' : 'teal'} variant="dot">
+          {fieldJobArchived(run) ? 'Archived' : closed ? 'Closed' : 'Open'}
         </Badge>
       ),
       onClick: () => {
+        if (fieldBulkSelect) {
+          const id = String(run.id)
+          setFieldSelectedIds((current) => {
+            const next = new Set(current)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+          })
+          return
+        }
         // Close the current run first so the transition is visible,
         // then open the new selection after the drawer animates out.
         if (selectedFieldRun && selectedFieldRun.id !== run.id) {
@@ -6645,9 +6709,11 @@ export default function FinancePage() {
                       data: [
                         { value: 'all', label: 'All jobs' },
                         ...Object.entries(FIELD_JOB_CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+                        { value: 'archived', label: fieldArchivedCount > 0 ? `Archived (${fieldArchivedCount})` : 'Archived' },
                       ],
                       value: fieldStatus,
                         onChange: (value) => {
+                          setFieldSelectedIds(new Set())
                           setFieldRunsLimit((current) => Math.max(current, 1000))
                           setFieldStatus(value)
                         },
@@ -6745,6 +6811,83 @@ export default function FinancePage() {
                     </Button>
                   </Stack>
                 </Alert>
+              )}
+              {seesJobOffice(getOrgRoleClaim()) && operations && fieldListRows.length > 0 && (
+                <Paper withBorder radius="md" px="sm" py="xs" mb="sm">
+                  <Group justify="space-between" wrap="wrap" gap="xs">
+                    {!fieldBulkSelect ? (
+                      <Button
+                        size="sm"
+                        mih={48}
+                        variant="light"
+                        color="gray"
+                        radius="xl"
+                        leftSection={<IconArchive size={18} />}
+                        onClick={() => {
+                          setFieldBulkSelect(true)
+                          setFieldSelectedIds(new Set())
+                        }}
+                      >
+                        Select jobs to {fieldStatus === 'archived' ? 'restore' : 'archive'}
+                      </Button>
+                    ) : (
+                      <>
+                        <Text size="sm" fw={600}>
+                          {fieldSelectedIds.size} selected
+                        </Text>
+                        <Group gap="xs">
+                          <Button
+                            size="sm"
+                            mih={48}
+                            variant="light"
+                            color={fieldStatus === 'archived' ? 'teal' : 'gray'}
+                            radius="xl"
+                            disabled={fieldSelectedIds.size === 0}
+                            loading={fieldBulkBusy}
+                            leftSection={fieldStatus === 'archived' ? <IconArchiveOff size={18} /> : <IconArchive size={18} />}
+                            onClick={async () => {
+                              const ids = Array.from(fieldSelectedIds)
+                              if (ids.length === 0) return
+                              setFieldBulkBusy(true)
+                              try {
+                                const nextArchived = fieldStatus !== 'archived'
+                                const res = await operations.archiveJobs(ids, nextArchived)
+                                phoneNotify(
+                                  nextArchived
+                                    ? `${res.updated} job${res.updated === 1 ? '' : 's'} archived.`
+                                    : `${res.updated} job${res.updated === 1 ? '' : 's'} restored.`,
+                                  'success',
+                                )
+                                setFieldSelectedIds(new Set())
+                                setFieldBulkSelect(false)
+                                void fetchFieldRuns()
+                              } catch (err: any) {
+                                phoneNotify(friendlyRequestError(err, 'Could not update selected jobs.'), 'error')
+                              } finally {
+                                setFieldBulkBusy(false)
+                              }
+                            }}
+                          >
+                            {fieldStatus === 'archived' ? 'Restore selected' : 'Archive selected'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            mih={48}
+                            variant="subtle"
+                            radius="xl"
+                            disabled={fieldBulkBusy}
+                            onClick={() => {
+                              setFieldSelectedIds(new Set())
+                              setFieldBulkSelect(false)
+                            }}
+                          >
+                            Done
+                          </Button>
+                        </Group>
+                      </>
+                    )}
+                  </Group>
+                </Paper>
               )}
               <FinanceListRows
                 rows={fieldListRows}

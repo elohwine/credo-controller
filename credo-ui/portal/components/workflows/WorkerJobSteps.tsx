@@ -98,7 +98,14 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
 
     // The form for one step. It opens in a dialog, as the phone opens its sheet; the job page keeps one button.
     const stepContent = <Stack gap="sm">
-            {error && <Alert color="red">{error}</Alert>}
+            {error && (
+                <Alert
+                    color="red"
+                    title={pauseReason === 'await_arrival' ? 'Arrival not confirmed' : 'Could not save this step'}
+                >
+                    {error}
+                </Alert>
+            )}
             {busy && photos.length > 0 && (
                 <Stack gap={4} aria-live="polite" role="status">
                     <Text size="sm">{sendingPhotosWords(photos.map((photo) => base64Bytes(photo.imageBase64 || '')))}</Text>

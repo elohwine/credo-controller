@@ -280,9 +280,16 @@ export function outsideInvoiceOnTrail<T extends { status: string; details?: stri
       ],
     }
   }
-  if (!editionInvoicesKeptOutside() || invoiceProviders().length === 0 || !signedOff) return step
-  if ((step.details || []).some((line) => line.startsWith('No charge') || line.startsWith('No client'))) return step
-  if (step.status === 'done' || step.status === 'skipped') return step
+  if (!editionInvoicesKeptOutside() || invoiceProviders().length === 0) return step
+  if ((step.details || []).some((line) => line.startsWith('No charge'))) return step
+  if (step.status === 'done') return step
+  if (!signedOff) {
+    return {
+      ...step,
+      status: 'pending',
+      details: ['Client billing can be added and the invoice attached at any stage of the job.'],
+    }
+  }
   if (storeOrderWaitingForReport(input, state)) return { ...step, status: 'pending', details: [outsideInvoiceAfterReportWords()] }
   return { ...step, status: 'active', details: [outsideInvoiceRecordWords()] }
 }

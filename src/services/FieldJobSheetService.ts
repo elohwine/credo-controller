@@ -833,6 +833,61 @@ export class FieldJobSheetService {
     }
   }
 
+  /**
+   * Archive or restore one or more field jobs to clean up the working board. Never deletes records or
+   * touches billing, audit trails or worker payouts.
+   */
+  public archiveJobs(
+    orgTenantId: string,
+    runIds: string[],
+    archived: boolean,
+    by: string,
+  ): { updated: number; archived: boolean; runIds: string[] } {
+    const clean = Array.from(new Set((Array.isArray(runIds) ? runIds : []).map((id) => String(id || '').trim()).filter(Boolean))).slice(
+      0,
+      500,
+    )
+    if (clean.length === 0) return { updated: 0, archived, runIds: [] }
+    const at = new Date().toISOString()
+    const updatedIds: string[] = []
+    this.db.transaction(() => {
+      for (const runId of clean) {
+        const row = this.db
+          .prepare(`SELECT output FROM workflow_runs WHERE id = ? AND tenant_id = ? LIMIT 1`)
+          .get(runId, orgTenantId) as { output?: string } | undefined
+        if (!row) continue
+        const state = parseJson(row.output)
+        if (archived) {
+          state.archivedAt = at
+          state.archivedBy = by
+        } else {
+          delete state.archivedAt
+          delete state.archivedBy
+        }
+        this.db.prepare(`UPDATE workflow_runs SET output = ? WHERE id = ? AND tenant_id = ?`).run(
+          JSON.stringify(state),
+          runId,
+          orgTenantId,
+        )
+        updatedIds.push(runId)
+      }
+    })()
+    for (const runId of updatedIds) {
+      workEventService.record({
+        orgTenantId,
+        caseId: runId,
+        caseKind: 'field_job',
+        activity: archived ? 'job.archived' : 'job.restored',
+        actorId: by,
+        at,
+        source: 'credo',
+        outsideId: `${archived ? 'ARCHIVE' : 'RESTORE'}:${runId}:${at}`,
+        detail: archived ? 'Archived from the Jobs board' : 'Restored to the Jobs board',
+      })
+    }
+    return { updated: updatedIds.length, archived, runIds: updatedIds }
+  }
+
   private saveClientInvoice(
     orgTenantId: string,
     runId: string,

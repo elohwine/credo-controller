@@ -33,6 +33,8 @@ import {
   IconCheck,
   IconCash,
   IconWallet,
+  IconArchive,
+  IconArchiveOff,
 } from '@tabler/icons-react'
 import { isOrganisationJobRecord, jobClientWait } from '../../../shared/fieldJobOutcomes'
 import { assertFieldStepSucceeded } from '../../../shared/fieldEvidence'
@@ -90,7 +92,7 @@ import {
   purchaseReceiptsFromHandoffs,
 } from '@/components/finance/jobAuditTrail'
 import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } from '../finance/financeStages'
-import { fieldJobPriority, fieldJobUrgent } from '../../../../src/config/fieldJobCategory'
+import { fieldJobArchived, fieldJobPriority, fieldJobUrgent } from '../../../../src/config/fieldJobCategory'
 import { fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { detailTabsFor, type DetailTabKey } from '../../../shared/detailTabs'
 import { FailedVisitPanel } from '../../../shared/operations/FailedVisitPanel'
@@ -269,9 +271,27 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [editOpen, setEditOpen] = useState(false)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
+  const isArchived = fieldJobArchived(job || {})
+  const handleArchiveToggle = async () => {
+    if (!job?.id || !operations) return
+    setArchiving(true)
+    try {
+      const next = !isArchived
+      await operations.archiveJobs([String(job.id)], next)
+      feedback.success(next ? 'Job archived from the working board.' : 'Job restored to the working board.', {
+        title: next ? 'Job archived' : 'Job restored',
+      })
+      onRefresh()
+    } catch (error: any) {
+      feedback.error(friendlyRequestError(error, 'Could not update the job.'), { title: 'Could not update' })
+    } finally {
+      setArchiving(false)
+    }
+  }
   const canLinkResources =
     ['owner', 'admin', 'dispatcher', 'manager'].includes(activeOrgRole) &&
     !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase()) &&
@@ -782,6 +802,11 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                   {jobOrderTypeBadge(input)}
                 </Badge>
               )}
+              {isArchived && (
+                <Badge color="gray" variant="light">
+                  Archived
+                </Badge>
+              )}
             </Group>
             {work && (
               <Text size="sm" c="dimmed" lineClamp={2}>
@@ -802,6 +827,21 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       padding="xl"
     >
       <Stack gap="sm" mb="md" data-tour="job-sheet">
+        {jobOffice && operations && job?.id && (
+          <Group justify="flex-end">
+            <Button
+              size="xs"
+              variant="light"
+              color={isArchived ? 'teal' : 'gray'}
+              radius="xl"
+              loading={archiving}
+              leftSection={isArchived ? <IconArchiveOff size={14} /> : <IconArchive size={14} />}
+              onClick={() => void handleArchiveToggle()}
+            >
+              {isArchived ? 'Restore job' : 'Archive job'}
+            </Button>
+          </Group>
+        )}
         {isPracticeJob(input) && <PracticeJobBanner />}
         {job && (
           <JobAssignSection
@@ -1154,10 +1194,23 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               </Card>
             )}
 
+            {jobOffice && job?.id && (
+              <Card withBorder radius="md">
+                <JobBillingSection
+                  job={{ input, state }}
+                  surface="portal"
+                  onEdit={operations && String(job?.status || '').toLowerCase() !== 'cancelled' ? () => setInvoiceOpen(true) : undefined}
+                  onEmail={operations ? () => setInvoiceEmailOpen(true) : undefined}
+                />
+              </Card>
+            )}
+
             <Card withBorder radius="md">
               <StageActorTimeline
                 caption={jobWorkLine(input) || undefined}
-                stages={feptStages(String(state?.workflowStage || state?.stage || job?.status || ''), state, input)}
+                stages={feptStages(String(state?.workflowStage || state?.stage || job?.status || ''), state, input).filter(
+                  (stage) => jobOffice || stage.key !== 'CLIENT_INVOICE',
+                )}
                 actors={fieldActors}
                 people={namedPeople}
                 assigneeName={assigneeName}

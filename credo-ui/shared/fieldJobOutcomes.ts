@@ -59,9 +59,16 @@ export function jobClientWait(
 
 export function clientInvoiceOutcome(output: any, input?: any): FieldStageOutcome {
   const recorded = jobClientInvoiceOf(output)
-  if (recorded) return { status: 'done', note: clientInvoiceStepLine(recorded) }
-  const jobInput = { ...(output?.workflowInput || {}), ...(input || {}) }
   const bill = output?.clientBill
+  if (recorded) {
+    return {
+      status: 'done',
+      note: bill?.status === 'paid' ? `${clientInvoiceStepLine(recorded)} · Paid` : clientInvoiceStepLine(recorded),
+    }
+  }
+  const jobInput = { ...(output?.workflowInput || {}), ...(input || {}) }
+  const noCharge = output?.jobPrice?.noCharge === true || jobInput?.noCharge === true
+  if (noCharge) return { status: 'skipped', note: 'No charge on this job' }
   const collection = output?.startedWorkflows?.['tpl-payment-collection']
   const wait = jobClientWait(output)
   if (bill?.status === 'paid' && wait?.waitingFor === 'receipt')
@@ -95,6 +102,21 @@ export function clientInvoiceOutcome(output: any, input?: any): FieldStageOutcom
       status: 'held',
       note: 'Receivable and payment link created, but the client message was not sent. Review notification setup and share the existing link; do not create another debt.',
     }
+  // For manual/external invoicing (e.g. SGK), client billing is never skipped just because no billing info
+  // was provided when the job was created: the office can add billing and attach an invoice at any stage.
+  if (editionInvoicesKeptOutside() && invoiceProviders().length > 0) {
+    if (storeOrderWaitingForReport(jobInput, output)) return { status: 'pending', note: outsideInvoiceAfterReportWords() }
+    if (jobSignedOff(output)) {
+      return {
+        status: 'active',
+        note: 'Job closed. Add client billing details and attach the invoice when ready.',
+      }
+    }
+    return {
+      status: 'pending',
+      note: 'Client billing can be added and the invoice attached at any stage of the job.',
+    }
+  }
   if (bill?.status === 'not_sent')
     return {
       status: bill.reason === 'Nothing to charge' ? 'skipped' : 'held',
@@ -103,16 +125,11 @@ export function clientInvoiceOutcome(output: any, input?: any): FieldStageOutcom
   if (collection?.status === 'blocked') return { status: 'held', note: 'Invoice not sent: payment setup is incomplete' }
   if (collection?.status === 'failed')
     return { status: 'held', note: `Billing failed: ${collection.error || 'open the billing workflow for details'}` }
-  if (collection?.status === 'not_needed') return { status: 'skipped', note: 'No client charge on this job' }
+  if (collection?.status === 'not_needed') return { status: 'pending', note: 'Client billing details not added yet' }
   if (collection?.status === 'skipped')
-    return { status: 'skipped', note: `Invoice not sent: ${collection.reason || 'billing workflow skipped'}` }
+    return { status: 'pending', note: `Invoice not sent: ${collection.reason || 'client billing still open'}` }
   if (collection?.runId)
     return { status: 'active', note: 'Billing workflow started; invoice delivery is not yet confirmed' }
-  if (editionInvoicesKeptOutside() && invoiceProviders().length > 0) {
-    if (storeOrderWaitingForReport(jobInput, output)) return { status: 'pending', note: outsideInvoiceAfterReportWords() }
-    if (jobSignedOff(output)) return { status: 'active', note: outsideInvoiceRecordWords() }
-    return { status: 'pending', note: outsideInvoiceAfterSignOffWords() }
-  }
   return { status: 'pending', note: 'Client invoice has not been sent' }
 }
 

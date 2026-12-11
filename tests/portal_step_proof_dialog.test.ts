@@ -103,6 +103,30 @@ describe('phone Home survives answers saved by older screens', () => {
   })
 })
 
+describe('client billing stays open at any stage for the office and stays hidden from workers', () => {
+  it('both apps filter CLIENT_INVOICE out of the worker timeline and keep JobBillingSection office-only', () => {
+    const portal = read('credo-ui/portal/components/workflows/JobCardDetail.tsx')
+    const phone = read('credo-ui/mobile/pages/finance.tsx')
+    expect(portal).toContain("(stage) => jobOffice || stage.key !== 'CLIENT_INVOICE'")
+    expect(phone).toContain("(stage) => canNote || stage.key !== 'CLIENT_INVOICE'")
+    expect(portal).toContain('<JobBillingSection')
+    expect(phone).toContain('<JobBillingSection')
+  })
+
+  it('archive job (single + bulk) is wired on the API, portal and phone', () => {
+    const controller = read('src/controllers/workflow/WorkflowController.ts')
+    expect(controller).toContain("@Post('runs/archive')")
+    const board = read('credo-ui/portal/components/workflows/JobCardsBoard.tsx')
+    expect(board).toContain('Archive selected')
+    expect(board).toContain('Restore selected')
+    const detail = read('credo-ui/portal/components/workflows/JobCardDetail.tsx')
+    expect(detail).toContain('Archive job')
+    const phone = read('credo-ui/mobile/pages/finance.tsx')
+    expect(phone).toContain('Archive selected')
+    expect(phone).toContain('Archive job')
+  })
+})
+
 describe('consent line is the same on the phone and the portal', () => {
   it('names the step', () => {
     expect(stepConsentLabel('field-signoff')).toBe('I agree to share my card to close this job')
