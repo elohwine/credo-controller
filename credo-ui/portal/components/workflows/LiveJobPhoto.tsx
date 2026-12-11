@@ -42,7 +42,13 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
         setError('');
         try {
             if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no live camera. Open the job on a camera-enabled device.');
-            const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+            const media = await new Promise<MediaStream>((resolve, reject) => {
+                const timer = window.setTimeout(() => reject(new Error('Camera permission timed out. Check your browser settings and try again.')), 15_000);
+                navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(
+                    (s) => { window.clearTimeout(timer); resolve(s); },
+                    (e) => { window.clearTimeout(timer); reject(e); },
+                );
+            });
             if (!mounted.current) {
                 media.getTracks().forEach((track) => track.stop());
                 return;
@@ -50,7 +56,15 @@ export default function LiveJobPhoto({ onCapture, requireLocation = true }: {
             stream.current = media;
             setCameraOpen(true);
         } catch (error) {
-            if (mounted.current) setError(error instanceof Error ? error.message : 'The camera could not be opened.');
+            const name = String((error as { name?: unknown })?.name || '');
+            const msg = name === 'NotAllowedError' || name === 'PermissionDeniedError'
+                ? 'Camera access is blocked for this site. Allow the camera in your browser settings, then try again.'
+                : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+                    ? 'No camera was found on this device.'
+                    : name === 'NotReadableError'
+                        ? 'The camera is already in use by another app or tab. Close it and try again.'
+                        : error instanceof Error ? error.message : 'The camera could not be opened.';
+            if (mounted.current) setError(msg);
         } finally {
             if (mounted.current) setBusy(false);
         }

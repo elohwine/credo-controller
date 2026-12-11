@@ -38,6 +38,25 @@ export interface PermissionAdapter {
 }
 
 const EXPLAIN_EVENT = 'app:permission-explain'
+const READ_TIMEOUT_MS = 5_000
+const ASK_TIMEOUT_MS = 30_000
+let sheetListeners = 0
+
+function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      },
+    )
+  })
+}
 
 export interface PermissionSheetRequest {
   kind: AppPermission
@@ -51,7 +70,7 @@ function granted(state: RawPermissionState): boolean {
 
 function showSheet(request: PermissionSheetRequest): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    if (typeof window === 'undefined') return resolve(false)
+    if (typeof window === 'undefined' || sheetListeners === 0) return resolve(false)
     window.dispatchEvent(new CustomEvent<PermissionSheetRequest>(EXPLAIN_EVENT, { detail: { ...request, resolve } }))
   })
 }
@@ -59,8 +78,12 @@ function showSheet(request: PermissionSheetRequest): Promise<boolean> {
 /** Subscribe to the sheet requests (the one host in the app shell does). */
 export function onPermissionSheet(handler: (request: PermissionSheetRequest) => void): () => void {
   const listener = (event: Event) => handler((event as CustomEvent<PermissionSheetRequest>).detail)
+  sheetListeners += 1
   window.addEventListener(EXPLAIN_EVENT, listener)
-  return () => window.removeEventListener(EXPLAIN_EVENT, listener)
+  return () => {
+    sheetListeners = Math.max(0, sheetListeners - 1)
+    window.removeEventListener(EXPLAIN_EVENT, listener)
+  }
 }
 
 export type PermissionSheet = (request: { kind: AppPermission; mode: 'explain' | 'settings' }) => Promise<boolean>
@@ -76,7 +99,7 @@ export async function resolvePermission(
   explain: PermissionSheet = (request) => showSheet({ ...request, resolve: () => undefined }),
 ): Promise<PermissionOutcome> {
   if (!native) return 'granted'
-  const current = await adapter.read().catch(() => 'prompt' as RawPermissionState)
+  const current = await withTimeout(adapter.read(), READ_TIMEOUT_MS, 'prompt' as RawPermissionState)
   if (granted(current)) return 'granted'
 
   if (current === 'denied') {
@@ -87,7 +110,7 @@ export async function resolvePermission(
 
   const agreed = await explain({ kind, mode: 'explain' })
   if (!agreed) return 'denied'
-  const answer = await adapter.ask().catch(() => 'denied' as RawPermissionState)
+  const answer = await withTimeout(adapter.ask(), ASK_TIMEOUT_MS, 'denied' as RawPermissionState)
   return granted(answer) ? 'granted' : 'denied'
 }
 
@@ -112,6 +135,32 @@ export async function ensureLocationPermission(): Promise<PermissionOutcome> {
       return p.location === 'granted' || p.coarseLocation === 'granted' ? 'granted' : p.location
     },
   })
+}
+
+/**
+ * Reads the device's location for a job step (arrival, site check, before/after photos).
+ * Uses Capacitor Geolocation on Android/iOS and the browser geolocation API on web, always
+ * checking permissions first and throwing a plain-English error if denied, off, or timed out.
+ */
+export async function readDeviceLocation(
+  onAttempt?: (attempt: number) => void,
+): Promise<{ lat: number; lng: number; accuracy?: number }> {
+  const outcome = await ensureLocationPermission()
+  if (outcome !== 'granted') {
+    throw new Error(refusedPermissionMessage('location', outcome))
+  }
+  const { browserLocationReader, readLocationFix } = await import('../../shared/location')
+  if (Capacitor.isNativePlatform()) {
+    const { Geolocation } = await import('@capacitor/geolocation')
+    return readLocationFix(
+      async (request) => {
+        const pos = await Geolocation.getCurrentPosition(request)
+        return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+      },
+      onAttempt,
+    )
+  }
+  return readLocationFix(browserLocationReader, onAttempt)
 }
 
 /** Words for a refused permission, used where a step cannot go on without it. */

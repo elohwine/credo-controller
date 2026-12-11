@@ -2282,6 +2282,8 @@ export default function FinancePage() {
   const [cpSiteResult, setCpSiteResult] = useState<SiteCheckResult | null>(null)
   const [cpSiteFix, setCpSiteFix] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null)
   const [cpSiteBusy, setCpSiteBusy] = useState(false)
+  const [cpLocating, setCpLocating] = useState('')
+  const [cpLocationError, setCpLocationError] = useState('')
   // The organisation's note when it marks a safety hold resolved.
   const [holdResolveNote, setHoldResolveNote] = useState('')
   const [resolveHold, setResolveHold] = useState<{ runId: string; holdId: string } | null>(null)
@@ -4988,15 +4990,20 @@ export default function FinancePage() {
     setCpSite('')
     setCpSiteResult(null)
     setCpSiteFix(null)
+    setCpLocating('')
+    setCpLocationError('')
     setCheckpointRun(run)
   }
 
   const readPhoneLocation = async () => {
-    const { ensureLocationPermission } = await import('@/lib/nativePermissions')
-    if ((await ensureLocationPermission()) !== 'granted') return undefined
-    // A precise fix first, then the network fix; no fix at all leaves the place off, as before.
-    const { browserLocationReader, readLocationFix } = await import('../../shared/location')
-    return readLocationFix(browserLocationReader).catch(() => undefined)
+    setCpLocationError('')
+    const { readDeviceLocation } = await import('@/lib/nativePermissions')
+    const { locationAttemptWords } = await import('../../shared/location')
+    try {
+      return await readDeviceLocation((attempt) => setCpLocating(locationAttemptWords(attempt)))
+    } finally {
+      setCpLocating('')
+    }
   }
 
   // The job's own address first, then the stores that have one. The value is the address checked on the map.
@@ -5035,18 +5042,19 @@ export default function FinancePage() {
     if (!site || !phoneOperations) return
     setCpSiteBusy(true)
     setCpSiteResult(null)
+    setCpLocationError('')
     try {
       const fix = await readPhoneLocation()
-      if (!fix) {
-        feedback.warn('Allow location access, then try again.', { title: 'Location needed' })
-        return
-      }
       setCpSiteFix(fix)
       setCpSiteResult(
         await phoneOperations.siteCheck({ address: site.value, latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy }),
       )
     } catch (err: any) {
-      feedback.warn(friendlyRequestError(err), { title: 'Could not check the site' })
+      const msg = err instanceof Error && /location|gps|permission|settings|allowed/i.test(err.message)
+        ? err.message
+        : friendlyRequestError(err)
+      setCpLocationError(msg)
+      feedback.warn(msg, { title: 'Location needed' })
     } finally {
       setCpSiteBusy(false)
     }
@@ -5055,18 +5063,15 @@ export default function FinancePage() {
   /** A before photo for the on-site check, sealed with this phone's location. */
   const handleTakeBeforePhoto = async () => {
     setCpPhotoBusy(true)
+    setCpLocationError('')
     try {
       const gps = await readPhoneLocation()
-      if (!gps) {
-        feedback.warn("This photo needs this device's location. Allow location and take it again.", {
-          title: 'Location needed',
-        })
-        return
-      }
       const shot = await captureHashedPhoto()
       setCpBeforePhotos((current) => [...current, { ...shot, gps: { lat: gps.lat, lng: gps.lng } }])
     } catch (err: any) {
-      feedback.warn(err?.message || 'The camera did not return a photo.', { title: 'No photo taken' })
+      const msg = err?.message || 'The camera did not return a photo.'
+      if (/location|gps|permission|settings|allowed/i.test(msg)) setCpLocationError(msg)
+      feedback.warn(msg, { title: /location|gps/i.test(msg) ? 'Location needed' : 'No photo taken' })
     } finally {
       setCpPhotoBusy(false)
     }
@@ -5197,9 +5202,20 @@ export default function FinancePage() {
       } else {
         const siteCode = cpSiteCode.trim()
         let gps: { lat: number; lng: number; accuracy?: number } | undefined
-        if (!siteCode) gps = cpSiteFix || (await readPhoneLocation())
+        if (!siteCode) {
+          try {
+            gps = cpSiteFix || (await readPhoneLocation())
+          } catch (locErr: any) {
+            const msg = locErr instanceof Error ? locErr.message : 'Allow location access or enter the site code to confirm arrival.'
+            setCpLocationError(`${msg} You can also enter or scan the site code below.`)
+            feedback.warn(msg, { title: 'Location needed' })
+            return
+          }
+        }
         if (!siteCode && !gps) {
-          feedback.warn('Allow location access or enter the site code to prove arrival.', { title: 'Location Needed' })
+          const msg = 'Allow location access or enter the site code to prove arrival.'
+          setCpLocationError(msg)
+          feedback.warn(msg, { title: 'Location needed' })
           return
         }
         const chosen = arrivalSites.find((item) => item.value === cpSite)
@@ -9192,6 +9208,17 @@ export default function FinancePage() {
                       onChange={(e) => setCpFindings(e.currentTarget.value)}
                     />
                   </>
+                )}
+                {cpLocating && (
+                  <Group gap="xs" aria-live="polite" role="status">
+                    <Loader size="xs" />
+                    <Text size="sm">{cpLocating}</Text>
+                  </Group>
+                )}
+                {cpLocationError && (
+                  <Alert color="red" variant="light" title="Location needed" withCloseButton onClose={() => setCpLocationError('')}>
+                    {cpLocationError}
+                  </Alert>
                 )}
                 {reason === 'await_arrival' && (
                   <>

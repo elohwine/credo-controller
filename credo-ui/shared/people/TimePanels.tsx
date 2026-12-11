@@ -27,16 +27,12 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+import { readOptionalLocation } from '../location'
+
 /** Where the phone is, if the person allows it. Clocking in never waits long for it. */
-function position(): Promise<{ lat?: number; lng?: number }> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve({})
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => resolve({}),
-      { timeout: 5000, maximumAge: 60_000 },
-    )
-  })
+async function position(): Promise<{ lat?: number; lng?: number }> {
+  const fix = await readOptionalLocation(5_000)
+  return fix ? { lat: fix.lat, lng: fix.lng } : {}
 }
 
 const SOURCE_WORDS: Record<AttendanceEntry['source'], string> = {

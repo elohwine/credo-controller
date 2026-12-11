@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Group, Image, Modal, Progress, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Image, Loader, Modal, Progress, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { fieldEvidenceResumePayload, type EvidencePhase, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
 import { ON_SITE_CHECK_PAUSES, onSiteCheckPayload, validateCheckpointPayload } from '../../../../src/services/workflow/actions/fieldCheckpoints';
 import { SAFETY_HOLD_COPY } from '../finance/financeStages';
 import { holdWaitsForOrganisation, purchaseReceiptLine, type AuditHold, type PurchaseReceipt } from '../finance/jobAuditTrail';
 import LiveJobPhoto, { readJobLocation } from './LiveJobPhoto';
+import { locationAttemptWords } from '../../../shared/location';
 import { base64Bytes, sendingPhotosWords } from '../../../shared/operations/newJobFileUpload';
 
 export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold, purchaseReceipts, resume, onRefresh, siteAddress, office }: {
@@ -20,6 +21,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     office?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
+    const [locating, setLocating] = useState('');
     const [error, setError] = useState('');
     const [siteCode, setSiteCode] = useState('');
     const [offSiteReason, setOffSiteReason] = useState('');
@@ -36,6 +38,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     const [finished, setFinished] = useState(false);
     const [dialogOpen, setDialogOpen] = useState(false);
     const resetStepInputs = () => {
+        setLocating('');
         setError('');
         setSiteCode('');
         setOffSiteReason('');
@@ -143,15 +146,25 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                         onChange={(event) => setOffSiteReason(event.currentTarget.value)}
                     />
                 )}
+                {locating && (
+                    <Group gap="xs" aria-live="polite" role="status">
+                        <Loader size="xs" />
+                        <Text size="sm">{locating}</Text>
+                    </Group>
+                )}
                 <Button loading={busy} disabled={held} onClick={() => void save(async () => {
                     const site = siteAddress ? { address: siteAddress } : undefined
                     const accepted = office && offSiteReason.trim()
                         ? { acceptedOffSite: true, offSiteReason: offSiteReason.trim() }
                         : {}
-                    return {
-                        arrival: siteCode.trim()
-                            ? { qrToken: siteCode.trim(), site, ...accepted }
-                            : { gps: await readJobLocation(), site, ...accepted },
+                    if (siteCode.trim()) {
+                        return { arrival: { qrToken: siteCode.trim(), site, ...accepted } }
+                    }
+                    try {
+                        const gps = await readJobLocation((attempt) => setLocating(locationAttemptWords(attempt)))
+                        return { arrival: { gps, site, ...accepted } }
+                    } finally {
+                        setLocating('')
                     }
                 })}>Share location &amp; confirm</Button>
             </>}

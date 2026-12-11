@@ -28,7 +28,7 @@ export default function PermissionExplainHost() {
   const settingsMode = request?.mode === 'settings';
 
   return (
-    <BottomSheet opened={Boolean(request)} onClose={() => close(false)} title={copy?.title}>
+    <BottomSheet opened={Boolean(request)} onClose={() => close(false)} title={copy?.title} zIndex={2600}>
       {copy && (
         <Stack gap="md" pb="md">
           <Text size="sm">{settingsMode

@@ -50,15 +50,11 @@ export async function stampPhotoDataUrl(dataUrl: string, known?: { lat: number; 
     ? `${known.lat.toFixed(5)}, ${known.lng.toFixed(5)}`
     : await (async () => {
         const { ensureLocationPermission } = await import('./nativePermissions')
+        const { readOptionalLocation } = await import('../../shared/location')
         // A refused location leaves the place off the photo; the photo itself is still kept.
-        if ((await ensureLocationPermission()) !== 'granted' || !navigator.geolocation) return ''
-        return new Promise<string>((resolve) => {
-          navigator.geolocation.getCurrentPosition(
-            (position) => resolve(`${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}`),
-            () => resolve(''),
-            { enableHighAccuracy: false, timeout: 4000, maximumAge: 600_000 },
-          )
-        })
+        if ((await ensureLocationPermission()) !== 'granted') return ''
+        const fix = await readOptionalLocation(4_000)
+        return fix ? `${fix.lat.toFixed(5)}, ${fix.lng.toFixed(5)}` : ''
       })()
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const element = new Image()

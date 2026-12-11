@@ -5,7 +5,9 @@ import {
   LOCATION_ATTEMPTS,
   LOCATION_DENIED,
   LOCATION_NOT_FOUND,
+  LOCATION_SERVICES_OFF,
   locationRefused,
+  locationServicesDisabled,
   readLocationFix,
   type LocationRequest,
 } from '../credo-ui/shared/location'
@@ -89,20 +91,53 @@ describe('location for a geotagged step photo', () => {
     expect(LOCATION_NOT_FOUND).not.toMatch(/timeout expired/i)
   })
 
+  test('device location services turned off fails immediately with clear instructions and is not retried', async () => {
+    let calls = 0
+    await expect(
+      readLocationFix(
+        () => {
+          calls += 1
+          return Promise.reject(new Error('Location services are not enabled'))
+        },
+        undefined,
+        quick,
+      ),
+    ).rejects.toThrow(LOCATION_SERVICES_OFF)
+    expect(calls).toBe(1)
+    expect(locationServicesDisabled(new Error('Location services are not enabled'))).toBe(true)
+    expect(locationServicesDisabled(new Error('GPS is disabled'))).toBe(true)
+    expect(locationServicesDisabled(Object.assign(new Error('Timeout expired'), { code: 3 }))).toBe(false)
+  })
+
   test('both apps read the location through the same function, and say what they are doing', () => {
     const portal = read('credo-ui/portal/components/workflows/LiveJobPhoto.tsx')
+    const portalArrival = read('credo-ui/portal/components/workflows/WorkerJobSteps.tsx')
     const phone = read('credo-ui/mobile/components/scan/EvidenceCapture.tsx')
+    const phoneFinance = read('credo-ui/mobile/pages/finance.tsx')
     const stamp = read('credo-ui/mobile/lib/evidenceHash.ts')
+    const timePanels = read('credo-ui/shared/people/TimePanels.tsx')
+    const permissionHost = read('credo-ui/mobile/components/shared/PermissionExplainHost.tsx')
+    const qrScanner = read('credo-ui/mobile/components/scan/QrScanner.tsx')
     expect(portal).toContain('readLocationFix(browserLocationReader')
+    expect(portalArrival).toContain('locationAttemptWords')
     expect(phone).toContain('readLocationFix(')
     expect(phone).toContain('locationAttemptWords')
     expect(portal).toContain('locationAttemptWords')
     // The photo is taken when the button is pressed; the location is found after, not before.
     expect(portal.indexOf('context.drawImage')).toBeLessThan(portal.indexOf('await readJobLocation('))
-    // The photo is stamped with the place the step already found.
+    // The photo is stamped with the place the step already found; optional stamps/clock-in use guarded timeout.
     expect(phone).toContain('captureLivePhotoDataUrl(gps)')
     expect(stamp).toContain('known?: { lat: number; lng: number } | null')
-    expect(read('credo-ui/mobile/pages/finance.tsx')).toContain('readLocationFix(browserLocationReader)')
+    expect(stamp).toContain('readOptionalLocation(')
+    expect(timePanels).toContain('readOptionalLocation(')
+    // Mobile arrival uses readDeviceLocation (Capacitor on native, browser on web) and shows inline locating/error state.
+    expect(phoneFinance).toContain('readDeviceLocation(')
+    expect(phoneFinance).toContain('cpLocationError')
+    expect(phoneFinance).toContain('cpLocating')
+    // Permission sheet renders above open job/arrival bottom sheets.
+    expect(permissionHost).toContain('zIndex={2600}')
+    // QR scanner asks camera permission before starting either one-shot scan or live scan.
+    expect(qrScanner.indexOf("ensureAppPermission('camera'")).toBeLessThan(qrScanner.indexOf('BarcodeScanner.scan('))
   })
 
   test('saving photos says how many and how large, on both apps', () => {
