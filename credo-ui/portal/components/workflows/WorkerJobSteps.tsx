@@ -16,11 +16,12 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     safetyHold?: AuditHold;
     purchaseReceipts: PurchaseReceipt[];
     resume: (payload: Record<string, unknown>) => Promise<void>;
-    onRefresh: () => void;
+    onRefresh: () => void | Promise<unknown>;
     siteAddress?: string;
     office?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
+    const [completedPause, setCompletedPause] = useState<string | null>(null);
     const [locating, setLocating] = useState('');
     const [error, setError] = useState('');
     const [siteCode, setSiteCode] = useState('');
@@ -56,6 +57,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     };
     useEffect(() => {
         resetStepInputs();
+        setCompletedPause((prev) => (prev && prev !== pauseReason ? null : prev));
     }, [pauseReason]);
     // The before photos belong to the one on-site check, with the site and the safety check.
     const onSiteCheck = ON_SITE_CHECK_PAUSES.has(pauseReason);
@@ -72,7 +74,8 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         setError('');
         try {
             await resume(await payload());
-            notifications.show({ title: 'Step saved', message: 'This step is now on the job.', color: 'green' });
+            setCompletedPause(pauseReason);
+            notifications.show({ title: 'Step saved', message: 'Moving to the next step…', color: 'green' });
             resetStepInputs();
             setDialogOpen(false);
         } catch (error) {
@@ -87,7 +90,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                 setDialogOpen(false);
             } else setError(message);
         } finally {
-            onRefresh();
+            await Promise.resolve(onRefresh());
             setBusy(false);
         }
     };
@@ -286,6 +289,10 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                 <Button color="gray" variant="light" disabled>{SAFETY_HOLD_COPY.waitingButton}</Button>
                 <Text size="xs" c="dimmed">{SAFETY_HOLD_COPY.waitingHelp}</Text>
             </>
+        ) : completedPause === pauseReason ? (
+            <Button color="teal" variant="light" loading disabled>
+                Moving to next step…
+            </Button>
         ) : (
             <Button color="teal" disabled={held} onClick={() => { setError(''); setDialogOpen(true); }}>
                 {ctaLabel}

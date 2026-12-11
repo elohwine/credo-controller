@@ -167,7 +167,7 @@ interface JobCardDetailProps {
   job: any
   opened: boolean
   onClose: () => void
-  onRefresh: () => void
+  onRefresh: () => void | Promise<unknown>
   /** Open Details, or Receipts when a finished purchase sent the person here. */
   initialTab?: 'details' | 'receipts'
   /** The list left photos and files out; the board is reading them now. */
@@ -396,27 +396,46 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
   // The worker ticks that they completed the contractor attendance report before they close the job.
   const attendanceReport = attendanceReportOf(state, input)
+  const [optimisticAttendanceDone, setOptimisticAttendanceDone] = useState<boolean | null>(null)
+  useEffect(() => {
+    setOptimisticAttendanceDone(null)
+  }, [job?.id, attendanceReport.done])
+  const effectiveAttendanceDone = optimisticAttendanceDone !== null ? optimisticAttendanceDone : Boolean(attendanceReport.done)
   const handleAttendanceTick = async (done: boolean, closeAfter = false) => {
     if (!job?.id) return
     setAttendanceBusy(true)
     setActionError(null)
+    const sendTick = () => asOrg((token) => axios.post(
+      `${backend}/workflows/runs/${job.id}/attendance-report`,
+      { done },
+      { headers: { Authorization: `Bearer ${token}` } },
+    ))
     try {
-      const { data } = await asOrg((token) => axios.post(
-        `${backend}/workflows/runs/${job.id}/attendance-report`,
-        { done },
-        { headers: { Authorization: `Bearer ${token}` } },
-      ))
+      let response
+      try {
+        response = await sendTick()
+      } catch (firstError: any) {
+        if (firstError?.response) throw firstError
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        response = await sendTick()
+      }
+      const { data } = response
       if (data?.error) throw new Error(String(data.error))
-      onRefresh()
+      setOptimisticAttendanceDone(done)
+      await Promise.resolve(onRefresh())
       // Ticking is the last thing before the staff card: it opens at once, so the flow carries on.
       if (done && closeAfter) void handleCloseJob()
     } catch (error: any) {
-      setActionError(String(error?.response?.data?.error || error?.message || 'The tick could not be saved.'))
+      setOptimisticAttendanceDone(null)
+      const msg = error?.response?.data?.error
+        || (!error?.response ? 'Could not reach the server. Please try again.' : error?.message)
+        || 'The tick could not be saved.'
+      setActionError(String(msg))
     } finally {
       setAttendanceBusy(false)
     }
   }
-  const attendanceBlocksClose = attendanceReport.tickRequired && !attendanceReport.done
+  const attendanceBlocksClose = attendanceReport.tickRequired && !effectiveAttendanceDone
   // The worker closes it with their staff card. An owner or admin may close it with their own when the worker cannot.
   const canCloseJob =
     Boolean(currentUserId) &&
@@ -439,7 +458,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
         { headers: { Authorization: `Bearer ${token}` } },
       ))
       if (data?.error) throw new Error(String(data.error))
-      onRefresh()
+      await Promise.resolve(onRefresh())
       if (data?.needsStaffCard) void openProof('acknowledgement')
     } catch (error: any) {
       setActionError(String(error?.response?.data?.error || error?.message || 'The job could not be closed.'))
@@ -720,7 +739,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     job?.status === 'paused' &&
     (pauseReason === 'await_completion_review' || pauseReason === 'await_acknowledgement') ? (
       <AttendanceReportStep
-        report={attendanceReport}
+        report={
+          optimisticAttendanceDone === null
+            ? attendanceReport
+            : {
+                ...attendanceReport,
+                done: optimisticAttendanceDone
+                  ? attendanceReport.done || { done: true, by: currentUserId || '', at: new Date().toISOString() }
+                  : undefined,
+              }
+        }
         surface="portal"
         // The worker ticks; when they cannot, the office (owner, admin, supervisor) ticks for them.
         canTick={Boolean(currentUserId) && (assigneeId === currentUserId || jobOffice)}

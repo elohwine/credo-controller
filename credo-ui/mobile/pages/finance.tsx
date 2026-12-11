@@ -4796,12 +4796,20 @@ export default function FinancePage() {
     const token = getPreferredToken()
     if (!normalizedRunId || !token) return
     setAttendanceBusy(true)
+    const sendTick = () => api.post(
+      `/workflows/runs/${encodeURIComponent(normalizedRunId)}/attendance-report`,
+      { done },
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
     try {
-      const res = await api.post(
-        `/workflows/runs/${encodeURIComponent(normalizedRunId)}/attendance-report`,
-        { done },
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
+      let res
+      try {
+        res = await sendTick()
+      } catch (firstErr: any) {
+        if (firstErr?.response) throw firstErr
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        res = await sendTick()
+      }
       if (res.data?.error) throw new Error(String(res.data.error))
       await fetchFieldRuns()
       try {
