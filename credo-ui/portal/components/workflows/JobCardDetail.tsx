@@ -363,7 +363,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
     await_worker_start: `${workerName} to start the job`,
     await_arrival: `${workerName} to confirm arrival (location or site code)`,
     await_evidence_before: `${workerName} to finish the on-site check (before photos)`,
-    await_evidence_concealed: `In-progress photo before work is covered from ${workerName}`,
+    await_evidence_concealed: `Photo of the hidden work from ${workerName}`,
     await_evidence_after: `${workerName} to finish and take after photos`,
     await_evidence_receipt: `Receipts for materials from ${workerName} (or none bought)`,
     await_completion_review: `${workerName} to close the job with their staff card`,

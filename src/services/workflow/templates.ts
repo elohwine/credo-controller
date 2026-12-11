@@ -890,7 +890,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
       requireArrivalProof: { type: 'boolean', title: 'Require arrival proof (GPS / site code)', default: true },
       requireConcealedWorkPhoto: {
         type: 'boolean',
-        title: 'Require a photo before concealed work is covered',
+        title: 'Also photograph hidden work (wiring, pipework) before it is covered up',
         default: false,
       },
       requireCompletionReview: { type: 'boolean', title: 'Require completion review before sign-off', default: false },
@@ -1069,7 +1069,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
         requireFlag: 'requireConcealedWorkPhoto',
         requiredByDefault: false,
       },
-      description: 'Optionally capture a sealed in-progress photo before pipework or wiring is covered',
+      description: 'Optionally capture a sealed photo of hidden work (pipework, wiring) before it is covered up',
     },
     {
       action: 'field.pause',
@@ -1219,7 +1219,7 @@ export const FieldExecutionProofTemplate: WorkflowTemplate = {
     { field: 'requirePhoto', label: 'Require Photo Evidence', type: 'boolean', default: true },
     {
       field: 'requireConcealedWorkPhoto',
-      label: 'Require a photo before concealed work is covered',
+      label: 'Also photograph hidden work (wiring, pipework) before it is covered up',
       type: 'boolean',
       default: false,
     },

@@ -979,7 +979,7 @@ export class FieldExecutionActions {
         await_site_inspection: { action: 'inspect_site', label: 'Do the on-site check' },
         await_risk_assessment: { action: 'assess_risk', label: 'Do the on-site check' },
         await_evidence_before: { action: 'capture_evidence', label: 'Do the on-site check' },
-        await_evidence_concealed: { action: 'capture_evidence', label: 'Photo work before it is covered' },
+        await_evidence_concealed: { action: 'capture_evidence', label: 'Photo the hidden work' },
         await_evidence_receipt: { action: 'capture_evidence', label: 'Record materials or skip' },
         await_evidence_after: { action: 'capture_evidence', label: 'Finish work and add after photos' },
         // The worker closes the job with their staff card; the completion email then marks it done.

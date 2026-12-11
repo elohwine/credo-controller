@@ -847,7 +847,7 @@ const STEP_REQUIRED_BY_PAUSE: Record<string, string> = {
   await_site_inspection: 'Do the on-site check',
   await_risk_assessment: 'Do the on-site check',
   await_evidence_before: 'Do the on-site check',
-  await_evidence_concealed: 'Add in-progress photo',
+  await_evidence_concealed: 'Photo the hidden work',
   await_evidence_after: 'Add photos',
   await_evidence_receipt: 'Add receipts',
   await_completion_review: 'Close the job',

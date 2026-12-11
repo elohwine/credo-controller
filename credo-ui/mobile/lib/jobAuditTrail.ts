@@ -783,7 +783,7 @@ export function buildJobAuditTrail(run: any, people: AuditPerson[] = []): JobAud
   }
   evidenceStep(
     'concealed',
-    'In-progress photo before work is covered',
+    'Hidden-work photo',
     concealedEvidence,
     'await_evidence_concealed',
     false,

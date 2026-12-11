@@ -255,7 +255,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         : onSiteCheck
             ? 'On-site check (site, safety, before photos)'
             : phase === 'concealed'
-                ? 'Work before it is covered'
+                ? 'Photo the hidden work'
                 : phase === 'after'
                     ? 'After photos (work done)'
                     : 'Receipts for materials';
@@ -268,7 +268,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                     ? SAFETY_HOLD_COPY.redoButton
                     : 'Do the on-site check'
             : phase === 'concealed'
-                ? 'Photo work before it is covered'
+                ? 'Photo the hidden work'
                 : phase === 'after'
                     ? 'Work done – take after photos'
                     : 'Add receipts for materials';

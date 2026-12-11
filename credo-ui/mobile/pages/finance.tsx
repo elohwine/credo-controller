@@ -1678,8 +1678,8 @@ function fieldPauseLine(pauseReason: string, who: string): string | undefined {
         : `${name} to finish the on-site check (before photos)`,
     await_evidence_concealed:
       name === 'You'
-        ? 'Photo the in-progress work before it is covered'
-        : `In-progress photo before work is covered from ${name}`,
+        ? 'Photo the hidden work'
+        : `Photo of the hidden work from ${name}`,
     await_evidence_after:
       name === 'You' ? 'Finish the work, then take after photos' : `${name} to finish and take after photos`,
     await_evidence_receipt:
@@ -8942,8 +8942,8 @@ export default function FinancePage() {
           />
 
           <Checkbox
-            label="Require a photo before work is covered"
-            description="Adds an in-progress, location-sealed photo step for work that will be hidden."
+            label="Also photograph hidden work"
+            description="One extra photo in the middle of the job, for work that will be covered up (wiring, pipework). It is not the before photos: those are always part of the on-site check."
             checked={fieldRunForm.requireConcealedWorkPhoto}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, requireConcealedWorkPhoto: e.currentTarget.checked })}
           />
@@ -9792,13 +9792,13 @@ export default function FinancePage() {
                                   {pauseReason === 'await_evidence_receipt'
                                     ? 'Add receipts for materials'
                                     : pauseReason === 'await_evidence_concealed'
-                                      ? 'Photo work before it is covered'
+                                      ? 'Photo the hidden work'
                                     : pauseReason === 'await_evidence_after'
                                       ? 'Work done – take after photos'
                                       : inferNextEvidencePhase(run) === 'before'
                                           ? 'Take before photos'
                                           : inferNextEvidencePhase(run) === 'concealed'
-                                            ? 'Photo work before it is covered'
+                                            ? 'Photo the hidden work'
                                           : inferNextEvidencePhase(run) === 'after'
                                             ? 'Take after photos'
                                             : 'Add receipts for materials'}

@@ -133,9 +133,9 @@ export default function EvidenceCapture({
       button: 'Save before photo',
     },
     concealed: {
-      title: 'Work before it is covered',
+      title: 'Photo the hidden work',
       helper: 'Take a live photo of the pipework, wiring or other work that will be hidden. Capture it before covering it up.',
-      button: 'Save in-progress photo',
+      button: 'Save hidden-work photo',
     },
     after: {
       title: 'After photos',

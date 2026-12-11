@@ -1086,7 +1086,7 @@ export default function ActivityPage() {
             phase === 'receipt'
               ? 'Receipt added to this job. Opening the job for the next step.'
               : phase === 'concealed'
-                ? 'In-progress photo added before the work is covered. Opening the job for the next step.'
+                ? 'Hidden-work photo added. Opening the job for the next step.'
                 : `${phase === 'after' ? 'After' : 'Before'} photo added to this job. Opening the job for the next step.`,
           color: 'green',
         })

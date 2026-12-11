@@ -372,8 +372,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           />
         </Group>
         <Checkbox
-          label="Require a photo before work is covered"
-          description="Adds an in-progress, location-sealed photo step for wiring, pipework or other work that will be hidden."
+          label="Also photograph hidden work"
+          description="One extra photo in the middle of the job, for work that will be covered up (wiring, pipework). It is not the before photos: those are always part of the on-site check."
           checked={form.requireConcealedWorkPhoto}
           onChange={(e) => setForm({ ...form, requireConcealedWorkPhoto: e.currentTarget.checked })}
         />

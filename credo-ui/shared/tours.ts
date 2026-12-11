@@ -335,7 +335,7 @@ export function jobStepHighlight(input: {
     await_site_inspection: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },
     await_risk_assessment: { title: 'On-site check', body: 'Check the site and safety, then take the before photos.' },
     await_evidence_before: { title: 'Before photos', body: 'Take the photos of the work area before you start.' },
-    await_evidence_concealed: { title: 'Photo before it is covered', body: 'Take a photo of the work in progress before it is covered up.' },
+    await_evidence_concealed: { title: 'Photo the hidden work', body: 'Take a photo of the work that is about to be covered up (wiring, pipework). It is not the before photo.' },
     await_evidence_receipt: { title: 'Receipts', body: 'Add the receipt for any materials you bought, or say none were bought.' },
     await_evidence_after: { title: 'After photos', body: 'Finish the work, then take the photos of what you did.' },
     await_acknowledgement: { title: 'Close the job', body: 'Share your staff card to close it. The store then emails the completion report.' },

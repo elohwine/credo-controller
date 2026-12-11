@@ -143,7 +143,7 @@ export const FIELD_JOB_WAITING_LABEL: Record<string, string> = {
   await_worker_start: 'Worker to start',
   await_arrival: 'Worker arrival',
   await_evidence_before: 'On-site check',
-  await_evidence_concealed: 'Photo before work is covered',
+  await_evidence_concealed: 'Photo the hidden work',
   await_evidence_after: 'After photos',
   await_evidence_receipt: 'Receipts for materials',
   await_completion_review: 'Worker to close the job',
