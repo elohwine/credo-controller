@@ -1045,6 +1045,16 @@ function jobShowsStage(key: string, output?: any): boolean {
 
 export function feptStages(stage?: string, output?: any, input?: any): JobStageView[] {
   const idx = jobEngineIndex(stage)
+  if (!output) {
+    const key = String(stage || '').toUpperCase()
+    const shown = JOB_PROGRESS_STAGES.filter((item) => jobShowsStage(item.key))
+    const position = shown.findIndex((item) => item.key === key)
+    const activeIndex = position < 0 ? 0 : position
+    return shown.map((item, i) => ({
+      ...item,
+      status: i < activeIndex ? ('done' as const) : i === activeIndex ? ('active' as const) : ('pending' as const),
+    }))
+  }
   const afterDone = idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
   const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone
   const done: Record<string, boolean> = {

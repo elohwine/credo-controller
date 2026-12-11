@@ -66,14 +66,20 @@ import RecordActions from '@/components/shared/RecordActions'
 import { readOrgProfile } from '@/utils/orgProfile'
 import {
   classifyBusinessCentre,
+  defaultInboxTab,
+  FOCUSED_INBOX_TAB_LABELS,
+  focusedInboxTabFromParam,
   getWorkflowCapabilityFlags,
   INBOX_TAB_LABELS,
   isPeopleRequestType,
+  visibleFocusedInboxTabs,
   visibleInboxTabs,
+  type FocusedInboxTabKey,
   type InboxTabKey,
 } from '@/lib/workflowCapabilities'
 import {
   buildInboxFeed,
+  buildRunningJobCards,
   inboxAttention,
   inboxFlowSection,
   INBOX_FLOW_SECTION_LABELS,
@@ -83,7 +89,10 @@ import {
   matchesInboxAttention,
   type InboxAttention,
   type InboxAttentionFilter,
+  type RunningJobCard,
+  type RunningJobSource,
 } from '@/lib/inboxAttention'
+import RunningJobsStrip from '../../../shared/inbox/RunningJobsStrip'
 import { purchaseReceiptLine, trailFromRequest } from '@/components/finance/jobAuditTrail'
 import BottomSheet from '@/components/shared/BottomSheet'
 import { FamilyStrip, RelatedWorkLinks, useRelatedWorkNavigation } from '@/components/workflows/JobHandoffsPanel'
@@ -723,7 +732,7 @@ function mapJobUpdateToRow(card: StageCardApiRow): RequestRow | null {
     requestType: 'workflow_update',
     title: String(card.title || (warning ? 'A job needs attention' : cancelled ? 'Job cancelled' : 'Job complete')),
     description: String(card.body || (warning ? 'Open Jobs to deal with it.' : 'Nothing more is needed from you.')),
-    status: 'submitted',
+    status: warning ? 'submitted' : 'completed',
     createdAt: cardActivityAt(card),
     updatedAt: cardActivityAt(card),
     context_json: JSON.stringify({
@@ -1143,6 +1152,9 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   const [arrivals, setArrivals] = useState(0)
   const knownRowIdsRef = useRef<Set<string> | null>(null)
   const [requestCategoryTab, setRequestCategoryTab] = useState<RequestCategoryTab>('all')
+  const [focusedInboxTab, setFocusedInboxTab] = useState<FocusedInboxTabKey>('jobs')
+  const userPickedInboxTabRef = useRef(false)
+  const [runSummaries, setRunSummaries] = useState<Record<string, { status?: string; workflowStage?: string; pauseReason?: string }>>({})
   // Enabled workflow templates of the organisation: the same source the Money page uses for
   // its tabs, so Inbox, Requests and Money offer the same set.
   const [activeTemplates, setActiveTemplates] = useState<OrganizationWorkflowTemplate[]>([])
@@ -1301,6 +1313,92 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     }
   }, [requestIdFromQuery, items, loading])
 
+  const focusedTabForRow = (row: RequestRow): FocusedInboxTabKey => {
+    if (isJobUpdateRow(row)) return 'updates'
+    if (isRecordOfferRow(row)) return 'cards_receipts'
+    if (matchesCategoryTab(row, 'jobs') && !matchesCategoryTab(row, 'people')) return 'jobs'
+    return 'requests'
+  }
+
+  const runningJobs = useMemo(() => {
+    if (mode !== 'inbox') return [] as RunningJobCard[]
+    const sources: RunningJobSource[] = []
+    for (const row of items) {
+      if (isJobUpdateRow(row) || isRecordOfferRow(row)) continue
+      if (focusedTabForRow(row) !== 'jobs') continue
+      const context = parseRequestContext(row) as Record<string, any>
+      const runId = String(context.workflowRunId || '').trim()
+      if (!runId) continue
+      const summary = runSummaries[runId]
+      const status = summary?.status || normalizeStatus(row.status)
+      const needsYou = !isJobUpdateNoticeRow(row) && isActionableStatus(normalizeStatus(row.status))
+      sources.push({
+        runId,
+        title: row.title || 'Field job',
+        subtitle: row.description,
+        status,
+        workflowStage: summary?.workflowStage || String(context.workflowStage || ''),
+        pauseReason: summary?.pauseReason || String(context.pauseReason || ''),
+        needsYou,
+        actionLabel: needsYou ? 'Continue' : 'Open job',
+        updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at,
+        orgTenantId: ownerOrgFor(row) || undefined,
+        itemId: row.id,
+      })
+    }
+    return buildRunningJobCards(sources, feptStages)
+  }, [mode, items, runSummaries])
+
+  const focusedInboxCounts = useMemo(() => {
+    const counts: Record<FocusedInboxTabKey, number> = {
+      jobs: 0,
+      requests: 0,
+      cards_receipts: 0,
+      updates: 0,
+      archived: 0,
+    }
+    if (mode !== 'inbox') return counts
+    items.forEach((row) => {
+      const status = normalizeStatus(row.status)
+      const state = inboxAttention({ status, isRead: openedIds.has(row.id), stillOpen: Boolean(row.nextStep) })
+      if (!matchesInboxAttention(state, attention)) return
+      const tab = focusedTabForRow(row)
+      counts[tab] += 1
+    })
+    return counts
+  }, [items, mode, attention, openedIds])
+
+  const visibleFocusedTabs = useMemo(() => {
+    const flags = getWorkflowCapabilityFlags(activeTemplates, orgProfile?.access ?? null)
+    const orgKinds = orgProfile?.kinds || []
+    return visibleFocusedInboxTabs({
+      flags,
+      orgKinds,
+      counts: focusedInboxCounts,
+      runningJobsCount: runningJobs.length,
+    })
+  }, [activeTemplates, orgProfile, focusedInboxCounts, runningJobs.length])
+
+  const recommendedFocusedTab = useMemo(
+    () => defaultInboxTab(visibleFocusedTabs, focusedInboxCounts, runningJobs.length),
+    [visibleFocusedTabs, focusedInboxCounts, runningJobs.length],
+  )
+
+  useEffect(() => {
+    if (mode !== 'inbox') return
+    const explicit = focusedInboxTabFromParam(String(router.query?.filter || router.query?.tab || ''))
+    if (explicit && visibleFocusedTabs.includes(explicit)) {
+      userPickedInboxTabRef.current = true
+      setFocusedInboxTab(explicit)
+      return
+    }
+    if (!visibleFocusedTabs.includes(focusedInboxTab)) {
+      setFocusedInboxTab(recommendedFocusedTab)
+    } else if (!userPickedInboxTabRef.current && items.length > 0 && focusedInboxTab !== recommendedFocusedTab) {
+      setFocusedInboxTab(recommendedFocusedTab)
+    }
+  }, [mode, router.query?.filter, router.query?.tab, visibleFocusedTabs, focusedInboxTab, recommendedFocusedTab, items.length])
+
   const visibleItems = useMemo(() => {
     const requisitionIdFromQuery = String(router.query?.requisitionId || '').trim()
     const transactionIdFromQuery = String(router.query?.transactionId || '').trim()
@@ -1312,9 +1410,13 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       if (mode === 'inbox') {
         const state = inboxAttention({ status, isRead: openedIds.has(row.id), stillOpen: Boolean(row.nextStep) })
         if (!matchesInboxAttention(state, attention)) return false
-      } else if (statusFilter !== 'all' && status !== statusFilter) return false
-      if (mode !== 'inbox' && linkedOnly && !relatedWorkLine(row.family)) return false
-      if (!matchesCategoryTab(row, category || requestCategoryTab)) return false
+        if (!category && focusedTabForRow(row) !== focusedInboxTab) return false
+        if (category && !matchesCategoryTab(row, category)) return false
+      } else {
+        if (statusFilter !== 'all' && status !== statusFilter) return false
+        if (linkedOnly && !relatedWorkLine(row.family)) return false
+        if (!matchesCategoryTab(row, category || requestCategoryTab)) return false
+      }
       if (requisitionIdFromQuery) {
         const context = parseRequestContext(row)
         const rowRequisitionId = String((context as any).requisitionId || '').trim()
@@ -1347,7 +1449,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       const bTime = mode === 'inbox' ? inboxActivityTime(b) : new Date(normalizeCreatedAt(b) || 0).getTime()
       return (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime)
     })
-  }, [items, mode, category, requestCategoryTab, statusFilter, linkedOnly, attention, openedIds, router.query])
+  }, [items, mode, category, requestCategoryTab, focusedInboxTab, statusFilter, linkedOnly, attention, openedIds, router.query])
   const requestList = useListState({ initialSort: { key: 'created', dir: 'desc' }, resetKey: `${mode}|${category}|${statusFilter}|${linkedOnly}` })
   const requestPage = useClientList(visibleItems, REQUEST_TABLE_SORTERS, requestList)
 
@@ -1406,12 +1508,13 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     const counts: Record<InboxAttention, number> = { new: 0, opened: 0, done: 0 }
     if (mode !== 'inbox') return counts
     items.forEach((row) => {
-      if (!matchesCategoryTab(row, requestCategoryTab)) return
+      if (!category && focusedTabForRow(row) !== focusedInboxTab) return
+      if (category && !matchesCategoryTab(row, category)) return
       const state = inboxAttention({ status: normalizeStatus(row.status), isRead: openedIds.has(row.id), stillOpen: Boolean(row.nextStep) })
       counts[state] += 1
     })
     return counts
-  }, [items, mode, requestCategoryTab, openedIds])
+  }, [items, mode, category, focusedInboxTab, requestCategoryTab, openedIds])
 
   const stats = useMemo(() => {
     const base = visibleItems
@@ -1624,6 +1727,44 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         } catch {
           // Keep inbox responsive when org inbox context is unavailable.
         }
+      }
+
+      const runIds = Array.from(
+        new Set(
+          workflowRows
+            .map((row) => {
+              const ctx = parseRequestContext(row) as Record<string, any>
+              return String(ctx.workflowRunId || '').trim()
+            })
+            .filter(Boolean),
+        ),
+      )
+      if (runIds.length > 0) {
+        const nextSummaries: Record<string, { status?: string; workflowStage?: string; pauseReason?: string }> = {}
+        const tokens = [personalToken, orgToken].filter((token): token is string => Boolean(token))
+        for (const token of tokens) {
+          const missing = runIds.filter((id) => !nextSummaries[id])
+          if (!missing.length) break
+          try {
+            const sumRes = await axios.get(`${backendUrl}/workflows/runs/summaries`, {
+              params: { ids: missing.join(',') },
+              headers: { Authorization: `Bearer ${token}` },
+            })
+            const runs = Array.isArray(sumRes.data?.runs) ? sumRes.data.runs : []
+            for (const run of runs) {
+              const id = String(run?.id || '').trim()
+              if (!id) continue
+              nextSummaries[id] = {
+                status: run?.status ? String(run.status) : undefined,
+                workflowStage: run?.workflowStage ? String(run.workflowStage) : undefined,
+                pauseReason: run?.pauseReason ? String(run.pauseReason) : undefined,
+              }
+            }
+          } catch {
+            // Summaries are additive; keep inbox responsive if unavailable.
+          }
+        }
+        if (isCurrent()) setRunSummaries((prev) => ({ ...prev, ...nextSummaries }))
       }
 
       if (!isCurrent()) return
@@ -2411,12 +2552,33 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
   // Waiting for this person's step: pinned under "Needs your action".
   const rowNeedsAction = (row: RequestRow) =>
     !isRecordOfferRow(row) && !isJobUpdateNoticeRow(row) && isActionableStatus(normalizeStatus(row.status)) && rowAttentionOf(row) !== 'done'
-  const inboxKindLabel = (row: RequestRow) => requestCategoryTab === 'all'
-    ? INBOX_FLOW_SECTION_LABELS[inboxFlowSection(
-      REQUEST_CATEGORY_TABS.filter((tab) => tab !== 'all' && matchesCategoryTab(row, tab)),
-      isRecordOfferRow(row) ? 'credential_offer' : undefined,
-    )]
-    : INBOX_TAB_LABELS[requestCategoryTab]
+  const handleOpenRunningJob = (job: RunningJobCard) => {
+    dismissHighlight()
+    const matching = items.find((row) => {
+      if (isJobUpdateRow(row) || isRecordOfferRow(row)) return false
+      const ctx = parseRequestContext(row) as Record<string, any>
+      const runId = String(ctx.workflowRunId || '').trim()
+      return runId === job.runId && rowNeedsAction(row)
+    }) || items.find((row) => {
+      if (isJobUpdateRow(row) || isRecordOfferRow(row)) return false
+      const ctx = parseRequestContext(row) as Record<string, any>
+      return String(ctx.workflowRunId || '').trim() === job.runId
+    })
+    if (matching) {
+      openRequestDetails(matching)
+      return
+    }
+    void router.push(`/workflows?runId=${encodeURIComponent(job.runId)}`)
+  }
+
+  const inboxKindLabel = (row: RequestRow) => mode === 'inbox'
+    ? FOCUSED_INBOX_TAB_LABELS[focusedTabForRow(row)]
+    : requestCategoryTab === 'all'
+      ? INBOX_FLOW_SECTION_LABELS[inboxFlowSection(
+        REQUEST_CATEGORY_TABS.filter((tab) => tab !== 'all' && matchesCategoryTab(row, tab)),
+        isRecordOfferRow(row) ? 'credential_offer' : undefined,
+      )]
+      : INBOX_TAB_LABELS[requestCategoryTab]
   const newInboxRows = mode === 'inbox' ? visibleItems.filter((row) => rowAttentionOf(row) === 'new') : []
   const jobAlert = newInboxRows.find((row) =>
     isActionableJobAlertRow({
@@ -2557,6 +2719,10 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       </Paper>
       )}
 
+      {mode === 'inbox' && (
+        <RunningJobsStrip jobs={runningJobs} onOpenJob={handleOpenRunningJob} />
+      )}
+
       {mode === 'inbox' ? (
         <SegmentedControl
           value={attention}
@@ -2628,19 +2794,26 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
 
       {!category && (
         mode === 'inbox' ? (
-          <Tabs value={requestCategoryTab} onChange={(value) => setRequestCategoryTab((value as RequestCategoryTab) || 'all')}>
+          <Tabs
+            value={focusedInboxTab}
+            onChange={(value) => {
+              if (!value) return
+              userPickedInboxTabRef.current = true
+              setFocusedInboxTab(value as FocusedInboxTabKey)
+            }}
+          >
             <Tabs.List>
-              {visibleCategoryTabs.map((tab) => (
+              {visibleFocusedTabs.map((tab) => (
                 <Tabs.Tab
                   key={tab}
                   value={tab}
-                  rightSection={requestCategoryCounts[tab] > 0 ? (
-                    <Badge size="sm" circle variant={requestCategoryTab === tab ? 'filled' : 'light'} color="gray">
-                      {requestCategoryCounts[tab] > 99 ? '99+' : requestCategoryCounts[tab]}
+                  rightSection={focusedInboxCounts[tab] > 0 ? (
+                    <Badge size="sm" circle variant={focusedInboxTab === tab ? 'filled' : 'light'} color="credentis">
+                      {focusedInboxCounts[tab] > 99 ? '99+' : focusedInboxCounts[tab]}
                     </Badge>
                   ) : undefined}
                 >
-                  {INBOX_TAB_LABELS[tab]}
+                  {FOCUSED_INBOX_TAB_LABELS[tab]}
                 </Tabs.Tab>
               ))}
             </Tabs.List>

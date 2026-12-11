@@ -1,0 +1,128 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from '@jest/globals'
+import {
+  defaultInboxTab,
+  FOCUSED_INBOX_TAB_LABELS,
+  FOCUSED_INBOX_TAB_ORDER,
+  focusedInboxTabFromParam,
+  getWorkflowCapabilityFlags,
+  visibleFocusedInboxTabs,
+} from '../credo-ui/shared/workflowCapabilities'
+import { buildRunningJobCards, stageKeyFromPauseReason } from '../credo-ui/shared/inbox/runningJobs'
+import { feptStages as portalFeptStages } from '../credo-ui/portal/components/finance/financeStages'
+import { feptStages as mobileFeptStages } from '../credo-ui/mobile/lib/uxCopy'
+
+const ROOT = process.cwd()
+
+describe('Focused Inbox tabs (no All kinds dump)', () => {
+  it('excludes any "all" catch-all tab from the focused tab order', () => {
+    expect(FOCUSED_INBOX_TAB_ORDER).toEqual(['jobs', 'requests', 'cards_receipts', 'updates', 'archived'])
+    expect(Object.keys(FOCUSED_INBOX_TAB_LABELS)).not.toContain('all')
+  })
+
+  it('maps legacy ?filter= query parameters cleanly into focused tabs', () => {
+    expect(focusedInboxTabFromParam('all')).toBeNull()
+    expect(focusedInboxTabFromParam('')).toBeNull()
+    expect(focusedInboxTabFromParam('field')).toBe('jobs')
+    expect(focusedInboxTabFromParam('jobs')).toBe('jobs')
+    expect(focusedInboxTabFromParam('requisitions')).toBe('requests')
+    expect(focusedInboxTabFromParam('people')).toBe('requests')
+    expect(focusedInboxTabFromParam('school_fees')).toBe('requests')
+    expect(focusedInboxTabFromParam('supplier_bills')).toBe('requests')
+    expect(focusedInboxTabFromParam('receipts')).toBe('cards_receipts')
+    expect(focusedInboxTabFromParam('payments')).toBe('cards_receipts')
+    expect(focusedInboxTabFromParam('cards')).toBe('cards_receipts')
+    expect(focusedInboxTabFromParam('updates')).toBe('updates')
+    expect(focusedInboxTabFromParam('archived')).toBe('archived')
+  })
+
+  it('hides Archived unless archived items exist and defaults to Jobs when active jobs exist', () => {
+    const flags = getWorkflowCapabilityFlags([{ workflowType: 'field_execution_fept' }])
+    const tabsNoArchived = visibleFocusedInboxTabs({ flags, counts: { jobs: 0, requests: 2 }, runningJobsCount: 1 })
+    expect(tabsNoArchived).toEqual(['jobs', 'requests', 'cards_receipts', 'updates'])
+    expect(defaultInboxTab(tabsNoArchived, { jobs: 0, requests: 2 }, 1)).toBe('jobs')
+
+    const tabsWithArchived = visibleFocusedInboxTabs({ flags, counts: { requests: 1, archived: 3 }, runningJobsCount: 0 })
+    expect(tabsWithArchived).toContain('archived')
+    expect(defaultInboxTab(tabsWithArchived, { jobs: 0, requests: 1, archived: 3 }, 0)).toBe('requests')
+  })
+})
+
+describe('Running jobs strip model (portal & phone parity)', () => {
+  it('maps pauseReason to the exact stage key so every stage is visible', () => {
+    expect(stageKeyFromPauseReason('await_arrival', 'ASSIGNED')).toBe('ARRIVAL')
+    expect(stageKeyFromPauseReason('await_before_evidence', 'IN_PROGRESS')).toBe('BEFORE_EVIDENCE')
+    expect(stageKeyFromPauseReason('await_receipt', 'IN_PROGRESS')).toBe('RECEIPTS')
+    expect(stageKeyFromPauseReason('await_after_evidence', 'IN_PROGRESS')).toBe('EVIDENCE_CAPTURED')
+    expect(stageKeyFromPauseReason('await_acknowledgement', 'EVIDENCE_CAPTURED')).toBe('ACKNOWLEDGED')
+  })
+
+  it('groups by runId, excludes completed/cancelled jobs, sorts needsYou first, and matches on portal and phone', () => {
+    const sources = [
+      {
+        runId: 'run-done',
+        title: 'Finished plumbing job',
+        status: 'completed',
+        workflowStage: 'RECONCILED',
+        needsYou: false,
+      },
+      {
+        runId: 'run-2',
+        title: 'Generator service',
+        status: 'paused',
+        workflowStage: 'IN_PROGRESS',
+        pauseReason: 'await_after_evidence',
+        needsYou: false,
+        updatedAt: '2026-12-11T10:00:00.000Z',
+      },
+      {
+        runId: 'run-1',
+        title: 'Aircon repair',
+        status: 'paused',
+        workflowStage: 'ASSIGNED',
+        pauseReason: 'await_before_evidence',
+        needsYou: true,
+        updatedAt: '2026-12-11T09:00:00.000Z',
+      },
+      {
+        runId: 'run-1',
+        title: 'Aircon repair',
+        status: 'paused',
+        workflowStage: 'ASSIGNED',
+        pauseReason: 'await_before_evidence',
+        needsYou: false,
+        updatedAt: '2026-12-11T09:30:00.000Z',
+      },
+    ]
+
+    const portalCards = buildRunningJobCards(sources, portalFeptStages)
+    const mobileCards = buildRunningJobCards(sources, mobileFeptStages)
+    const simplify = (cards: typeof portalCards) =>
+      cards.map((card) => ({
+        runId: card.runId,
+        currentStageKey: card.currentStageKey,
+        currentStageLabel: card.currentStageLabel,
+        needsYou: card.needsYou,
+        stages: card.stages.map(({ key, label, status }) => ({ key, label, status })),
+      }))
+    expect(simplify(portalCards)).toEqual(simplify(mobileCards))
+    expect(portalCards.map((card) => card.runId)).toEqual(['run-1', 'run-2'])
+    expect(portalCards[0].needsYou).toBe(true)
+    expect(portalCards[0].currentStageKey).toBe('BEFORE_EVIDENCE')
+    expect(portalCards[0].stages.some((s) => s.status === 'active' && s.key === 'BEFORE_EVIDENCE')).toBe(true)
+    expect(portalCards[1].currentStageKey).toBe('EVIDENCE_CAPTURED')
+  })
+
+  it('mounts RunningJobsStrip and focused tabs on both phone and portal inboxes', () => {
+    const mobileInbox = fs.readFileSync(path.join(ROOT, 'credo-ui/mobile/pages/inbox.tsx'), 'utf8')
+    const portalInbox = fs.readFileSync(path.join(ROOT, 'credo-ui/portal/components/requests/RequestWorkspace.tsx'), 'utf8')
+    for (const source of [mobileInbox, portalInbox]) {
+      expect(source).toContain('RunningJobsStrip')
+      expect(source).toContain('FOCUSED_INBOX_TAB_LABELS')
+      expect(source).toContain('visibleFocusedInboxTabs')
+      expect(source).toContain('defaultInboxTab')
+      expect(source).toContain('/workflows/runs/summaries')
+    }
+  })
+})

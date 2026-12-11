@@ -33,7 +33,7 @@ import { jobClientInvoiceOf } from '../../../src/config/jobClientInvoice';
 import { OrgSwitchDialog } from '../../shared/operations/OrgSwitchDialog';
 import { JobStepSummary } from '../../shared/operations/JobStepSummary';
 import type { OrgSwitchDetail, OrgSwitchPurpose } from '../../shared/operations/orgSwitchCopy';
-import { SAFETY_HOLD_COPY, fieldStepExplanation, getInboxDisplayDescription, getInboxDisplayTitle, getInboxPrimaryActionLabel, offerReplacement, stepRequiredLabel, toFeptStageLabel } from '@/lib/uxCopy';
+import { SAFETY_HOLD_COPY, feptStages, fieldStepExplanation, getInboxDisplayDescription, getInboxDisplayTitle, getInboxPrimaryActionLabel, offerReplacement, stepRequiredLabel, toFeptStageLabel } from '@/lib/uxCopy';
 import { seesJobOffice } from '../../../src/config/stageAttachment';
 import { applyOrgContext, beginTaskContext, endTaskContext, getTaskContext, getTaskPass, getActiveOrgId, getWalletToken, getActiveOrgLabel, getOrgRoleClaim, isEmployeeOrgRole, isOrgActionRole, getContextMode, getOrgToken, getPersonalWalletTenantId, getPersonalWalletToken, setPersonalContext } from '@/lib/auth';
 import { openOrganizationForTask, taskRefs } from '@/lib/orgTaskAccess';
@@ -45,13 +45,14 @@ import { flushOfflineQueueToServer } from '@/lib/offline/queueSync';
 import { getCachedWalletSnapshot } from '@/lib/offline/walletSnapshotSync';
 import {
   classifyBusinessCentre,
+  defaultInboxTab,
+  FOCUSED_INBOX_TAB_LABELS,
+  focusedInboxTabFromParam,
   getWorkflowCapabilityFlags,
-  INBOX_TAB_LABELS,
-  INBOX_TAB_ORDER,
   isPeopleRequestType,
   resolveCanonicalWorkflowType,
-  visibleInboxTabs,
-  type InboxTabKey,
+  visibleFocusedInboxTabs,
+  type FocusedInboxTabKey,
   type WorkflowTemplateLike,
 } from '@/lib/workflowCapabilities';
 import { readOrgProfile } from '@/lib/orgProfile';
@@ -76,15 +77,17 @@ import {
   finishedItemLine,
   finishedItemStatus,
   buildInboxFeed,
+  buildRunningJobCards,
   inboxAttention,
-  inboxFlowSection,
-  INBOX_FLOW_SECTION_LABELS,
   inboxWhenLabel,
   INBOX_ATTENTION_FILTERS,
   matchesInboxAttention,
   type InboxAttention,
   type InboxAttentionFilter,
+  type RunningJobCard,
+  type RunningJobSource,
 } from '@/lib/inboxAttention';
+import RunningJobsStrip from '../../shared/inbox/RunningJobsStrip';
 
 const MODULE_BY_FEATURE: Record<string, string> = {
   ECOMMERCE: 'ecommerce',
@@ -1086,24 +1089,9 @@ async function fetchOrganizationBranding(orgTenantId: string): Promise<{ display
 
 export default function InboxPage() {
   const router = useRouter();
-  const filterParam = String((router.query.filter as string) ?? 'all').toLowerCase();
-  const initialTab: InboxTabKey = filterParam === 'requests' ? 'requests' : filterParam === 'receipt' || filterParam === 'receipts'
-    ? 'receipts'
-    : filterParam === 'archived'
-      ? 'archived'
-      : filterParam === 'field' || filterParam === 'jobs'
-        ? 'jobs'
-        : filterParam === 'requisitions' || filterParam === 'purchase_requests'
-          ? 'requisitions'
-          : filterParam === 'education' || filterParam === 'school_fees'
-            ? 'school_fees'
-            : filterParam === 'cash' || filterParam === 'counter_sales'
-              ? 'counter_sales'
-              : filterParam === 'supplier_bills' || filterParam === 'ap'
-                ? 'supplier_bills'
-                : filterParam === 'ecommerce' || filterParam === 'payments' || filterParam === 'payment'
-                  ? 'payments'
-                  : 'all';
+  const filterParam = String((router.query.filter as string) ?? '').toLowerCase();
+  const explicitFilterTab = focusedInboxTabFromParam(filterParam);
+  const initialTab: FocusedInboxTabKey = explicitFilterTab ?? 'jobs';
 
   // The list lives in the shared cache, filed under this account + context: coming back to the
   // inbox (or switching back to this account) shows it at once while it is checked again.
@@ -1133,8 +1121,14 @@ export default function InboxPage() {
   }, [queryClient, inboxKey]);
   const loading = inboxQuery.isFetching;
   const firstLoad = items.length === 0 && (inboxQuery.isPending || (inboxQuery.isFetching && !inboxQuery.isFetched));
-  const [filter, setFilter] = useState<InboxTabKey>(initialTab);
-  useEffect(() => { if (router.isReady) setFilter(initialTab); }, [router.isReady, initialTab]);
+  const [filter, setFilter] = useState<FocusedInboxTabKey>(initialTab);
+  const userPickedTabRef = useRef(Boolean(explicitFilterTab));
+  useEffect(() => {
+    if (router.isReady && explicitFilterTab) {
+      userPickedTabRef.current = true;
+      setFilter(explicitFilterTab);
+    }
+  }, [router.isReady, explicitFilterTab]);
   const [attention, setAttention] = useState<InboxAttentionFilter>('all');
   // A link from Home ("Completed") opens the Done view.
   useEffect(() => { if (router.isReady && router.query.attention === 'done') setAttention('done'); }, [router.isReady, router.query.attention]);
@@ -3713,54 +3707,99 @@ export default function InboxPage() {
     if (fresh > 0 && (listScrollRef.current?.scrollTop ?? 0) > 80) setArrivals((count) => count + fresh);
   }, [items, inboxQuery.isPlaceholderData]);
   const expiredCount = items.filter(isExpiredItem).length;
-  // Which workflow tabs an item belongs to. Same tab keys as the portal Inbox so a person
-  // finds the same item under the same tab on the phone and on the website.
-  const inboxTabsForItem = (item: InboxItemData): InboxTabKey[] => {
-    const tabs: InboxTabKey[] = [];
-    if (item.workflowRequestId || item.platformRequestId) tabs.push('requests');
+  // Mutually distinct focused Inbox tabs: Jobs, Requests, Cards & receipts, Updates (no mixed "All kinds").
+  const focusedTabForItem = (item: InboxItemData): FocusedInboxTabKey => {
+    if (item.sourceType === 'workflow_update') return 'updates';
     const requestType = String(item.workflowRequestType || '').toLowerCase();
     const module = String(item.module || '').toLowerCase();
     const classification = classifyBusinessCentre({ requestType, workflowType: module });
-    // Staff requests (leave, expense claims and their records) are decided first so a request
-    // id in `workflowRunId` cannot file them under Jobs.
-    if (classification.centre === 'people' || isPeopleRequestType(requestType)) {
-      tabs.push('people');
-      return tabs;
+    const isPeople = classification.centre === 'people' || isPeopleRequestType(requestType);
+    if (!isPeople && (classification.centre === 'field_jobs' || module === 'field' || Boolean(item.workflowRunId))) {
+      return 'jobs';
     }
-    if (classification.centre === 'field_jobs' || module === 'field' || Boolean(item.workflowRunId)) tabs.push('jobs');
-    if (classification.centre === 'purchases' || module === 'requisitions' || Boolean(item.requisitionId)) tabs.push('requisitions');
-    if (classification.centre === 'school_fees') tabs.push('school_fees');
     if (
-      classification.centre === 'standalone_collection'
-      ||
-      item.itemType === 'ar_collection'
+      item.itemType === 'receipt_offer'
+      || item.itemType === 'credential_offer'
+      || item.itemType === 'ar_collection'
       || item.itemType === 'payment_link'
       || item.itemType === 'invoice_offer'
       || requestType === 'ar_collection'
-      || (item.itemType === 'credential_offer' && module === 'finance')
-    ) tabs.push('payments');
-    if (requestType === 'ap_workflow' || (module === 'approvals' && Boolean(item.transactionId))) tabs.push('supplier_bills');
-    if (classification.centre === 'commerce' && (/rtc|cash[-_ ]?counter|counter[-_ ]?sale/.test(requestType) || module === 'cash_counter')) tabs.push('counter_sales');
-    if (item.itemType === 'receipt_offer') tabs.push('receipts');
-    return tabs;
+      || item.sourceType === 'platform_identity'
+      || item.sourceType === 'org_employee'
+      || item.sourceType === 'workflow_vc_offer'
+    ) {
+      return 'cards_receipts';
+    }
+    if (
+      item.workflowRequestId
+      || item.platformRequestId
+      || isPeople
+      || classification.centre === 'purchases'
+      || module === 'requisitions'
+      || Boolean(item.requisitionId)
+      || classification.centre === 'school_fees'
+      || requestType === 'ap_workflow'
+      || (module === 'approvals' && Boolean(item.transactionId))
+      || (classification.centre === 'commerce' && (/rtc|cash[-_ ]?counter|counter[-_ ]?sale/.test(requestType) || module === 'cash_counter'))
+      || item.sourceType === 'staff_document'
+    ) {
+      return 'requests';
+    }
+    return 'updates';
   };
 
-  const liveItems = activeItems.filter((item) => !isArchived(item));
-  const tabCounts: Partial<Record<InboxTabKey, number>> = { all: liveItems.length, archived: activeItems.length - liveItems.length };
+  const liveItems = activeItems.filter((item) => !isArchived(item) && !isExpiredItem(item));
+  const runningJobSources: RunningJobSource[] = [];
   for (const item of liveItems) {
-    for (const tab of inboxTabsForItem(item)) tabCounts[tab] = (tabCounts[tab] ?? 0) + 1;
+    if (focusedTabForItem(item) !== 'jobs') continue;
+    const runId = normalizeRunId(item.workflowRunId);
+    if (!runId) continue;
+    runningJobSources.push({
+      runId,
+      title: getInboxDisplayTitle(item) || item.title || 'Field job',
+      subtitle: item.description,
+      status: item.status === 'completed' || item.status === 'rejected' ? 'completed' : 'paused',
+      workflowStage: item.workflowStage,
+      pauseReason: item.pauseReason,
+      needsYou: itemNeedsAction(item),
+      actionLabel: itemNeedsAction(item) ? (getInboxPrimaryActionLabel(item) || 'Continue') : 'Open job',
+      updatedAt: item.createdAt,
+      orgTenantId: item.ownerOrgTenantId || item.actingOrgTenantId,
+      itemId: item.id,
+    });
+  }
+  const runningJobs = buildRunningJobCards(runningJobSources, feptStages);
+
+  const tabCounts: Partial<Record<FocusedInboxTabKey, number>> = {
+    jobs: 0,
+    requests: 0,
+    cards_receipts: 0,
+    updates: 0,
+    archived: activeItems.filter((item) => isArchived(item)).length,
+  };
+  for (const item of liveItems) {
+    const tab = focusedTabForItem(item);
+    tabCounts[tab] = (tabCounts[tab] ?? 0) + 1;
   }
   const capabilityFlags = getWorkflowCapabilityFlags(activeTemplates);
   const orgKinds = (readOrgProfile()?.kinds || []) as string[];
-  const inboxTabs = visibleInboxTabs({ flags: capabilityFlags, orgKinds, counts: tabCounts }, INBOX_TAB_ORDER);
+  const inboxTabs = visibleFocusedInboxTabs({
+    flags: capabilityFlags,
+    orgKinds,
+    counts: tabCounts,
+    runningJobsCount: runningJobs.length,
+  });
+  const recommendedTab = defaultInboxTab(inboxTabs, tabCounts, runningJobs.length);
 
   const hiddenActiveFilter = !inboxTabs.includes(filter);
 
   useEffect(() => {
     if (hiddenActiveFilter) {
-      setFilter('all');
+      setFilter(recommendedTab);
+    } else if (!userPickedTabRef.current && !explicitFilterTab && liveItems.length > 0 && filter !== recommendedTab) {
+      setFilter(recommendedTab);
     }
-  }, [hiddenActiveFilter]);
+  }, [hiddenActiveFilter, recommendedTab, explicitFilterTab, liveItems.length, filter]);
 
   const isItemRead = (item: InboxItemData) => item.isRead === true || Boolean(metaState.read[getInboxItemKey(item)]);
   const itemAttention = (item: InboxItemData): InboxAttention =>
@@ -3771,7 +3810,7 @@ export default function InboxPage() {
     if (filter === 'archived') return isArchived(item);
     // Filed on its own because it expired: shown under Archived only, like a replaced card.
     if (isExpiredItem(item)) return false;
-    if (filter !== 'all' && !inboxTabsForItem(item).includes(filter)) return false;
+    if (focusedTabForItem(item) !== filter) return false;
     if (isArchived(item)) return attention === 'done' || attention === 'all';
     return matchesInboxAttention(itemAttention(item), attention);
   }).sort((a, b) => {
@@ -3787,7 +3826,7 @@ export default function InboxPage() {
   const attentionCounts = activeItems.reduce(
     (counts, item) => {
       if (filter !== 'archived' && isExpiredItem(item)) return counts;
-      if (filter !== 'archived' && filter !== 'all' && !inboxTabsForItem(item).includes(filter)) return counts;
+      if (filter !== 'archived' && focusedTabForItem(item) !== filter) return counts;
       if (filter === 'archived' && !isArchived(item)) return counts;
       counts[itemAttention(item)] += 1;
       return counts;
@@ -3848,8 +3887,19 @@ export default function InboxPage() {
     setItems((prev) => prev.map((entry) => (marked.has(getInboxItemKey(entry)) ? { ...entry, isRead: true } : entry)));
     for (let i = 0; i < keys.length; i += 500) postInboxReadState({ readKeys: keys.slice(i, i + 500) });
   };
-  const kindLabelOf = (item: InboxItemData) =>
-    filter === 'all' ? INBOX_FLOW_SECTION_LABELS[inboxFlowSection(inboxTabsForItem(item), item.itemType)] : undefined;
+  const kindLabelOf = (_item: InboxItemData) => undefined;
+  const handleOpenRunningJob = (job: RunningJobCard) => {
+    dismissHighlight();
+    const matching = liveItems.find(
+      (item) => normalizeRunId(item.workflowRunId) === job.runId && itemNeedsAction(item),
+    ) || liveItems.find((item) => normalizeRunId(item.workflowRunId) === job.runId);
+    if (matching) {
+      openInboxItem(matching);
+      return;
+    }
+    const orgPart = job.orgTenantId ? `&orgTenantId=${encodeURIComponent(job.orgTenantId)}` : '';
+    void router.push(`/finance?tab=field&runId=${encodeURIComponent(job.runId)}${orgPart}`);
+  };
   const jumpToTop = () => {
     listScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     setArrivals(0);
@@ -3908,6 +3958,8 @@ export default function InboxPage() {
             }}
           />
 
+        <RunningJobsStrip compact jobs={runningJobs} onOpenJob={handleOpenRunningJob} />
+
         {filter !== 'archived' && (
           <SegmentedControl
             fullWidth
@@ -3929,10 +3981,17 @@ export default function InboxPage() {
           </Group>
         )}
 
-        <Tabs value={filter} onChange={(v) => setFilter((v as InboxTabKey) ?? 'all')}>
+        <Tabs
+          value={filter}
+          onChange={(v) => {
+            if (!v) return;
+            userPickedTabRef.current = true;
+            setFilter(v as FocusedInboxTabKey);
+          }}
+        >
           <Tabs.List>
             {inboxTabs.map((tab) => {
-              const count = tab === 'all' ? 0 : (tabCounts[tab] ?? 0);
+              const count = tabCounts[tab] ?? 0;
               return (
                 <Tabs.Tab
                   key={tab}
@@ -3943,7 +4002,7 @@ export default function InboxPage() {
                     </Badge>
                   ) : undefined}
                 >
-                  {INBOX_TAB_LABELS[tab]}
+                  {FOCUSED_INBOX_TAB_LABELS[tab]}
                 </Tabs.Tab>
               );
             })}

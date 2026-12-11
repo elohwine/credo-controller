@@ -324,6 +324,91 @@ export function visibleInboxTabs(
   )
 }
 
+/**
+ * Focused Inbox tabs (phone & portal). Replaces the confusing "All kinds" dump with
+ * mutually distinct buckets so active jobs, requests, cards/receipts and updates never collide.
+ */
+export type FocusedInboxTabKey = 'jobs' | 'requests' | 'cards_receipts' | 'updates' | 'archived'
+
+export const FOCUSED_INBOX_TAB_ORDER: FocusedInboxTabKey[] = [
+  'jobs',
+  'requests',
+  'cards_receipts',
+  'updates',
+  'archived',
+]
+
+export const FOCUSED_INBOX_TAB_LABELS: Record<FocusedInboxTabKey, string> = {
+  jobs: 'Jobs',
+  requests: 'Requests',
+  cards_receipts: 'Cards & receipts',
+  updates: 'Updates',
+  archived: 'Archived',
+}
+
+/** Maps current and legacy `?filter=` query values to a focused tab, or null to pick the smart default. */
+export function focusedInboxTabFromParam(raw?: string | null): FocusedInboxTabKey | null {
+  const value = String(raw || '').trim().toLowerCase()
+  if (!value || value === 'all') return null
+  if (value === 'jobs' || value === 'field') return 'jobs'
+  if (
+    value === 'requests' ||
+    value === 'requisitions' ||
+    value === 'purchase_requests' ||
+    value === 'people' ||
+    value === 'school_fees' ||
+    value === 'education' ||
+    value === 'supplier_bills' ||
+    value === 'ap' ||
+    value === 'counter_sales' ||
+    value === 'cash'
+  ) {
+    return 'requests'
+  }
+  if (
+    value === 'cards_receipts' ||
+    value === 'cards' ||
+    value === 'receipt' ||
+    value === 'receipts' ||
+    value === 'payments' ||
+    value === 'payment' ||
+    value === 'ecommerce'
+  ) {
+    return 'cards_receipts'
+  }
+  if (value === 'updates') return 'updates'
+  if (value === 'archived') return 'archived'
+  return null
+}
+
+/** Focused tabs shown in the Inbox bar. Archived is only shown when archived items exist. */
+export function visibleFocusedInboxTabs(input: {
+  flags: WorkflowCapabilityFlags
+  orgKinds?: string[]
+  counts: Partial<Record<FocusedInboxTabKey, number>>
+  runningJobsCount?: number
+}): FocusedInboxTabKey[] {
+  const tabs: FocusedInboxTabKey[] = []
+  if (input.flags.fieldExecution || (input.counts.jobs ?? 0) > 0 || (input.runningJobsCount ?? 0) > 0) {
+    tabs.push('jobs')
+  }
+  tabs.push('requests', 'cards_receipts', 'updates')
+  if ((input.counts.archived ?? 0) > 0) tabs.push('archived')
+  return tabs
+}
+
+/** Picks the best opening tab: Jobs when running jobs or job items exist, otherwise the first non-empty tab. */
+export function defaultInboxTab(
+  visibleTabs: FocusedInboxTabKey[],
+  counts: Partial<Record<FocusedInboxTabKey, number>>,
+  runningJobsCount = 0,
+): FocusedInboxTabKey {
+  if (visibleTabs.includes('jobs') && (runningJobsCount > 0 || (counts.jobs ?? 0) > 0)) return 'jobs'
+  const firstWithItems = visibleTabs.find((tab) => tab !== 'archived' && (counts[tab] ?? 0) > 0)
+  if (firstWithItems) return firstWithItems
+  return visibleTabs[0] || 'jobs'
+}
+
 export function findTemplateForCapability(
   templates: WorkflowTemplateLike[],
   capability: WorkflowCapability,

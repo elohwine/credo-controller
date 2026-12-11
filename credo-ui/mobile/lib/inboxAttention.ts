@@ -313,3 +313,12 @@ export function buildInboxFeed<T>(
   }
   return entries
 }
+
+export {
+  buildRunningJobCards,
+  isRunningJobStatus,
+  stageKeyFromPauseReason,
+  type RunningJobCard,
+  type RunningJobSource,
+  type RunningJobStage,
+} from '../../shared/inbox/runningJobs'
