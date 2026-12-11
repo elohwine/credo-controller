@@ -269,7 +269,7 @@ export interface JobReport {
   counts: Record<JobRegisterCategory, number>
   bySource: Array<{ source: JobSource; label: string; count: number }>
   /** Busiest stores first: most open jobs, then most jobs overall. */
-  byStore: Array<{ storeNumber: string; name?: string; open: number; completed: number; total: number }>
+  byStore: Array<{ storeNumber: string; name?: string; open: number; completed: number; total: number; completedPercent?: number; failed?: number }>
   /** Team members, and the people the old system had on imported jobs (`userId` empty, `oldSystem` set). */
   byWorker: Array<{
     userId: string
@@ -498,6 +498,39 @@ export interface ScheduleCheck {
   workerSameDay: JobSummary[]
   vanSameDay: JobSummary[]
   vanWarning?: string
+}
+
+/** What a purchase order says a job is and needs (`PUT /jobs/{id}/brief`). */
+export interface JobBriefMaterial {
+  text: string
+  quantity?: string
+}
+
+export interface JobBriefSaved {
+  requiredMaterials: JobBriefMaterial[]
+  materialsProvided: { at: string; by?: string } | null
+}
+
+/** One person in "who is close and free" for a site (`GET /assignment-suggestions`). */
+export interface AssignmentSuggestion {
+  userId: string
+  name: string
+  role: string
+  status: 'free' | 'busy' | 'away'
+  basis: 'clock-in' | 'job that day' | 'unknown'
+  /** Today only: whether they have clocked in, and whether that shared a location. */
+  clockedIn?: boolean
+  distanceKm?: number
+  reasons: string[]
+  skills: string[]
+  skillMatch?: boolean
+  openJobsThatDay: number
+}
+
+export interface AssignmentSuggestions {
+  date: string
+  site?: { address: string; found: boolean; approximate?: boolean }
+  suggestions: AssignmentSuggestion[]
 }
 
 export interface IntakeAttachment {
@@ -811,6 +844,8 @@ export interface AttendanceEntry {
   source: 'phone' | 'job_arrival' | 'manager'
   jobRunId?: string
   note?: string
+  /** The phone shared where it was at clock-in. */
+  located?: boolean
 }
 
 export interface TimesheetWeek {
@@ -1011,6 +1046,15 @@ export function operationsApi(backend: string, token: string | null | undefined)
       excludeRunId?: string
       excludeIntakeId?: string
     }) => call<ScheduleCheck>(`${base}/schedule-check${query(params)}`),
+    saveJobBrief: (jobId: string, body: { requiredMaterials?: JobBriefMaterial[]; materialsProvided?: boolean }) =>
+      call<JobBriefSaved>(`${base}/jobs/${encodeURIComponent(jobId)}/brief`, { method: 'PUT', body }),
+    assignmentSuggestions: (params: {
+      storeNumber?: string
+      location?: string
+      date?: string
+      excludeRunId?: string
+      need?: string
+    }) => call<AssignmentSuggestions>(`${base}/assignment-suggestions${query(params)}`),
     attention: (orgTenantId?: string) =>
       call<{ items: AttentionItem[] }>(`${base}/attention${query({ orgTenantId })}`).then((data) => data.items),
     responseTargets: () =>

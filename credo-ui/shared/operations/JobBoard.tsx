@@ -946,12 +946,13 @@ export function JobBoard({
           ))}
           {report.byStore.length > 0 && (
             <SummaryTable
-              rows={report.byStore.map(({ storeNumber, name, open, completed, total }) => ({
+              rows={report.byStore.map(({ storeNumber, name, open, completed, total, completedPercent }) => ({
                 storeNumber,
                 store: storeLabel(storeNumber, name),
                 open,
                 completed,
                 total,
+                percent: completedPercent ?? 0,
               }))}
               rowKey={(store) => store.storeNumber}
               name={{ key: 'store', title: 'Store' }}
@@ -1165,12 +1166,13 @@ function BookingSheet({
   )
 }
 
-type StoreSummary = { storeNumber: string; store: string; open: number; completed: number; total: number }
+type StoreSummary = { storeNumber: string; store: string; open: number; completed: number; total: number; percent: number }
 type WorkerSummary = { key: string; name: string; open: number; toAssign: number; completed: number; failed: number }
 
 const STORE_COUNTS: Array<{ key: keyof StoreSummary & string; title: string }> = [
   { key: 'open', title: 'Open' },
   { key: 'completed', title: 'Completed' },
+  { key: 'percent', title: 'Done %' },
 ]
 const WORKER_COUNTS: Array<{ key: keyof WorkerSummary & string; title: string }> = [
   { key: 'open', title: 'Assigned open' },

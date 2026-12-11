@@ -24,6 +24,8 @@ export interface AttendanceEntry {
   source: AttendanceSource
   jobRunId?: string
   note?: string
+  /** The phone shared where it was at clock-in. The point itself is not sent to the screens. */
+  located: boolean
 }
 
 export interface TimesheetWeek {
@@ -55,6 +57,8 @@ interface EntryRow {
   source: AttendanceSource
   job_run_id?: string | null
   note?: string | null
+  in_lat?: number | null
+  in_lng?: number | null
 }
 
 const dayOf = (iso: string) => iso.slice(0, 10)
@@ -90,6 +94,7 @@ function entryView(row: EntryRow): AttendanceEntry {
     source: row.source,
     ...(row.job_run_id ? { jobRunId: row.job_run_id } : {}),
     ...(row.note ? { note: row.note } : {}),
+    located: row.in_lat != null && row.in_lng != null && Number.isFinite(Number(row.in_lat)) && Number.isFinite(Number(row.in_lng)),
   }
 }
 
@@ -131,6 +136,49 @@ export class AttendanceService {
     }
   }
 
+  /**
+   * Who clocked in on a day, and where: the first entry of the day for each person with its
+   * clock-in point (when the phone shared one) and whether they have clocked out since.
+   */
+  public dayClockPoints(
+    tenantId: string,
+    date: string,
+  ): Map<string, { clockInAt: string; clockOutAt?: string; lat?: number; lng?: number }> {
+    if (!DATE.test(date)) return new Map()
+    const rows = this.db()
+      .prepare(
+        `SELECT e.user_id AS userId, a.clock_in_at AS clockInAt, a.clock_out_at AS clockOutAt,
+                a.in_lat AS lat, a.in_lng AS lng
+           FROM attendance_entries a JOIN employees e ON e.id = a.employee_id
+          WHERE a.tenant_id = ? AND substr(a.clock_in_at, 1, 10) = ? AND e.user_id IS NOT NULL
+          ORDER BY a.clock_in_at DESC`,
+      )
+      .all(tenantId, date) as Array<{
+      userId: string
+      clockInAt: string
+      clockOutAt?: string | null
+      lat?: number | null
+      lng?: number | null
+    }>
+    const byUser = new Map<string, { clockInAt: string; clockOutAt?: string; lat?: number; lng?: number }>()
+    for (const row of rows) {
+      const point = Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lng)) && row.lat != null && row.lng != null
+      const seen = byUser.get(row.userId)
+      // The latest entry decides clocked in or out; the latest entry with a point decides where.
+      if (!seen) {
+        byUser.set(row.userId, {
+          clockInAt: row.clockInAt,
+          ...(row.clockOutAt ? { clockOutAt: row.clockOutAt } : {}),
+          ...(point ? { lat: Number(row.lat), lng: Number(row.lng) } : {}),
+        })
+      } else if (seen.lat === undefined && point) {
+        seen.lat = Number(row.lat)
+        seen.lng = Number(row.lng)
+      }
+    }
+    return byUser
+  }
+
   /** Starts the day. Clocking in twice keeps the first entry. */
   public clockIn(
     tenantId: string,
@@ -139,7 +187,18 @@ export class AttendanceService {
   ): AttendanceEntry {
     const employeeId = this.employeeFor(tenantId, userId)
     const open = this.openRow(tenantId, employeeId)
-    if (open) return entryView(open)
+    if (open) {
+      // Clocked in with no location earlier: a location shared now is where they started the day.
+      const lat = coordinate(input.lat, 90)
+      const lng = coordinate(input.lng, 180)
+      if (open.in_lat == null && open.in_lng == null && lat !== null && lng !== null) {
+        this.db()
+          .prepare(`UPDATE attendance_entries SET in_lat = ?, in_lng = ?, updated_at = ? WHERE id = ?`)
+          .run(lat, lng, new Date().toISOString(), open.id)
+        return entryView(this.openRow(tenantId, employeeId)!)
+      }
+      return entryView(open)
+    }
     const now = new Date().toISOString()
     const id = randomUUID()
     this.db()

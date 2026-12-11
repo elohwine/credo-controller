@@ -6255,7 +6255,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_JobIntakeInput.Exclude_keyofJobIntakeInput.attachments__": {
         "dataType": "refAlias",
-        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double"},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["urgent"]},{"dataType":"enum","enums":["out_of_hours"]}]},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"practice":{"dataType":"boolean"},"practiceFor":{"dataType":"string"},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"},"detailsEdited":{"dataType":"boolean"},"documentSource":{"dataType":"nestedObjectLiteral","nestedProperties":{"accountNumber":{"dataType":"string"},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["lidl_po"]},{"dataType":"enum","enums":["hss_invoice"]}],"required":true},"file":{"dataType":"string","required":true}}},"sourceAttachmentsSkipped":{"dataType":"double"},"sourceFilesChecked":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"boolean"}]}},"validators":{}},
+        "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"description":{"dataType":"string","required":true},"currency":{"dataType":"string","required":true},"problemType":{"dataType":"string"},"amount":{"dataType":"double"},"priority":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["normal"]},{"dataType":"enum","enums":["urgent"]},{"dataType":"enum","enums":["out_of_hours"]}]},"reference":{"dataType":"string"},"storeNumber":{"dataType":"string"},"branch":{"dataType":"string"},"poNumber":{"dataType":"string"},"clientName":{"dataType":"string"},"clientPhone":{"dataType":"string"},"location":{"dataType":"string"},"scheduledDate":{"dataType":"string"},"payoutAmount":{"dataType":"double"},"vehicleReference":{"dataType":"string"},"vanId":{"dataType":"string"},"callOut":{"dataType":"boolean"},"requireConcealedWorkPhoto":{"dataType":"boolean"},"sourceType":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["import"]}]},"practice":{"dataType":"boolean"},"practiceFor":{"dataType":"string"},"importedWorkerName":{"dataType":"string"},"importedDetails":{"ref":"ImportedJobDetails"},"sourceMessageId":{"dataType":"string"},"sourceSender":{"dataType":"string"},"sourceSubject":{"dataType":"string"},"sourceConversationId":{"dataType":"string"},"detailsEdited":{"dataType":"boolean"},"documentSource":{"dataType":"nestedObjectLiteral","nestedProperties":{"accountNumber":{"dataType":"string"},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["lidl_po"]},{"dataType":"enum","enums":["hss_invoice"]}],"required":true},"file":{"dataType":"string","required":true}}},"jobType":{"dataType":"string"},"jobModel":{"dataType":"string"},"jobInstructions":{"dataType":"string"},"scopeNote":{"dataType":"string"},"requiredMaterials":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"quantity":{"dataType":"string"},"text":{"dataType":"string","required":true}}}},"materialsProvided":{"dataType":"nestedObjectLiteral","nestedProperties":{"by":{"dataType":"string"},"at":{"dataType":"string","required":true}}},"briefEdited":{"dataType":"boolean"},"briefChecked":{"dataType":"boolean"},"sourceAttachmentsSkipped":{"dataType":"double"},"sourceFilesChecked":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"boolean"}]}},"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Omit_JobIntakeInput.attachments_": {
@@ -6324,6 +6324,14 @@ const models: TsoaRoute.Models = {
             "sourceConversationId": {"dataType":"string"},
             "detailsEdited": {"dataType":"boolean"},
             "documentSource": {"dataType":"nestedObjectLiteral","nestedProperties":{"accountNumber":{"dataType":"string"},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["lidl_po"]},{"dataType":"enum","enums":["hss_invoice"]}],"required":true},"file":{"dataType":"string","required":true}}},
+            "jobType": {"dataType":"string"},
+            "jobModel": {"dataType":"string"},
+            "jobInstructions": {"dataType":"string"},
+            "scopeNote": {"dataType":"string"},
+            "requiredMaterials": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"quantity":{"dataType":"string"},"text":{"dataType":"string","required":true}}}},
+            "materialsProvided": {"dataType":"union","subSchemas":[{"dataType":"nestedObjectLiteral","nestedProperties":{"by":{"dataType":"string"},"at":{"dataType":"string","required":true}}},{"dataType":"enum","enums":[null]}]},
+            "briefEdited": {"dataType":"boolean"},
+            "briefChecked": {"dataType":"boolean"},
             "sourceAttachmentsSkipped": {"dataType":"double"},
             "sourceFilesChecked": {"dataType":"union","subSchemas":[{"dataType":"boolean"},{"dataType":"double"}]},
             "attachments": {"dataType":"array","array":{"dataType":"refObject","ref":"JobIntakeAttachmentInput"}},
@@ -6974,6 +6982,44 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SuggestionStatus": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["free"]},{"dataType":"enum","enums":["busy"]},{"dataType":"enum","enums":["away"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SuggestionBasis": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["clock-in"]},{"dataType":"enum","enums":["job that day"]},{"dataType":"enum","enums":["unknown"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AssignmentSuggestion": {
+        "dataType": "refObject",
+        "properties": {
+            "userId": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "role": {"dataType":"string","required":true},
+            "status": {"ref":"SuggestionStatus","required":true},
+            "basis": {"ref":"SuggestionBasis","required":true},
+            "clockedIn": {"dataType":"boolean"},
+            "distanceKm": {"dataType":"double"},
+            "reasons": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "skills": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "skillMatch": {"dataType":"boolean"},
+            "openJobsThatDay": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "AssignmentSuggestions": {
+        "dataType": "refObject",
+        "properties": {
+            "date": {"dataType":"string","required":true},
+            "site": {"dataType":"nestedObjectLiteral","nestedProperties":{"approximate":{"dataType":"boolean"},"found":{"dataType":"boolean","required":true},"address":{"dataType":"string","required":true}}},
+            "suggestions": {"dataType":"array","array":{"dataType":"refObject","ref":"AssignmentSuggestion"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "JobRegisterCategory": {
         "dataType": "refAlias",
         "type": {"dataType":"union","subSchemas":[{"ref":"FieldJobCategory"},{"dataType":"enum","enums":["not_booked"]}],"validators":{}},
@@ -7098,7 +7144,7 @@ const models: TsoaRoute.Models = {
             "total": {"dataType":"double","required":true},
             "counts": {"ref":"Record_JobRegisterCategory.number_","required":true},
             "bySource": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"count":{"dataType":"double","required":true},"label":{"dataType":"string","required":true},"source":{"ref":"FieldJobSource","required":true}}},"required":true},
-            "byStore": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"total":{"dataType":"double","required":true},"completed":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"name":{"dataType":"string"},"storeNumber":{"dataType":"string","required":true}}},"required":true},
+            "byStore": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"failed":{"dataType":"double"},"completedPercent":{"dataType":"double"},"total":{"dataType":"double","required":true},"completed":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"name":{"dataType":"string"},"storeNumber":{"dataType":"string","required":true}}},"required":true},
             "byWorker": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"toAssign":{"dataType":"double"},"oldSystem":{"dataType":"boolean"},"failed":{"dataType":"double","required":true},"completed":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"name":{"dataType":"string","required":true},"userId":{"dataType":"string","required":true}}},"required":true},
             "byBranch": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"urgent":{"dataType":"double","required":true},"failed":{"dataType":"double","required":true},"onHold":{"dataType":"double","required":true},"inProgress":{"dataType":"double","required":true},"assigned":{"dataType":"double","required":true},"unassigned":{"dataType":"double","required":true},"total":{"dataType":"double","required":true},"completed":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"branch":{"dataType":"string","required":true}}},"required":true},
             "byProblemType": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"total":{"dataType":"double","required":true},"open":{"dataType":"double","required":true},"problemType":{"dataType":"string","required":true}}},"required":true},
@@ -7598,6 +7644,7 @@ const models: TsoaRoute.Models = {
             "source": {"ref":"AttendanceSource","required":true},
             "jobRunId": {"dataType":"string"},
             "note": {"dataType":"string"},
+            "located": {"dataType":"boolean","required":true},
         },
         "additionalProperties": false,
     },
@@ -29239,6 +29286,44 @@ export function RegisterRoutes(app: Router) {
             }
         });
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOperationsRegisterController_saveJobBrief: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                jobId: {"in":"path","name":"jobId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"materialsProvided":{"dataType":"boolean"},"requiredMaterials":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"quantity":{"dataType":"string"},"text":{"dataType":"string","required":true}}}}}},
+        };
+        app.put('/api/platform/operations/jobs/:jobId/brief',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.saveJobBrief)),
+
+            async function OperationsRegisterController_saveJobBrief(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOperationsRegisterController_saveJobBrief, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OperationsRegisterController>(OperationsRegisterController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'saveJobBrief',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOperationsRegisterController_addJobNote: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 jobId: {"in":"path","name":"jobId","required":true,"dataType":"string"},
@@ -30159,6 +30244,47 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'scheduleCheck',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOperationsRegisterController_assignmentSuggestions: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                storeNumber: {"in":"query","name":"storeNumber","dataType":"string"},
+                location: {"in":"query","name":"location","dataType":"string"},
+                date: {"in":"query","name":"date","dataType":"string"},
+                excludeRunId: {"in":"query","name":"excludeRunId","dataType":"string"},
+                need: {"in":"query","name":"need","dataType":"string"},
+        };
+        app.get('/api/platform/operations/assignment-suggestions',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController)),
+            ...(fetchMiddlewares<RequestHandler>(OperationsRegisterController.prototype.assignmentSuggestions)),
+
+            async function OperationsRegisterController_assignmentSuggestions(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOperationsRegisterController_assignmentSuggestions, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OperationsRegisterController>(OperationsRegisterController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'assignmentSuggestions',
                 controller,
                 response,
                 next,

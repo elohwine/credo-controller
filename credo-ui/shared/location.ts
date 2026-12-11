@@ -144,3 +144,64 @@ export async function readOptionalLocation(timeoutMs = 4_000): Promise<LocationF
 export function locationAttemptWords(attempt: number): string {
   return attempt === 0 ? 'Finding your location…' : 'Still finding your location. Using the network…'
 }
+
+/** A place a worker is sent to: the written address, and the map point when it was found. */
+export interface SiteDestination {
+  /** The address as written on the job, with postcode. */
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  /** The point is only the middle of the postcode district: send the driver to the written address instead. */
+  approximate?: boolean
+}
+
+function siteQuery(site: SiteDestination): string {
+  const address = String(site.address || '').trim()
+  const hasPoint = Number.isFinite(Number(site.latitude)) && Number.isFinite(Number(site.longitude)) && site.latitude !== null && site.longitude !== null
+  if (hasPoint && !(site.approximate && address)) return `${site.latitude},${site.longitude}`
+  return address
+}
+
+/** Whether there is anywhere to send the worker: an address or a map point. */
+export function canGiveDirections(site: SiteDestination | null | undefined): boolean {
+  return Boolean(site && siteQuery(site))
+}
+
+/** Google Maps directions to the site, from wherever the device is now. Works on the website and the phone. */
+export function directionsUrl(site: SiteDestination): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(siteQuery(site))}`
+}
+
+/** An Android `geo:` link: opens the phone's own maps app, whichever one the person uses. */
+export function geoUri(site: SiteDestination, label?: string): string {
+  const query = siteQuery(site)
+  const name = String(label || '').trim()
+  return `geo:0,0?q=${encodeURIComponent(name && /^-?\d/.test(query) ? `${query}(${name})` : query)}`
+}
+
+/** The link the Directions button opens: `geo:` on an Android phone, the maps website anywhere else. */
+export function directionsHref(site: SiteDestination, options: { android?: boolean; label?: string } = {}): string {
+  return options.android ? geoUri(site, options.label) : directionsUrl(site)
+}
+
+/** This device is an Android phone (the Capacitor app and Chrome on Android). */
+export function onAndroid(): boolean {
+  return typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '')
+}
+
+/** The straight-line distance between two points, in metres. */
+export function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (degrees: number) => (degrees * Math.PI) / 180
+  const dLat = rad(b.lat - a.lat)
+  const dLng = rad(b.lng - a.lng)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return Math.round(2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h))))
+}
+
+/** "850 m" or "2.4 km", for a straight-line distance. */
+export function distanceWords(metres: number): string {
+  if (!Number.isFinite(metres) || metres < 0) return ''
+  if (metres < 1000) return `${Math.max(10, Math.round(metres / 10) * 10)} m`
+  const km = metres / 1000
+  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`
+}

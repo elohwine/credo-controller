@@ -430,6 +430,7 @@ Already in this branch, on both apps unless noted:
 - A van register, the van on the job, and a warning when the store, the worker or the van is already booked that day.
 - A quote and an invoice the client pays by link, and a payout after sign-off.
 - A stuck job announced to the office, then reminded daily and weekly.
+- Who is close and free when giving a job out (from where each worker clocked in today, leave and sickness), a Brief tab with the order's type, model, instructions and materials, redone jobs numbered `_2`, `_3` with their earlier visits, a Friday site report, and Directions to the site (2026-12-11; see `docs/WORKFLOW_ALIGNMENT.md`).
 
 Closed in this change: a failed visit. The worker says why the visit could not be finished, the job waits, and the office re-books it with a new date (and, if needed, another worker or van). The reason stays on that person's file.
 

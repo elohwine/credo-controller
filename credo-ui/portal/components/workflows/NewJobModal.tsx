@@ -32,6 +32,7 @@ import { ContactPickerSelect } from '@/components/finance/ContactPickerSelect'
 import { IconBriefcase } from '@tabler/icons-react'
 import JobPaymentPlanFields, { jobPaymentPlanBody } from './JobPaymentPlanFields'
 import { usePortalOperations } from '@/lib/operations'
+import { AssigneeSuggestions } from '../../../shared/operations/AssigneeSuggestions'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../../shared/operations/JobScheduleFields'
 import { storeSite, type TeamMember } from '../../../shared/operations/operationsApi'
 import {
@@ -456,6 +457,16 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           data={[stageActorOption(actorsView, FIELD_WORKER_STAGE, members), ...peopleOptions]}
           value={form.assigneeId}
           onChange={(value) => setForm({ ...form, assigneeId: value || STAGE_ACTOR })}
+        />
+        <AssigneeSuggestions
+          api={operations}
+          surface="portal"
+          storeNumber={form.storeNumber}
+          location={form.location}
+          date={form.scheduledDate}
+          allowedUserIds={peopleOptions.map((option) => option.value)}
+          selectedUserId={form.assigneeId === STAGE_ACTOR ? null : form.assigneeId}
+          onPick={(userId) => setForm((prev) => ({ ...prev, assigneeId: userId }))}
         />
         <JobScheduleFields
           api={operations}

@@ -36,6 +36,8 @@ export interface RunningJobCard {
   stages: RunningJobStage[]
   needsYou: boolean
   actionLabel: string
+  /** Where the job is, as written on it. Gives the worker Directions. */
+  location?: string
   updatedAt?: string
   orgTenantId?: string
   itemId?: string
@@ -141,6 +143,8 @@ export function buildRunningJobCards(
       stages,
       needsYou: Boolean(src.needsYou),
       actionLabel: src.actionLabel || (src.needsYou ? 'Continue' : 'Open job'),
+      location:
+        String(src.input?.location || src.output?.workflowInput?.location || '').trim().slice(0, 300) || undefined,
       updatedAt: src.updatedAt,
       orgTenantId: src.orgTenantId,
       itemId: src.itemId,

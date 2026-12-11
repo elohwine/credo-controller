@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActionIcon, Alert, Anchor, Badge, Box, Button, Checkbox, Group, Paper, Stack, Text } from '@mantine/core'
 import { IconExternalLink, IconMapPin, IconMinus, IconPlus, IconRoute } from '@tabler/icons-react'
 
+import { directionsUrl as siteDirectionsUrl } from '../location'
 import type { OperationsApi, TodayJobsMap as TodayJobsMapData, TodayMapJob } from './operationsApi'
 
 const WIDTH = 720
@@ -35,10 +36,9 @@ function fitView(jobs: TodayMapJob[]): { zoom: number; center: { x: number; y: n
   }
 }
 
+/** Directions to a job's site. An approximate pin sends the driver to the written address instead. */
 export function directionsUrl(job: TodayMapJob): string {
-  // An approximate pin is only the postcode district; the written address takes the driver to the site.
-  const destination = job.approximate ? job.location : `${job.latitude},${job.longitude}`
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`
+  return siteDirectionsUrl({ address: job.location, latitude: job.latitude, longitude: job.longitude, approximate: job.approximate })
 }
 
 function pinColor(job: TodayMapJob): string {

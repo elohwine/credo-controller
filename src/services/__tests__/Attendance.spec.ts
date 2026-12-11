@@ -51,6 +51,17 @@ describe('AttendanceService', () => {
     expect(() => time.clockOut(ORG, 'user-1')).toThrow('not clocked in')
   })
 
+  it('says whether a location was shared, and takes one shared later on the same entry', () => {
+    const without = time.clockIn(ORG, 'user-1')
+    expect(without.located).toBe(false)
+    const later = time.clockIn(ORG, 'user-1', { lat: 51.5, lng: -0.1 })
+    expect(later).toMatchObject({ id: without.id, located: true })
+    // The first point stays: a second share does not move where the day started.
+    time.clockIn(ORG, 'user-1', { lat: 10, lng: 10 })
+    expect(db.prepare(`SELECT in_lat, in_lng FROM attendance_entries`).get()).toEqual({ in_lat: 51.5, in_lng: -0.1 })
+    expect(time.dayClockPoints(ORG, new Date().toISOString().slice(0, 10)).get('user-1')).toMatchObject({ lat: 51.5, lng: -0.1 })
+  })
+
   it('a job arrival starts the day only when not clocked in, and never throws', () => {
     time.startDayFromArrival(ORG, 'user-1', 'RUN-1', { lat: 51.5, lng: -0.1 })
     const open = db.prepare(`SELECT source, job_run_id FROM attendance_entries WHERE clock_out_at IS NULL`).get()

@@ -104,7 +104,7 @@ function validPoint(latitude: unknown, longitude: unknown): Point | undefined {
     : undefined
 }
 
-function kilometresBetween(a: Point, b: Point): number {
+export function kilometresBetween(a: Point, b: Point): number {
   const rad = Math.PI / 180
   const dLat = (b.latitude - a.latitude) * rad
   const dLon = (b.longitude - a.longitude) * rad
@@ -439,6 +439,42 @@ export class JobDashboardSettingsService {
       ...(approximate ? { approximate: true } : {}),
       site,
     }
+  }
+
+  /**
+   * Where a written address is, from the same remembered places the jobs map and the arrival check
+   * use. With `lookups` above zero an address not yet remembered is looked up (one second each);
+   * with none it only reads what is remembered. Never throws: a place it cannot give is undefined.
+   */
+  public async placeOf(
+    orgTenantId: string,
+    address: string,
+    options: { lookups?: number } = {},
+  ): Promise<{ latitude: number; longitude: number; approximate?: boolean } | undefined> {
+    const text = String(address || '').trim()
+    if (!text) return undefined
+    const key = locationKey(text)
+    const read = () =>
+      this.db
+        .prepare(
+          `SELECT latitude, longitude, status, updated_at AS updatedAt FROM job_map_geocodes
+          WHERE org_tenant_id = ? AND location_key = ?`,
+        )
+        .get(orgTenantId, key) as { latitude?: number; longitude?: number; status: string; updatedAt?: string } | undefined
+    let cached = read()
+    const stale =
+      cached?.status === 'not_found' && Date.now() - Date.parse(`${cached.updatedAt}Z`) > RETRY_NOT_FOUND_MS
+    if ((!cached || stale) && (options.lookups || 0) > 0) {
+      try {
+        await this.geocodeOne(orgTenantId, key, text, { lookups: Math.min(6, options.lookups || 0) })
+      } catch {
+        return undefined
+      }
+      cached = read()
+    }
+    if (!cached || cached.status === 'not_found') return undefined
+    const point = validPoint(cached.latitude, cached.longitude)
+    return point ? { ...point, ...(cached.status === 'approximate' ? { approximate: true } : {}) } : undefined
   }
 
   /** The street and town for one point. A UK reading comes from the postcode; any other from OpenStreetMap. */

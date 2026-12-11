@@ -18392,6 +18392,62 @@
 						"type": "object",
 						"description": "The purchase order or invoice the description and site were read from. Absent when no document could be read."
 					},
+					"jobType": {
+						"type": "string",
+						"description": "The order's Type and Model (\"Signage\", \"Informative signage (signs, vinyls etc.)\")."
+					},
+					"jobModel": {
+						"type": "string"
+					},
+					"jobInstructions": {
+						"type": "string",
+						"description": "What the order asks the worker to do, in full."
+					},
+					"scopeNote": {
+						"type": "string",
+						"description": "The order's own scope line."
+					},
+					"requiredMaterials": {
+						"items": {
+							"properties": {
+								"quantity": {
+									"type": "string"
+								},
+								"text": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"text"
+							],
+							"type": "object"
+						},
+						"type": "array",
+						"description": "What the order says the job needs. The office corrects the list on the job's Brief."
+					},
+					"materialsProvided": {
+						"properties": {
+							"by": {
+								"type": "string"
+							},
+							"at": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"at"
+						],
+						"type": "object",
+						"description": "The office confirmed every material is gathered. Not a gate: a worker can still ask for more later."
+					},
+					"briefEdited": {
+						"type": "boolean",
+						"description": "Someone corrected the materials list by hand; a re-read of the order leaves it alone."
+					},
+					"briefChecked": {
+						"type": "boolean",
+						"description": "The order was read for its Type, Model and materials once (even when it had none)."
+					},
 					"sourceAttachmentsSkipped": {
 						"type": "number",
 						"format": "double",
@@ -18663,6 +18719,63 @@
 						],
 						"type": "object",
 						"description": "The purchase order or invoice the description and site were read from. Absent when no document could be read."
+					},
+					"jobType": {
+						"type": "string",
+						"description": "The order's Type and Model (\"Signage\", \"Informative signage (signs, vinyls etc.)\")."
+					},
+					"jobModel": {
+						"type": "string"
+					},
+					"jobInstructions": {
+						"type": "string",
+						"description": "What the order asks the worker to do, in full."
+					},
+					"scopeNote": {
+						"type": "string",
+						"description": "The order's own scope line."
+					},
+					"requiredMaterials": {
+						"items": {
+							"properties": {
+								"quantity": {
+									"type": "string"
+								},
+								"text": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"text"
+							],
+							"type": "object"
+						},
+						"type": "array",
+						"description": "What the order says the job needs. The office corrects the list on the job's Brief."
+					},
+					"materialsProvided": {
+						"properties": {
+							"by": {
+								"type": "string"
+							},
+							"at": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"at"
+						],
+						"type": "object",
+						"nullable": true,
+						"description": "The office confirmed every material is gathered. Not a gate: a worker can still ask for more later."
+					},
+					"briefEdited": {
+						"type": "boolean",
+						"description": "Someone corrected the materials list by hand; a re-read of the order leaves it alone."
+					},
+					"briefChecked": {
+						"type": "boolean",
+						"description": "The order was read for its Type, Model and materials once (even when it had none)."
 					},
 					"sourceAttachmentsSkipped": {
 						"type": "number",
@@ -20837,6 +20950,120 @@
 				"type": "object",
 				"additionalProperties": false
 			},
+			"SuggestionStatus": {
+				"type": "string",
+				"enum": [
+					"free",
+					"busy",
+					"away"
+				]
+			},
+			"SuggestionBasis": {
+				"type": "string",
+				"enum": [
+					"clock-in",
+					"job that day",
+					"unknown"
+				]
+			},
+			"AssignmentSuggestion": {
+				"properties": {
+					"userId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"role": {
+						"type": "string"
+					},
+					"status": {
+						"$ref": "#/components/schemas/SuggestionStatus"
+					},
+					"basis": {
+						"$ref": "#/components/schemas/SuggestionBasis"
+					},
+					"clockedIn": {
+						"type": "boolean",
+						"description": "Today only: they have clocked in (and are still in). Absent for another day."
+					},
+					"distanceKm": {
+						"type": "number",
+						"format": "double",
+						"description": "Straight-line distance from where they are to the site, one decimal."
+					},
+					"reasons": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array",
+						"description": "Why they are away or busy, and where the distance is measured from, in plain words."
+					},
+					"skills": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"skillMatch": {
+						"type": "boolean",
+						"description": "The job's needed skill is on their staff record. Absent when no skill was asked for."
+					},
+					"openJobsThatDay": {
+						"type": "number",
+						"format": "double"
+					}
+				},
+				"required": [
+					"userId",
+					"name",
+					"role",
+					"status",
+					"basis",
+					"reasons",
+					"skills",
+					"openJobsThatDay"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"AssignmentSuggestions": {
+				"properties": {
+					"date": {
+						"type": "string"
+					},
+					"site": {
+						"properties": {
+							"approximate": {
+								"type": "boolean"
+							},
+							"found": {
+								"type": "boolean"
+							},
+							"address": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"found",
+							"address"
+						],
+						"type": "object"
+					},
+					"suggestions": {
+						"items": {
+							"$ref": "#/components/schemas/AssignmentSuggestion"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"date",
+					"suggestions"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"JobRegisterCategory": {
 				"anyOf": [
 					{
@@ -21305,6 +21532,16 @@
 					"byStore": {
 						"items": {
 							"properties": {
+								"failed": {
+									"type": "number",
+									"format": "double",
+									"description": "Jobs at the store that stopped or needed another visit. Only present when more than zero."
+								},
+								"completedPercent": {
+									"type": "number",
+									"format": "double",
+									"description": "Share of the store's jobs in this period that are finished, 0 to 100. Missing when the store has no jobs counted."
+								},
 								"total": {
 									"type": "number",
 									"format": "double"
@@ -23319,6 +23556,10 @@
 					},
 					"note": {
 						"type": "string"
+					},
+					"located": {
+						"type": "boolean",
+						"description": "The phone shared where it was at clock-in. The point itself is not sent to the screens."
 					}
 				},
 				"required": [
@@ -23327,7 +23568,8 @@
 					"clockInAt",
 					"breakMinutes",
 					"minutes",
-					"source"
+					"source",
+					"located"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -41940,6 +42182,103 @@
 				}
 			}
 		},
+		"/workflows/runs/archive": {
+			"post": {
+				"operationId": "ArchiveRuns",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"properties": {
+												"runIds": {
+													"items": {
+														"type": "string"
+													},
+													"type": "array"
+												},
+												"archived": {
+													"type": "boolean"
+												},
+												"updated": {
+													"type": "number",
+													"format": "double"
+												}
+											},
+											"required": [
+												"runIds",
+												"archived",
+												"updated"
+											],
+											"type": "object"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						},
+						"headers": {
+							"x-correlation-id": {
+								"description": "Correlation ID for tracing across systems",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"description": "Archive or restore one or more field jobs to clean up the working board. Office roles only.\nNever deletes a job or its audit trail.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"archived": {
+										"type": "boolean"
+									},
+									"runIds": {
+										"items": {
+											"type": "string"
+										},
+										"type": "array"
+									}
+								},
+								"required": [
+									"archived",
+									"runIds"
+								],
+								"type": "object"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/workflows/runs/{runId}/client-invoice": {
 			"post": {
 				"operationId": "RecordClientInvoice",
@@ -56242,6 +56581,121 @@
 				}
 			}
 		},
+		"/api/platform/operations/jobs/{jobId}/brief": {
+			"put": {
+				"operationId": "SaveJobBrief",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"materialsProvided": {
+											"properties": {
+												"by": {
+													"type": "string"
+												},
+												"at": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"at"
+											],
+											"type": "object"
+										},
+										"requiredMaterials": {
+											"items": {
+												"properties": {
+													"quantity": {
+														"type": "string"
+													},
+													"text": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"text"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"materialsProvided",
+										"requiredMaterials"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"headers": {
+							"x-correlation-id": {
+								"description": "Correlation ID for tracing across systems",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"description": "What a job needs before it starts, from its purchase order: the Type, Model, instructions and the\nmaterials list. Office staff correct the list or confirm every material is gathered. Confirming is\nnot a gate: the job can still be given out, and the worker can ask for more later.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "jobId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"materialsProvided": {
+										"type": "boolean"
+									},
+									"requiredMaterials": {
+										"items": {
+											"properties": {
+												"quantity": {
+													"type": "string"
+												},
+												"text": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"text"
+											],
+											"type": "object"
+										},
+										"type": "array"
+									}
+								},
+								"type": "object"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/platform/operations/jobs/{jobId}/notes": {
 			"post": {
 				"operationId": "AddJobNote",
@@ -57775,6 +58229,84 @@
 					{
 						"in": "query",
 						"name": "excludeIntakeId",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				]
+			}
+		},
+		"/api/platform/operations/assignment-suggestions": {
+			"get": {
+				"operationId": "AssignmentSuggestions",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AssignmentSuggestions"
+								}
+							}
+						},
+						"headers": {
+							"x-correlation-id": {
+								"description": "Correlation ID for tracing across systems",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"description": "Who could take a job at a site: nearest and free first. Away (leave, sick, clocked out) and busy\npeople are listed after, with the reason. Distances are straight-line from today's clock-in point\nor the nearest job they already have that day; nobody's phone is tracked.",
+				"tags": [
+					"Operations registers"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "storeNumber",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "query",
+						"name": "location",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "query",
+						"name": "date",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "query",
+						"name": "excludeRunId",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "query",
+						"name": "need",
 						"required": false,
 						"schema": {
 							"type": "string"

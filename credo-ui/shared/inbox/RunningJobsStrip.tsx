@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Badge, Box, Button, Group, Paper, Progress, ScrollArea, Stack, Text } from '@mantine/core'
 import { IconCheck, IconChevronRight, IconPlayerPlay } from '@tabler/icons-react'
+import { SiteDirections } from '../operations/SiteDirections'
 import type { RunningJobCard } from './runningJobs'
 
 interface RunningJobsStripProps {
@@ -101,6 +102,9 @@ export default function RunningJobsStrip({ jobs, onOpenJob, compact = false }: R
                       </Text>
                     </Box>
 
+                    {!compact && job.location && (
+                      <SiteDirections site={{ address: job.location }} surface="portal" compact variant="default" />
+                    )}
                     {!compact && (
                       <Button
                         size="xs"
@@ -153,6 +157,9 @@ export default function RunningJobsStrip({ jobs, onOpenJob, compact = false }: R
                     </Group>
                   </ScrollArea>
 
+                  {compact && job.location && (
+                    <SiteDirections site={{ address: job.location }} surface="phone" fullWidth variant="default" />
+                  )}
                   {compact && (
                     <Group justify="flex-end" mt={2}>
                       <Button

@@ -162,7 +162,7 @@ interface Progress {
   handedOut?: boolean
 }
 
-interface Recipient {
+export interface Recipient {
   userId: string
   walletTenantId: string
 }
@@ -622,7 +622,7 @@ export class JobAttentionService {
     }
   }
 
-  private managers(orgTenantId: string): Recipient[] {
+  public managers(orgTenantId: string): Recipient[] {
     return this.db
       .prepare(
         `SELECT m.user_id AS userId, u.tenant_id AS walletTenantId
@@ -641,7 +641,7 @@ export class JobAttentionService {
   }
 
   /** One inbox card per person. The same card id is never written twice. */
-  private send(
+  public send(
     orgTenantId: string,
     recipients: Recipient[],
     card: { sourceId: string; runId?: string; title: string; body: string; metadata: Record<string, unknown> },

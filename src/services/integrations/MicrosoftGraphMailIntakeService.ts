@@ -447,6 +447,11 @@ export class MicrosoftGraphMailIntakeService {
     } catch {
       /* a document that cannot be read is left as it was; the next read tries the rest */
     }
+    try {
+      await this.fillBriefsFromStoredDocuments(config.orgTenantId)
+    } catch {
+      /* the next read tries the rest */
+    }
     return result
   }
 
@@ -497,6 +502,49 @@ export class MicrosoftGraphMailIntakeService {
       }
       chosen ||= invoice
       if (chosen && jobIntakeRepository.applyDocument(orgTenantId, intakeId, chosen)) filled += 1
+    }
+    return filled
+  }
+
+  /**
+   * Jobs whose purchase order was read before the Brief existed get its Type, Model, instructions and
+   * materials. Only those fields change: a description or address the office corrected stays. Each job
+   * is read once, even when its order names no materials.
+   */
+  public async fillBriefsFromStoredDocuments(orgTenantId: string, limit = 5): Promise<number> {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT a.intake_id AS intakeId, a.filename, a.media_type AS mediaType, a.content, a.storage_key AS storageKey
+           FROM job_intake_attachments a
+           JOIN job_intakes i ON i.id = a.intake_id AND i.tenant_id = a.tenant_id
+          WHERE a.tenant_id = ?
+            AND json_extract(i.payload_json, '$.documentSource.kind') = 'lidl_po'
+            AND json_extract(i.payload_json, '$.briefChecked') IS NULL
+            AND (a.media_type = 'application/pdf' OR a.filename LIKE '%.pdf')
+          ORDER BY datetime(i.created_at) DESC
+          LIMIT 40`,
+      )
+      .all(orgTenantId) as Array<{ intakeId: string; filename: string; mediaType: string; content: Buffer; storageKey: string | null }>
+    const byIntake = new Map<string, typeof rows>()
+    for (const row of rows) byIntake.set(row.intakeId, [...(byIntake.get(row.intakeId) || []), row])
+    let filled = 0
+    for (const [intakeId, files] of byIntake) {
+      if (filled >= limit) break
+      let chosen: PoDocument | undefined
+      let opened = 0
+      for (const file of files) {
+        const bytes = await intakeFileBytes(file).catch(() => null)
+        if (!bytes) continue
+        opened += 1
+        const read = await readPoDocument(bytes, file.filename, file.mediaType).catch(() => undefined)
+        if (read?.kind === 'lidl_po') {
+          chosen = read
+          break
+        }
+      }
+      if (chosen && jobIntakeRepository.applyBrief(orgTenantId, intakeId, chosen)) filled += 1
+      // Every file opened and none was a Lidl order: mark it read so the next mailbox read skips it.
+      else if (!chosen && opened === files.length) jobIntakeRepository.applyBrief(orgTenantId, intakeId, {})
     }
     return filled
   }

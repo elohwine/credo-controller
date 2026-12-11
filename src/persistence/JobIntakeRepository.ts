@@ -72,6 +72,21 @@ export interface JobIntakeInput {
   detailsEdited?: boolean
   /** The purchase order or invoice the description and site were read from. Absent when no document could be read. */
   documentSource?: { file: string; kind: 'lidl_po' | 'hss_invoice'; accountNumber?: string }
+  /** The order's Type and Model ("Signage", "Informative signage (signs, vinyls etc.)"). */
+  jobType?: string
+  jobModel?: string
+  /** What the order asks the worker to do, in full. */
+  jobInstructions?: string
+  /** The order's own scope line. */
+  scopeNote?: string
+  /** What the order says the job needs. The office corrects the list on the job's Brief. */
+  requiredMaterials?: Array<{ text: string; quantity?: string }>
+  /** The office confirmed every material is gathered. Not a gate: a worker can still ask for more later. */
+  materialsProvided?: { at: string; by?: string } | null
+  /** Someone corrected the materials list by hand; a re-read of the order leaves it alone. */
+  briefEdited?: boolean
+  /** The order was read for its Type, Model and materials once (even when it had none). */
+  briefChecked?: boolean
   /** Files in the email that were not kept (a type we do not read, or too large). Absent when none were left out. */
   sourceAttachmentsSkipped?: number
   /** The mailbox has already been asked again for this job's files. */
@@ -136,6 +151,60 @@ const INTAKE_COLUMNS = `id, tenant_id AS tenantId, created_by AS createdBy, stat
   assigned_to AS assignedTo, workflow_run_id AS workflowRunId,
   assignment_attempt AS assignmentAttempt, duplicate_of AS duplicateOf, created_at AS createdAt,
   updated_at AS updatedAt`
+
+/** The Brief's keys on the intake payload and on the run input. */
+const BRIEF_KEYS = [
+  'jobType',
+  'jobModel',
+  'jobInstructions',
+  'scopeNote',
+  'requiredMaterials',
+  'materialsProvided',
+  'briefEdited',
+  'briefChecked',
+] as const
+
+/** What a read purchase order adds to the Brief. */
+export interface BriefDocument {
+  jobType?: string
+  jobModel?: string
+  instructions?: string
+  scopeNote?: string
+  requiredMaterials?: Array<{ text: string; quantity?: string }>
+}
+
+function cleanMaterials(list: Array<{ text?: unknown; quantity?: unknown }>): Array<{ text: string; quantity?: string }> {
+  const seen = new Set<string>()
+  const clean: Array<{ text: string; quantity?: string }> = []
+  for (const item of list) {
+    const text = String(item?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+    const quantity = String(item?.quantity ?? '').trim().slice(0, 12)
+    if (!text || seen.has(text.toLowerCase())) continue
+    seen.add(text.toLowerCase())
+    clean.push({ text, ...(quantity ? { quantity } : {}) })
+  }
+  return clean.slice(0, 30)
+}
+
+/**
+ * What a read order sets on the Brief. The materials list is only replaced while nobody corrected
+ * it by hand; a changed list is not confirmed any more.
+ */
+function briefFields(current: Record<string, any>, doc: BriefDocument): Record<string, any> {
+  const fields: Record<string, any> = { briefChecked: true }
+  if (doc.jobType) fields.jobType = doc.jobType
+  if (doc.jobModel) fields.jobModel = doc.jobModel
+  if (doc.instructions) fields.jobInstructions = doc.instructions
+  if (doc.scopeNote) fields.scopeNote = doc.scopeNote
+  if (!current.briefEdited && doc.requiredMaterials) {
+    const next = cleanMaterials(doc.requiredMaterials)
+    if (JSON.stringify(next) !== JSON.stringify(cleanMaterials(current.requiredMaterials || []))) {
+      fields.requiredMaterials = next
+      if (current.materialsProvided) fields.materialsProvided = null
+    }
+  }
+  return fields
+}
 
 export class JobIntakeRepository {
   public create(
@@ -599,12 +668,13 @@ export class JobIntakeRepository {
       source: string
       kind: 'lidl_po' | 'hss_invoice'
       accountNumber?: string
-    },
+    } & BriefDocument,
   ): boolean {
     const current = this.getForTenant(intakeId, tenantId)
     if (!current || current.payload.detailsEdited) return false
     const payload: Record<string, any> = {
       ...current.payload,
+      ...briefFields(current.payload, doc),
       description: doc.description.slice(0, 4000),
       documentSource: {
         file: doc.source,
@@ -625,14 +695,107 @@ export class JobIntakeRepository {
       (input) => {
         input.description = payload.description
         input.documentSource = payload.documentSource
-        for (const key of ['poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName'] as const) {
-          if (payload[key]) input[key] = payload[key]
+        for (const key of ['poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName', ...BRIEF_KEYS] as const) {
+          if (payload[key] !== undefined) input[key] = payload[key]
         }
         if (payload.clientPhone) input.customerMsisdn = payload.clientPhone
       },
-      ['documentSource', 'poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName', 'customerMsisdn'],
+      ['documentSource', 'poNumber', 'storeNumber', 'location', 'clientPhone', 'clientName', 'customerMsisdn', ...BRIEF_KEYS],
     )
     return true
+  }
+
+  /**
+   * The order's Type, Model, instructions and materials, put on a job that was read before they were
+   * kept. Nothing else on the job changes, so a description or address the office corrected stays.
+   * The job is marked as read even when the order named no materials, so it is not read again.
+   */
+  public applyBrief(tenantId: string, intakeId: string, doc: BriefDocument): boolean {
+    const current = this.getForTenant(intakeId, tenantId)
+    if (!current) return false
+    const payload: Record<string, any> = { ...current.payload, ...briefFields(current.payload, doc) }
+    DatabaseManager.getDatabase()
+      .prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+      .run(JSON.stringify(payload), intakeId, tenantId)
+    this.patchRunInput(
+      current.workflowRunId,
+      (input) => {
+        for (const key of BRIEF_KEYS) if (payload[key] !== undefined) input[key] = payload[key]
+      },
+      [...BRIEF_KEYS],
+    )
+    return true
+  }
+
+  /**
+   * The office corrects what a job needs (the list) or confirms it is all gathered. Works on a job
+   * from an email or one made by hand. The list is kept as typed from then on.
+   */
+  public saveJobBrief(
+    tenantId: string,
+    jobId: string,
+    change: { requiredMaterials?: Array<{ text?: unknown; quantity?: unknown }>; materialsProvided?: boolean },
+    by?: string,
+  ): { requiredMaterials: Array<{ text: string; quantity?: string }>; materialsProvided: { at: string; by?: string } | null } {
+    const db = DatabaseManager.getDatabase()
+    const intakeRow = db
+      .prepare(
+        `SELECT id, workflow_run_id AS workflowRunId, payload_json AS payload
+           FROM job_intakes WHERE tenant_id = ? AND (id = ? OR workflow_run_id = ?)`,
+      )
+      .get(tenantId, jobId, jobId) as { id: string; workflowRunId?: string; payload: string } | undefined
+    const runId = intakeRow?.workflowRunId || jobId
+    const run = db
+      .prepare(`SELECT id, status, input FROM workflow_runs WHERE id = ? AND tenant_id = ?`)
+      .get(runId, tenantId) as { id: string; status?: string; input?: string } | undefined
+    if (!intakeRow && !run) throw new Error('Job not found')
+    if (run && ['completed', 'cancelled', 'reconciled', 'failed'].includes(String(run.status || '').toLowerCase())) {
+      throw new Error('A finished job keeps the materials it was done with.')
+    }
+    const payload = intakeRow ? (JSON.parse(intakeRow.payload || '{}') as Record<string, any>) : {}
+    const before = run?.input ? (JSON.parse(run.input) as Record<string, any>) : payload
+    const next: Record<string, any> = {}
+    if (change.requiredMaterials !== undefined) {
+      if (!Array.isArray(change.requiredMaterials)) throw new Error('The materials must be a list.')
+      next.requiredMaterials = cleanMaterials(change.requiredMaterials)
+      next.briefEdited = true
+    }
+    if (change.materialsProvided !== undefined) {
+      next.materialsProvided = change.materialsProvided
+        ? { at: new Date().toISOString(), ...(by ? { by } : {}) }
+        : null
+    }
+    // A changed list is no longer confirmed: someone has to look at it again.
+    if (next.requiredMaterials && change.materialsProvided === undefined) {
+      const was = JSON.stringify(cleanMaterials(before.requiredMaterials || []))
+      if (was !== JSON.stringify(next.requiredMaterials)) next.materialsProvided = null
+    }
+    Object.assign(payload, next)
+    for (const key of Object.keys(next)) if (payload[key] === null) delete payload[key]
+    if (intakeRow) {
+      db.prepare(`UPDATE job_intakes SET payload_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`).run(
+        JSON.stringify(payload),
+        intakeRow.id,
+        tenantId,
+      )
+    }
+    this.patchRunInput(
+      run?.id,
+      (input) => {
+        for (const key of Object.keys(next)) {
+          if (next[key] === null) delete input[key]
+          else input[key] = next[key]
+        }
+      },
+      [...BRIEF_KEYS],
+    )
+    const after = run?.id
+      ? (JSON.parse((db.prepare(`SELECT input FROM workflow_runs WHERE id = ?`).get(run.id) as { input?: string }).input || '{}') as Record<string, any>)
+      : payload
+    return {
+      requiredMaterials: cleanMaterials(after.requiredMaterials || []),
+      materialsProvided: after.materialsProvided || null,
+    }
   }
 
   /** The email's own description, on the intake and on the job the list reads. */

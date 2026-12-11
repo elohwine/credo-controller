@@ -24,6 +24,12 @@ export interface PoLine {
   amount?: string
 }
 
+/** One thing the job needs before the worker can start, as the order words it. */
+export interface PoMaterial {
+  text: string
+  quantity?: string
+}
+
 export interface PoDocument {
   kind: 'lidl_po' | 'hss_invoice'
   /** The Order Info: the fault in the sender's words. The type and model are used only when the order says nothing. */
@@ -42,6 +48,17 @@ export interface PoDocument {
   amount?: number
   /** What was supplied or hired, one line each. */
   lines?: PoLine[]
+  /** The order's Type ("Signage") and Model ("Informative signage (signs, vinyls etc.)"). */
+  jobType?: string
+  jobModel?: string
+  /** What the order says is wrong, as its Problem Type. */
+  problemType?: string
+  /** The Order Info in full: what the worker is asked to do. */
+  instructions?: string
+  /** The order's own scope line ("Operational Costs - Entrance Mat Repair Only"). */
+  scopeNote?: string
+  /** What the order says is needed, read from its words. The office can correct the list. */
+  requiredMaterials?: PoMaterial[]
   /** The file the values were read from, so a field can say where it came from. */
   source: string
 }
@@ -111,6 +128,55 @@ const LID_STOPS = [
   'operational costs', 'avoidable costs', 'page ',
 ]
 
+
+const PLACEHOLDER = /^(n\/?a|none|description in bo required|other|-+)$/i
+
+/** Things a job is done with. A sentence naming one of these, or a quantity, is a material. */
+const MATERIAL_WORDS = new RegExp(
+  '\\b(signs?|signage|vinyls?|stickers?|decals?|posters?|banners?|lettering|panels?|boards?|posts?|poles?|brackets?|' +
+    'fixings?|screws?|bolts?|nuts?|rawl|anchors?|adhesive|sealant|silicone|paint|primer|tiles?|glass|glazing|mirrors?|' +
+    'doors?|handles?|locks?|hinges?|mats?|matting|cables?|lights?|lamps?|bulbs?|tubes?|pipes?|taps?|plates?|frames?|' +
+    'laminate|timber|plywood|plasterboard|gates?|shelf|shelves|trims?|skirting|filler|castors?|wheels?|seals?|strips?)\\b',
+  'i',
+)
+const QUANTITY = /(?:\bx\s?(\d{1,3})\b|\b(\d{1,3})\s?x\b|\b(\d{1,3})\s?(?:no|nr|pcs|pieces|off)\b|^(\d{1,3})\s+(?=[a-z]))/i
+/** A sentence that only says to take something away or look at it does not need materials. */
+const NOT_SUPPLY = /^(?:to\s+|please\s+)?(?:remove|dispose|scrap|clear|clean|inspect|attend|check|investigate|survey)\b/i
+const DOES_SUPPLY = /\b(?:replace|supply|fit|install|provide|renew|new)\b/i
+
+/**
+ * What an order says the job needs, one entry each: the parts of its words that name a material or
+ * give a quantity. It never invents: text with neither gives an empty list, and the office adds
+ * or corrects items on the job's Brief.
+ */
+export function materialsFromText(text: string | undefined): PoMaterial[] {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return []
+  const parts = clean
+    .split(/[.;\n]|,(?![^()]*\))|\s+\band\b\s+|\s+\bplus\b\s+|\s+\bwith\b\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  const found: PoMaterial[] = []
+  for (const raw of parts) {
+    if (raw.length < 3 || raw.length > 160) continue
+    if (NOT_SUPPLY.test(raw) && !DOES_SUPPLY.test(raw)) continue
+    const quantity = QUANTITY.exec(raw)
+    // A fault ("tap is dripping") names a thing but asks for nothing: it needs a count or a verb that brings something.
+    if (!quantity && !(MATERIAL_WORDS.test(raw) && DOES_SUPPLY.test(raw))) continue
+    const text = raw.replace(/^(?:to\s+|please\s+|also\s+)/i, '').replace(/[\s:\-]+$/, '')
+    if (!text || found.some((item) => item.text.toLowerCase() === text.toLowerCase())) continue
+    const count = quantity?.[1] || quantity?.[2] || quantity?.[3] || quantity?.[4]
+    found.push({ text, ...(count ? { quantity: count } : {}) })
+  }
+  return found.slice(0, 20)
+}
+
+/** The order's "Operational Costs - ..." line: the scope the contract allows. */
+function scopeNoteOf(lines: string[]): string | undefined {
+  const line = lines.find((item) => /^operational costs\b/i.test(item))
+  return tidy(line?.replace(/^operational costs\s*[-:–]?\s*/i, ''))
+}
+
 /** Lidl's purchase order. The description is the Order Info (the fault). The type and model are only a fallback. */
 export function readLidlPurchaseOrder(text: string, source: string): PoDocument | undefined {
   const flat = text.replace(/\s+/g, ' ')
@@ -152,7 +218,23 @@ export function readLidlPurchaseOrder(text: string, source: string): PoDocument 
     siteAddress: tidy(delivery?.replace(/^Lidl Store\s*/i, '')),
     siteContactName: tidy(contact?.[1]),
     siteContactPhone: phone?.[1]?.replace(/\s/g, ''),
+    ...briefOf({ type, model, problem, info: fault, scope: scopeNoteOf(lines) }),
     source,
+  }
+}
+
+/** The Type, Model, problem and instructions of an order, leaving out the placeholders a form prints. */
+function briefOf(input: { type?: string; model?: string; problem?: string; info?: string; scope?: string }): Partial<PoDocument> {
+  const real = (value?: string) => (value && !PLACEHOLDER.test(value.trim()) ? value.trim().slice(0, 300) : undefined)
+  const instructions = input.info ? input.info.slice(0, 4000) : undefined
+  const requiredMaterials = materialsFromText([instructions, real(input.problem)].filter(Boolean).join('. '))
+  return {
+    ...(real(input.type) ? { jobType: real(input.type) } : {}),
+    ...(real(input.model) ? { jobModel: real(input.model) } : {}),
+    ...(real(input.problem) ? { problemType: real(input.problem) } : {}),
+    ...(instructions ? { instructions } : {}),
+    ...(input.scope ? { scopeNote: input.scope.slice(0, 300) } : {}),
+    requiredMaterials,
   }
 }
 
@@ -205,8 +287,19 @@ export function readLidlCommissionOrder(text: string, source: string): PoDocumen
     poNumber: order[1],
     storeNumber: storeNumberOf(storeLine >= 0 ? lines[storeLine] : undefined),
     siteAddress: tidy(address.join(', ')),
+    ...briefOf({
+      model: /^Model:\s*(.+)$/im.exec(text)?.[1],
+      problem: problemTypeLine(lines),
+      info: description,
+    }),
     source,
   }
+}
+
+/** The line under a lone "Problem type" heading. */
+function problemTypeLine(lines: string[]): string | undefined {
+  const at = lines.findIndex((line) => /^problem type$/i.test(line))
+  return at >= 0 ? lines[at + 1] : undefined
 }
 
 /** HSS ProService's invoice. "CUSTOMER O/N ST00-1577" names the store as 1577. */

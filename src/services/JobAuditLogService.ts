@@ -100,6 +100,9 @@ const ACTION_WORDS = {
   rebooked: 'Visit re-booked',
   hold_resolved: 'Safety hold sorted out',
   invoice_emailed: 'Invoice emailed',
+  materials_confirmed: 'All materials confirmed as provided',
+  materials_unconfirmed: 'Materials no longer confirmed',
+  materials_listed: 'Materials list changed',
 } as const
 
 const SOURCE_WORDS: Record<string, string> = {

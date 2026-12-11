@@ -354,6 +354,12 @@ summary of everything still stuck a day or more, and on Monday one weekly list i
 one. Those times are in the code (`JobAttentionService`), not settings. The cards use the same inbox
 path as a finished job, so WhatsApp goes out only when that person already gets inbox alerts.
 
+Friday site report (SGK): the same hourly check (`WeeklySiteReportService`) sends one report per organisation
+per week from Friday 14:00 in the mailbox's local time (UK time when there is no mailbox; a server that was
+down on Friday catches up on Saturday or Sunday). It is an email from the jobs mailbox to the owners and
+admins, using the email saved on their People record or team contact, and an inbox card. Nothing is sent
+until the jobs mailbox is signed in; the card still goes. A failed email is tried again on the next check.
+
 ## Database Initialization
 
 ```bash

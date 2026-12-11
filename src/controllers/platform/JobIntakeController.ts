@@ -9,6 +9,7 @@ import { workflowRunRepository } from '../../persistence/WorkflowRunRepository'
 import { workflowService } from '../../services/WorkflowService'
 import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { IdempotencyGuard } from '../../utils/IdempotencyGuard'
+import { redoNumberOf } from '../../config/failedVisit'
 import { operationsRegisterService } from '../../services/OperationsRegisterService'
 import { microsoftGraphMailIntakeService } from '../../services/integrations/MicrosoftGraphMailIntakeService'
 import { jobIntakeOpeningService } from '../../services/JobIntakeOpeningService'
@@ -238,6 +239,13 @@ export class JobIntakeController {
         )
       }
       const changes: Partial<JobIntakeInput> = {}
+      // Booked again on purpose: it keeps the job's number with the next _2, _3, so the earlier visits stay findable.
+      if (intake.duplicateOf && body?.confirmRepeat === true) {
+        const base = String(payload.reference || payload.poNumber || '').trim()
+        if (base && redoNumberOf(base) === 1) {
+          changes.reference = operationsRegisterService.redoReference(principal.tenantId, String(payload.storeNumber || ''), base)
+        }
+      }
       // No van chosen and none on the request: the van the worker drives goes with them.
       const vanId =
         String(body?.vanId || '').trim() ||

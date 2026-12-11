@@ -215,6 +215,13 @@ export class FieldJobSheetService {
           ...(!clean(latest.poNumber, 100) && read.poNumber ? { poNumber: read.poNumber } : {}),
           ...(!clean(latest.storeNumber, 60) && read.storeNumber ? { storeNumber: read.storeNumber } : {}),
           ...(!clean(latest.location, 500) && read.siteAddress ? { location: read.siteAddress } : {}),
+          ...(!latest.briefEdited && !clean(latest.jobType, 300) && read.jobType ? { jobType: read.jobType } : {}),
+          ...(!latest.briefEdited && !clean(latest.jobModel, 300) && read.jobModel ? { jobModel: read.jobModel } : {}),
+          ...(!latest.briefEdited && !clean(latest.jobInstructions, 4000) && read.instructions ? { jobInstructions: read.instructions } : {}),
+          ...(!latest.briefEdited && !clean(latest.scopeNote, 300) && read.scopeNote ? { scopeNote: read.scopeNote } : {}),
+          ...(!latest.briefEdited && !(Array.isArray(latest.requiredMaterials) && latest.requiredMaterials.length) && read.requiredMaterials?.length
+            ? { requiredMaterials: read.requiredMaterials }
+            : {}),
           documentSource: { file: read.source, kind: read.kind, ...(read.accountNumber ? { accountNumber: read.accountNumber } : {}) },
         }
         this.db.prepare(`UPDATE workflow_runs SET input = ? WHERE id = ?`).run(JSON.stringify(next), runId)

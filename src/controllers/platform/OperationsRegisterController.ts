@@ -9,6 +9,7 @@ import { DatabaseManager } from '../../persistence/DatabaseManager'
 import { memberTenant } from '../orgAccess'
 import { FIELD_IMPORT_KINDS, isFieldImportKind } from '../../config/fieldDataImport'
 import type { JobSheetItem } from '../../config/jobSheet'
+import { assignmentSuggestionService } from '../../services/AssignmentSuggestionService'
 import { fieldDataImportService } from '../../services/FieldDataImportService'
 import { fieldJobSheetService } from '../../services/FieldJobSheetService'
 import { jobAttentionService } from '../../services/JobAttentionService'
@@ -136,6 +137,34 @@ export class OperationsRegisterController {
       jobIntakeRepository.saveJobDetails(principal.tenantId, jobId, body || {})
       jobAuditLogService.recordEdits(principal.tenantId, jobId, before, principal.subjectId)
       return { saved: true }
+    })
+  }
+
+  /**
+   * What a job needs before it starts, from its purchase order: the Type, Model, instructions and the
+   * materials list. Office staff correct the list or confirm every material is gathered. Confirming is
+   * not a gate: the job can still be given out, and the worker can ask for more later.
+   */
+  @Put('/jobs/{jobId}/brief')
+  public saveJobBrief(
+    @Request() request: ExRequest,
+    @Path() jobId: string,
+    @Body() body: { requiredMaterials?: Array<{ text: string; quantity?: string }>; materialsProvided?: boolean },
+  ) {
+    const principal = principalOf(request, true)
+    return asBadRequest(() => {
+      const before = workflowRunRepository.findRunById(jobId)?.input?.materialsProvided
+      const saved = jobIntakeRepository.saveJobBrief(principal.tenantId, jobId, body || {}, principal.subjectId)
+      const runId = jobIntakeRepository.getForTenant(jobId, principal.tenantId)?.workflowRunId || jobId
+      if (body?.requiredMaterials !== undefined) {
+        jobAuditLogService.recordAction(principal.tenantId, runId, 'materials_listed', principal.subjectId)
+      }
+      if (body?.materialsProvided === true && !before) {
+        jobAuditLogService.recordAction(principal.tenantId, runId, 'materials_confirmed', principal.subjectId)
+      } else if (body?.materialsProvided === false && before) {
+        jobAuditLogService.recordAction(principal.tenantId, runId, 'materials_unconfirmed', principal.subjectId)
+      }
+      return saved
     })
   }
 
@@ -511,6 +540,36 @@ export class OperationsRegisterController {
       excludeRunId,
       excludeIntakeId,
     })
+  }
+
+  /**
+   * Who could take a job at a site: nearest and free first. Away (leave, sick, clocked out) and busy
+   * people are listed after, with the reason. Distances are straight-line from today's clock-in point
+   * or the nearest job they already have that day; nobody's phone is tracked.
+   */
+  @Get('/assignment-suggestions')
+  public async assignmentSuggestions(
+    @Request() request: ExRequest,
+    @Query() storeNumber?: string,
+    @Query() location?: string,
+    @Query() date?: string,
+    @Query() excludeRunId?: string,
+    @Query() need?: string,
+  ) {
+    const principal = principalOf(request, true)
+    try {
+      return await assignmentSuggestionService.suggest(principal.tenantId, {
+        storeNumber,
+        location,
+        date,
+        excludeRunId,
+        need,
+      })
+    } catch (error) {
+      return asBadRequest(() => {
+        throw error
+      })
+    }
   }
 
   /**

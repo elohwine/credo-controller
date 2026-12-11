@@ -346,6 +346,23 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
   }
 
   try {
+    // Friday afternoon: how much of the week's work is finished at each site. Hourly check; once per week.
+    const { weeklySiteReportService } = await import('./services/WeeklySiteReportService')
+    const check = () => {
+      void weeklySiteReportService.sweep().catch((e) => {
+        agent?.config?.logger?.warn?.(`Weekly site report failed: ${e instanceof Error ? e.message : String(e)}`)
+      })
+    }
+    check()
+    const timer = setInterval(check, 60 * 60 * 1000)
+    timer.unref()
+    agent?.config?.logger?.info?.('Weekly site report initialized')
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    agent?.config?.logger?.warn?.(`Weekly site report failed to initialize: ${msg}`)
+  }
+
+  try {
     const { startRunFileOffloader } = await import('./services/storage/RunFileOffloader')
     const { fileStoreName } = await import('./services/storage/FileStore')
     if (startRunFileOffloader()) agent?.config?.logger?.info?.(`Job files move to the ${fileStoreName()} file store`)

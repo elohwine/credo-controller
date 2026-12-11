@@ -132,12 +132,49 @@ function OneClock({
               mih={48}
               radius="xl"
               loading={busy === 'in'}
-              onClick={() => void act('in', async () => api.clockIn(await position(), target.orgTenantId), 'Clocked in. Have a good day.')}
+              onClick={() =>
+                void act(
+                  'in',
+                  async () => {
+                    const where = await position()
+                    const entry = await api.clockIn(where, target.orgTenantId)
+                    if (!entry.located) {
+                      notify('Clocked in without a location. Allow location so the office can send you nearby jobs.', 'info')
+                    }
+                    return entry
+                  },
+                  'Clocked in. Have a good day.',
+                )
+              }
             >
               Clock in
             </Button>
           )}
         </Group>
+        {status.open && status.open.located === false && (
+          <Group justify="space-between" wrap="nowrap" gap="sm">
+            <Text size="sm" c="dimmed">
+              No location was shared when you clocked in.
+            </Text>
+            <Button
+              size="xs"
+              mih={surface === 'phone' ? 48 : undefined}
+              radius="xl"
+              variant="light"
+              loading={busy === 'where'}
+              onClick={() =>
+                void act('where', async () => api.clockIn(await position(), target.orgTenantId), 'Location shared with the office.')
+              }
+            >
+              Share my location
+            </Button>
+          </Group>
+        )}
+        {!status.open && (
+          <Text size="xs" c="dimmed">
+            Clocking in shares where you are, once, so the office can see who is close to a job. You are not tracked afterwards.
+          </Text>
+        )}
         <Group justify="space-between" wrap="nowrap">
           <Text size="sm">
             This week {hoursWord(status.week.minutes)}

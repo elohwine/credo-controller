@@ -296,7 +296,7 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     expect(report.weekly).toHaveLength(8)
     expect(report.weekly[6]).toEqual({ weekStart: '2026-11-16', received: 6, completed: 0 })
     expect(report.weekly[7]).toEqual({ weekStart: '2026-11-23', received: 0, completed: 1 })
-    expect(report.byStore[0]).toEqual({ storeNumber: '1958', name: 'Lidl Paignton', open: 2, completed: 0, total: 2 })
+    expect(report.byStore[0]).toEqual({ storeNumber: '1958', name: 'Lidl Paignton', open: 2, completed: 0, total: 2, completedPercent: 0 })
     expect(report.byProblemType[0]).toEqual({ problemType: 'Doors', open: 2, total: 2 })
     expect(report.byBranch.find((branch) => branch.branch === 'Exeter')).toEqual({
       branch: 'Exeter',

@@ -18,6 +18,7 @@ import {
 } from '../../../src/config/stageAttachment'
 import { invoiceProviderLabel, outsideInvoiceOnTrail } from '../../../src/config/jobClientInvoice'
 import { emailSubjectLine, fieldJobSourceLabel, fieldJobSourceOf, type FieldJobSource } from '../../../src/config/fieldJobSource'
+import { redoBaseOf, redoNumberOf } from '../../../src/config/failedVisit'
 
 /** A practice job uses the real steps and never bills, pays or counts. */
 export function isPracticeJob(input: unknown): boolean {
@@ -1118,6 +1119,8 @@ export interface StageMediaItem {
 export function jobNumberOf(input?: { reference?: string; poNumber?: string } | null): string {
   const order = String(input?.poNumber || '').trim()
   const reference = String(input?.reference || '').trim()
+  // A job booked again after it failed reads "1199_2", not just the order number.
+  if (order && reference && redoNumberOf(reference) > 1 && redoBaseOf(reference).toUpperCase() === order.toUpperCase()) return reference
   return order || reference
 }
 
@@ -1689,3 +1692,5 @@ function attendanceTickLine(report: ReturnType<typeof attendanceReportOf>): stri
   if (report.done.office) return `Contractor attendance report: ticked by the office for the worker${when}`
   return `Contractor attendance report: the worker ticked that it is completed${when}`
 }
+
+export { earlierVisits, nextRedoReference, redoBaseOf, redoNumberOf, type EarlierVisit } from '../../../src/config/failedVisit'

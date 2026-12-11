@@ -32,7 +32,7 @@ import {
   type FieldJobCategory,
   type FieldJobPriority,
 } from '../config/fieldJobCategory'
-import { failedVisitReasonLabel, failedVisitsOf, openFailedVisit } from '../config/failedVisit'
+import { failedVisitReasonLabel, failedVisitsOf, nextRedoReference, openFailedVisit } from '../config/failedVisit'
 import { emailSubjectLine, fieldJobSourceOf, type FieldJobSource } from '../config/fieldJobSource'
 import { getWorkflowTypeForWorkflow, normalizeWorkflowTypeAlias } from './workflow/initiation'
 import { OrganizationService } from './OrganizationService'
@@ -1621,6 +1621,24 @@ export class OperationsRegisterService {
       vanSameDay: input.vanId ? jobs.filter((job) => job.vanId === input.vanId && sameDay(job)) : [],
       vanWarning: van ? this.vanWarning(van, date || undefined) : undefined,
     }
+  }
+
+  /**
+   * The reference for a job booked again at the same store after it failed: "1199" booked gives "1199_2",
+   * then "1199_3". Looks at jobs and waiting requests, so two redo bookings never share a number.
+   */
+  public redoReference(orgTenantId: string, storeNumber: string, reference: string): string {
+    const store = normalizeStoreNumber(storeNumber)
+    const booked = this.listJobs(orgTenantId)
+      .filter((job) => !store || job.storeNumber === store)
+      .map((job) => job.reference)
+    const waiting = this.db
+      .prepare(
+        `SELECT json_extract(payload_json, '$.reference') AS reference FROM job_intakes
+          WHERE tenant_id = ? AND json_extract(payload_json, '$.storeNumber') = ?`,
+      )
+      .all(orgTenantId, store || storeNumber) as Array<{ reference?: string }>
+    return nextRedoReference(reference, [...booked, ...waiting.map((row) => row.reference || '')])
   }
 
   /** An existing booking for the same store and client reference, if there is one. */

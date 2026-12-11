@@ -73,6 +73,7 @@ import {
   IconReceipt,
   IconCamera,
   IconCircleFilled,
+  IconChecklist,
   IconFileText,
   IconChevronDown,
   IconMapPin,
@@ -248,6 +249,7 @@ import {
 } from '@/lib/uxCopy'
 import JobPaymentPlanFields, { jobPaymentPlanBody } from '@/components/shared/JobPaymentPlanFields'
 import { usePhoneOperations } from '@/lib/operations'
+import { AssigneeSuggestions } from '../../shared/operations/AssigneeSuggestions'
 import { JobScheduleFields, useJobChoices, withCurrent } from '../../shared/operations/JobScheduleFields'
 import { JobLinksEditor } from '../../shared/operations/JobLinksEditor'
 import {
@@ -274,6 +276,9 @@ import {
 } from '../../shared/operations/NewJobInvoiceFields'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
+import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../shared/operations/JobBrief'
+import { EarlierVisits } from '../../shared/operations/EarlierVisits'
+import { SiteDirections } from '../../shared/operations/SiteDirections'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
@@ -628,10 +633,11 @@ function getLinkRouteToken(link: PaymentLink): string | undefined {
   )
 }
 
-type FieldJobTab = 'details' | 'photos' | 'receipts' | 'documents' | 'history'
+type FieldJobTab = 'details' | 'brief' | 'photos' | 'receipts' | 'documents' | 'history'
 
 const MOBILE_DETAIL_TAB_ICONS: Record<DetailTabKey, React.ReactNode> = {
   details: <IconFileText size={14} />,
+  brief: <IconChecklist size={14} />,
   photos: <IconPhoto size={14} />,
   receipts: <IconReceipt2 size={14} />,
   documents: <IconFiles size={14} />,
@@ -849,6 +855,7 @@ function JobEvidenceTabs({
       >
         <Tabs.List mb="sm" style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
           {detailTabsFor({
+            brief: true,
             capturesPhotos: true,
             movesMoney: true,
             issuesRecords: true,
@@ -865,6 +872,9 @@ function JobEvidenceTabs({
         </Tabs.List>
         <Tabs.Panel value="details">
           <Stack gap="md">
+            {!['completed', 'cancelled'].includes(String(run?.status || '').toLowerCase()) && (
+              <SiteDirections site={{ address: jobInput.location }} surface="phone" fullWidth />
+            )}
             {canNote && operations && notify && run?.id && (
               <Group justify="space-between" align="center">
                 {isArchived ? (
@@ -1014,6 +1024,24 @@ function JobEvidenceTabs({
             )}
             {details}
           </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="brief">
+          {run?.id && (
+            <JobBrief
+              input={jobInput}
+              surface="phone"
+              api={operations || null}
+              jobId={String(run.id)}
+              canEdit={Boolean(canNote)}
+              canRequest={!detailsOnly && !['completed', 'cancelled', 'failed'].includes(String(run?.status || '').toLowerCase())}
+              earlier={<EarlierVisits api={operations || null} job={run} surface="phone" />}
+              onChanged={() => void onRefresh()}
+              onRequestMaterials={() => {
+                setTab('details')
+                setTimeout(() => document.getElementById('job-related-work')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+              }}
+            />
+          )}
         </Tabs.Panel>
         <Tabs.Panel value="photos">
           <Stack gap="md">
@@ -8962,6 +8990,20 @@ export default function FinancePage() {
             onChange={(val) => setFieldRunForm({ ...fieldRunForm, assigneeId: val || 'stage-actor' })}
             data={[stageActorOption(fieldStageActors, FIELD_WORKER_STAGE, orgMembers), ...fieldJobPeople]}
           />
+          <AssigneeSuggestions
+            api={phoneOperations}
+            surface="phone"
+            storeNumber={fieldRunForm.storeNumber}
+            location={fieldRunForm.location}
+            date={fieldRunForm.scheduledDate}
+            allowedUserIds={fieldJobPeople.map((option) => option.value).filter((value) => !parseJobContactSelection(value))}
+            selectedUserId={
+              fieldRunForm.assigneeId === 'stage-actor' || parseJobContactSelection(fieldRunForm.assigneeId)
+                ? null
+                : fieldRunForm.assigneeId
+            }
+            onPick={(userId) => setFieldRunForm((prev) => ({ ...prev, assigneeId: userId }))}
+          />
 
           <JobScheduleFields
             api={phoneOperations}
@@ -9251,6 +9293,7 @@ export default function FinancePage() {
                         comboboxProps={{ withinPortal: true, zIndex: 2300 }}
                       />
                     )}
+                    {cpSite && <SiteDirections site={{ address: cpSite }} surface="phone" fullWidth variant="default" />}
                     {cpSite && (
                       <Button
                         variant="light"
@@ -9569,6 +9612,16 @@ export default function FinancePage() {
                       onSubmit={() => handleReassignFieldTask(run.id, fieldReassignAssigneeId)}
                       loading={feptActionLoading}
                       error={fieldReassignError}
+                      suggest={{
+                        api: phoneOperations,
+                        storeNumber: input.storeNumber ? String(input.storeNumber) : undefined,
+                        location: input.location ? String(input.location) : undefined,
+                        date: input.scheduledDate ? String(input.scheduledDate).slice(0, 10) : undefined,
+                        excludeRunId: run.id,
+                        need: jobNeedOf(input),
+                        materialsNote: materialsNotConfirmed(input) ? 'Materials are not confirmed yet.' : undefined,
+                        allowedUserIds: fieldJobPeople.map((option) => option.value),
+                      }}
                     />
                   ) : undefined
                 }
@@ -9886,14 +9939,16 @@ export default function FinancePage() {
                           </Stack>
                         )}
                         {run?.id && (
-                          <JobHandoffsPanel
-                            runId={String(run.id)}
-                            refreshKey={`${run.status}:${pauseReason}:${String(run.updatedAt || '')}`}
-                            onChanged={() => void fetchFieldRuns()}
-                            onHoldChange={(held) => markRunHeld(String(run.id), held)}
-                            onOpenBilling={() => void openClientBilling(run)}
-                            showClientPayment={seesJobOffice(myRole)}
-                          />
+                          <div id="job-related-work">
+                            <JobHandoffsPanel
+                              runId={String(run.id)}
+                              refreshKey={`${run.status}:${pauseReason}:${String(run.updatedAt || '')}`}
+                              onChanged={() => void fetchFieldRuns()}
+                              onHoldChange={(held) => markRunHeld(String(run.id), held)}
+                              onOpenBilling={() => void openClientBilling(run)}
+                              showClientPayment={seesJobOffice(myRole)}
+                            />
+                          </div>
                         )}
                         {isTerminal && (
                           <Alert color="gray" variant="light">

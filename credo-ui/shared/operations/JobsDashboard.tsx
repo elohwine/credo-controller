@@ -689,7 +689,7 @@ export function JobsDashboard({
               key: store.storeNumber,
               label: storeLabel(store.storeNumber, store.name),
               value: store.open,
-              hint: `${store.completed} done`,
+              hint: store.completedPercent !== undefined ? `${store.completed} done · ${store.completedPercent}%` : `${store.completed} done`,
             }))}
             color="indigo"
           />

@@ -25,6 +25,7 @@ import {
   Progress,
 } from '@mantine/core'
 import {
+  IconChecklist,
   IconFileText,
   IconPhoto,
   IconReceipt2,
@@ -103,6 +104,9 @@ import { JobEmails } from '../../../shared/operations/JobEmails'
 import { jobPeopleOptions, jobRemovedFeedback } from '../../../shared/jobPeople'
 import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
+import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../../shared/operations/JobBrief'
+import { EarlierVisits } from '../../../shared/operations/EarlierVisits'
+import { SiteDirections } from '../../../shared/operations/SiteDirections'
 import { friendlyRequestError } from '../../../shared/requestError'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
@@ -127,6 +131,7 @@ import { intakeFilePreview, openIntakeFile } from '../../../shared/operations/op
 
 const DETAIL_TAB_ICONS: Record<DetailTabKey, React.JSX.Element> = {
   details: <IconFileText size={16} />,
+  brief: <IconChecklist size={16} />,
   photos: <IconPhoto size={16} />,
   receipts: <IconReceipt2 size={16} />,
   documents: <IconFiles size={16} />,
@@ -201,7 +206,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   // True while the job waits on related work (a purchase or quote); step buttons are disabled.
   const [held, setHeld] = useState(false)
   const [priceOpen, setPriceOpen] = useState(false)
-  const [tab, setTab] = useState<'details' | 'photos' | 'receipts' | 'documents' | 'history'>(initialTab)
+  const [tab, setTab] = useState<'details' | 'brief' | 'photos' | 'receipts' | 'documents' | 'history'>(initialTab)
 
   useEffect(() => {
     setTab(initialTab === 'receipts' ? 'receipts' : 'details')
@@ -888,6 +893,16 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             error={reassignError}
             loadError={membersError}
             onRetryLoad={() => setMembersRetry((value) => value + 1)}
+            suggest={{
+              api: operations,
+              storeNumber: input.storeNumber ? String(input.storeNumber) : undefined,
+              location: input.location ? String(input.location) : undefined,
+              date: input.scheduledDate ? String(input.scheduledDate).slice(0, 10) : undefined,
+              excludeRunId: job.id,
+              need: jobNeedOf(input),
+              materialsNote: materialsNotConfirmed(input) ? 'Materials are not confirmed yet.' : undefined,
+              allowedUserIds: jobPeopleOptions(members).map((option) => option.value),
+            }}
           />
         )}
         {job?.status === 'paused' && (childWait || waitingFor[pauseReason]) && (
@@ -1009,6 +1024,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       <Tabs value={tab} keepMounted={false} onChange={(value) => setTab((value as typeof tab) || 'details')}>
         <Tabs.List mb="md">
           {detailTabsFor({
+            brief: true,
             capturesPhotos: true,
             movesMoney: true,
             issuesRecords: true,
@@ -1056,6 +1072,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
+            {!['completed', 'cancelled'].includes(String(job?.status || '').toLowerCase()) && (
+              <SiteDirections site={{ address: input.location }} surface="portal" variant="default" />
+            )}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
@@ -1100,6 +1119,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             )}
 
             {job?.id && (
+              <div id="job-related-work">
               <JobHandoffsPanel
                 runId={String(job.id)}
                 refreshKey={`${job?.status}:${pauseReason}:${String(job?.updatedAt || '')}`}
@@ -1107,6 +1127,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 onHoldChange={setHeld}
                 showClientPayment={jobOffice}
               />
+              </div>
             )}
 
             {job?.id && (
@@ -1486,6 +1507,23 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
               )}
             </Card>
           </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="brief">
+          <JobBrief
+            input={input}
+            surface="portal"
+            api={operations}
+            jobId={String(job.id)}
+            canEdit={jobOffice}
+            canRequest={seesWholeJob && !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase())}
+            earlier={<EarlierVisits api={operations} job={job} surface="portal" />}
+            onChanged={onRefresh}
+            onRequestMaterials={() => {
+              setTab('details')
+              setTimeout(() => document.getElementById('job-related-work')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+            }}
+          />
         </Tabs.Panel>
 
         <Tabs.Panel value="photos">

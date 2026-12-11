@@ -309,6 +309,31 @@ export class LeaveService {
     ).map(absenceView)
   }
 
+  /** Who is away on a date: booked leave or recorded sickness, by their user id. */
+  public awayOn(tenantId: string, date: string): Map<string, 'leave' | 'sick'> {
+    const away = new Map<string, 'leave' | 'sick'>()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return away
+    const leave = this.db()
+      .prepare(
+        `SELECT e.user_id AS userId, b.leave_type AS leaveType
+           FROM leave_bookings b JOIN employees e ON e.id = b.employee_id
+          WHERE b.tenant_id = ? AND b.status = 'booked' AND b.start_date <= ? AND b.end_date >= ?
+            AND e.user_id IS NOT NULL`,
+      )
+      .all(tenantId, date, date) as Array<{ userId: string; leaveType: string }>
+    for (const row of leave) away.set(row.userId, row.leaveType === 'sick' ? 'sick' : 'leave')
+    const sick = this.db()
+      .prepare(
+        `SELECT e.user_id AS userId
+           FROM absence_records a JOIN employees e ON e.id = a.employee_id
+          WHERE a.tenant_id = ? AND a.absence_type = 'sickness' AND a.start_date <= ? AND a.end_date >= ?
+            AND e.user_id IS NOT NULL`,
+      )
+      .all(tenantId, date, date) as Array<{ userId: string }>
+    for (const row of sick) away.set(row.userId, 'sick')
+    return away
+  }
+
   /** Absence the person's staff record has, for their work file ("Off sick"). */
   public absencesForUser(tenantId: string, userId: string): AbsenceRecord[] {
     const employee = this.db().prepare(`SELECT id FROM employees WHERE tenant_id = ? AND user_id = ?`).get(tenantId, userId) as { id: string } | undefined

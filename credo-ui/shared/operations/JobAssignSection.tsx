@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Group, Modal, Select, Stack, Text } from '@mantine/core'
 import { IconAlertCircle, IconUser, IconUsers } from '@tabler/icons-react'
 import { ViewerFrame } from '../FileViewer'
+import { AssigneeSuggestions } from './AssigneeSuggestions'
+import type { OperationsApi } from './operationsApi'
 
 export const UNASSIGN_JOB_WORKER = '__unassign_job_worker__'
 
@@ -29,6 +31,7 @@ export function JobAssignSection({
   onRetryLoad,
   canChange = true,
   phone = false,
+  suggest,
 }: {
   /** Nobody has the job: it waits for someone to be chosen. */
   firstAssignment: boolean
@@ -48,6 +51,19 @@ export function JobAssignSection({
   /** False: only say who has the job. */
   canChange?: boolean
   phone?: boolean
+  /** The site and day of the job, so the list can say who is close and free. Left out: no list. */
+  suggest?: {
+    api: OperationsApi | null
+    storeNumber?: string
+    location?: string
+    date?: string
+    excludeRunId?: string
+    need?: string
+    /** Said above the list, such as "Materials are not confirmed yet." */
+    materialsNote?: string
+    /** The people the picker offers, by user id. */
+    allowedUserIds?: string[]
+  }
 }) {
   const [confirming, setConfirming] = useState(false)
   const [open, setOpen] = useState(false)
@@ -130,6 +146,24 @@ export function JobAssignSection({
             styles={phone ? { input: { minHeight: 48 } } : undefined}
             comboboxProps={{ withinPortal: true, zIndex: 2600 }}
           />
+          {suggest && !removingAssignment && (
+            <AssigneeSuggestions
+              api={suggest.api}
+              surface={surface}
+              storeNumber={suggest.storeNumber}
+              location={suggest.location}
+              date={suggest.date}
+              excludeRunId={suggest.excludeRunId}
+              need={suggest.need}
+              note={suggest.materialsNote}
+              allowedUserIds={suggest.allowedUserIds}
+              selectedUserId={value ? value.replace(/^member:/, '') : null}
+              onPick={(userId) => {
+                const option = options.find((item) => item.value === userId || item.value === `member:${userId}`)
+                if (option) onChange(option.value)
+              }}
+            />
+          )}
           {loadError && (
             <Alert color="red" icon={<IconAlertCircle size={16} />}>
               <Text size="sm">{loadError}</Text>

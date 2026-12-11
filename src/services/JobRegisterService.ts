@@ -140,7 +140,17 @@ export interface JobReport {
   counts: Record<JobRegisterCategory, number>
   bySource: Array<{ source: FieldJobSource; label: string; count: number }>
   /** Busiest stores first: most open jobs, then most jobs overall. */
-  byStore: Array<{ storeNumber: string; name?: string; open: number; completed: number; total: number }>
+  byStore: Array<{
+    storeNumber: string
+    name?: string
+    open: number
+    completed: number
+    total: number
+    /** Share of the store's jobs in this period that are finished, 0 to 100. Missing when the store has no jobs counted. */
+    completedPercent?: number
+    /** Jobs at the store that stopped or needed another visit. Only present when more than zero. */
+    failed?: number
+  }>
   /** Team members, and the people the old system had on imported jobs (`userId` empty, `oldSystem` set). */
   byWorker: Array<{
     userId: string
@@ -528,7 +538,11 @@ export class JobRegisterService {
     return `\uFEFF${[header.join(','), ...lines].join('\r\n')}\r\n`
   }
 
-  public report(orgTenantId: string, filter: Pick<JobRegisterFilter, 'from' | 'to' | 'source'> = {}): JobReport {
+  public report(
+    orgTenantId: string,
+    filter: Pick<JobRegisterFilter, 'from' | 'to' | 'source'> = {},
+    options: { siteLimit?: number } = {},
+  ): JobReport {
     const rows = this.rows(orgTenantId, filter)
     const names = operationsRegisterService.memberNamesSafe(orgTenantId)
     const counts = {
@@ -544,7 +558,7 @@ export class JobRegisterService {
       cancelled: 0,
     } as Record<JobRegisterCategory, number>
     const sources = new Map<FieldJobSource, number>()
-    const stores = new Map<string, { name?: string; open: number; completed: number; total: number }>()
+    const stores = new Map<string, { name?: string; open: number; completed: number; total: number; failed: number }>()
     const workers = new Map<
       string,
       {
@@ -594,8 +608,9 @@ export class JobRegisterService {
       if (DONE.has(row.category)) branch.completed += 1
       branches.set(branchName, branch)
       if (row.storeNumber) {
-        const store = stores.get(row.storeNumber) || { open: 0, completed: 0, total: 0 }
+        const store = stores.get(row.storeNumber) || { open: 0, completed: 0, total: 0, failed: 0 }
         store.total += 1
+        if (row.category === 'failed' || row.returnVisit) store.failed += 1
         if (open) store.open += 1
         if (DONE.has(row.category)) store.completed += 1
         if (!store.name && row.clientName) store.name = row.clientName
@@ -653,12 +668,20 @@ export class JobRegisterService {
         .map(([source, count]) => ({ source, label: fieldJobSourceLabel(source), count }))
         .sort((a, b) => b.count - a.count),
       byStore: [...stores.entries()]
-        .map(([storeNumber, { name, open, completed, total }]) => {
+        .map(([storeNumber, { name, open, completed, total, failed }]) => {
           const storeName = storeNames.get(storeNumber) || name
-          return { storeNumber, ...(storeName ? { name: storeName } : {}), open, completed, total }
+          return {
+            storeNumber,
+            ...(storeName ? { name: storeName } : {}),
+            open,
+            completed,
+            total,
+            ...(total > 0 ? { completedPercent: Math.round((completed / total) * 100) } : {}),
+            ...(failed > 0 ? { failed } : {}),
+          }
         })
         .sort((a, b) => b.open - a.open || b.total - a.total)
-        .slice(0, 20),
+        .slice(0, options.siteLimit ?? 20),
       byWorker: [...workers.values()].sort(
         (a, b) =>
           b.open - a.open || (b.toAssign || 0) - (a.toAssign || 0) || b.completed - a.completed,

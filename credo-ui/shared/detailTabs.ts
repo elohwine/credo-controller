@@ -3,7 +3,7 @@
  * the phone. Details and History always; Photos, Receipts and Documents when the flow uses them
  * (it captures photos, moves money, issues records) or something was already added.
  */
-export type DetailTabKey = 'details' | 'photos' | 'receipts' | 'documents' | 'history'
+export type DetailTabKey = 'details' | 'brief' | 'photos' | 'receipts' | 'documents' | 'history'
 
 export interface DetailTab {
   key: DetailTabKey
@@ -11,6 +11,8 @@ export interface DetailTab {
 }
 
 export interface DetailTabInput {
+  /** A field job: its Brief (what the order asks for, and what it needs) sits after Details. */
+  brief?: boolean
   /** The flow has a photo step (field jobs). */
   capturesPhotos?: boolean
   /** The flow moves money (payment, payout, purchase, invoice). */
@@ -33,6 +35,7 @@ export function detailTabsFor(input: DetailTabInput = {}): DetailTab[] {
   const receipts = count(input.receipts)
   const documents = count(input.documents)
   const tabs: DetailTab[] = [{ key: 'details', label: 'Details' }]
+  if (input.brief) tabs.push({ key: 'brief', label: 'Brief' })
   if (input.capturesPhotos || photos > 0) tabs.push({ key: 'photos', label: `Photos (${photos})` })
   if (input.movesMoney || receipts > 0) tabs.push({ key: 'receipts', label: `Receipts (${receipts})` })
   if (input.issuesRecords || documents > 0) {
