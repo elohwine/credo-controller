@@ -478,14 +478,14 @@ export function feptStages(stage?: string, output?: any, input?: any): FinanceSt
 
   const started = idx >= engineIndex('IN_PROGRESS')
   const afterDone = idx >= engineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
-  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone
+  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone || (Boolean(output?.checksBeforeStart) && started)
   const done: Record<string, boolean> = {
     REQUEST_CREATED: idx >= engineIndex('REQUEST_CREATED'),
     ASSIGNED: idx >= engineIndex('ASSIGNED'),
     IN_PROGRESS: started,
     ARRIVAL: checkpointDone(output, 'arrival') || beforeDone,
     // Photos already taken means the on-site checks happened. Heading out does not.
-    BEFORE_EVIDENCE: Boolean(output?.evidenceBefore?.evidenceHash) || afterDone,
+    BEFORE_EVIDENCE: beforeDone,
     // Receipts for materials bought during the job (or "none bought") come before the work.
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
     COMPLETION_REVIEW: checkpointDone(output, 'completion_review') || idx >= engineIndex('ACKNOWLEDGED'),

@@ -1055,12 +1055,13 @@ export function feptStages(stage?: string, output?: any, input?: any): JobStageV
       status: i < activeIndex ? ('done' as const) : i === activeIndex ? ('active' as const) : ('pending' as const),
     }))
   }
+  const started = idx >= jobEngineIndex('IN_PROGRESS')
   const afterDone = idx >= jobEngineIndex('EVIDENCE_CAPTURED') || Boolean(output?.evidenceAfter?.evidenceHash)
-  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone
+  const beforeDone = Boolean(output?.evidenceBefore?.evidenceHash) || afterDone || (Boolean(output?.checksBeforeStart) && started)
   const done: Record<string, boolean> = {
     REQUEST_CREATED: idx >= jobEngineIndex('REQUEST_CREATED'),
     ASSIGNED: idx >= jobEngineIndex('ASSIGNED'),
-    IN_PROGRESS: idx >= jobEngineIndex('IN_PROGRESS'),
+    IN_PROGRESS: started,
     ARRIVAL: jobCheckpointDone(output, 'arrival') || beforeDone,
     BEFORE_EVIDENCE: beforeDone,
     RECEIPTS: Boolean(output?.evidenceReceipt?.evidenceHash || output?.evidenceReceipt?.skipped) || afterDone,
