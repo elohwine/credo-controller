@@ -143,3 +143,12 @@ describe('consent line is the same on the phone and the portal', () => {
     expect(read('credo-ui/portal/components/workflows/StageProofModal.tsx')).toMatch(/stepConsentOf\(stepReview\)/)
   })
 })
+
+describe('on-site check before photos are never repeated after job starts', () => {
+  it('portal WorkerJobSteps clears photos and notes when pauseReason changes and after saving a step', () => {
+    const steps = read('credo-ui/portal/components/workflows/WorkerJobSteps.tsx')
+    expect(steps).toContain('const resetStepInputs = () =>')
+    expect(steps).toContain('setPhotos([]);')
+    expect(steps).toMatch(/useEffect\(\(\) => \{\s*resetStepInputs\(\);\s*\}, \[pauseReason\]\)/)
+  })
+})

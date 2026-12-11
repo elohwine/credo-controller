@@ -28,6 +28,7 @@ import { feptStages as portalStages, jobStatusLabel } from '../credo-ui/portal/c
 import { bookedJobWords } from '../credo-ui/shared/bookedJob'
 import { attendanceReportOf, workerMayAddFiles } from '../src/config/stageAttachment'
 import { workflowRunRepository } from '../src/persistence/WorkflowRunRepository'
+import { WorkflowTemplateRepository } from '../src/persistence/WorkflowTemplateRepository'
 import { buildJobAuditTrail as buildPortalTrail } from '../credo-ui/portal/components/finance/jobAuditTrail'
 import { buildJobAuditTrail as buildMobileTrail } from '../credo-ui/mobile/lib/jobAuditTrail'
 import { stageProofService } from '../src/services/ssi/StageProofService'
@@ -1575,5 +1576,92 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
     await workflowService.resumeWorkflow(runId, signOff('vp-photos-1'))
     expect(workerMayAddFiles(runState(runId), runStatus(runId).status)).toBe(false)
     expect(workerMayAddFiles({ workflowStage: 'EVIDENCE_CAPTURED' }, 'cancelled')).toBe(false)
+  })
+
+  test('legacy FEPT template with before-photos after job start is auto-upgraded, and E2E demo job never repeats before-photo capture', async () => {
+    const workflowTemplateRepository = new WorkflowTemplateRepository()
+    const legacyId = `tpl-fept-legacy-before-${Date.now()}`
+    const canonical = workflowTemplateRepository.findById(
+      workflowTemplateRepository.listByTenantId(org.orgTenantId).find((t) => t.workflowType === 'field_execution_fept')!.id,
+    )!
+    const beforePauseIdx = canonical.steps.findIndex(
+      (s) => s.action === 'field.pause' && s.config?.reason === 'await_evidence_before',
+    )
+    const beforeCaptureIdx = canonical.steps.findIndex(
+      (s) => s.action === 'field.capture_evidence' && s.config?.phase === 'before',
+    )
+    const inProgressIdx = canonical.steps.findIndex(
+      (s) => s.action === 'field.transition' && s.config?.to === 'IN_PROGRESS',
+    )
+    expect(beforePauseIdx).toBeGreaterThan(-1)
+    expect(beforePauseIdx).toBeLessThan(inProgressIdx)
+
+    // Simulate a legacy tenant template where checksBeforeStart was true, but await_evidence_before still sat AFTER IN_PROGRESS.
+    const legacySteps = canonical.steps.filter((_, i) => i !== beforePauseIdx && i !== beforeCaptureIdx)
+    const afterStart = legacySteps.findIndex((s) => s.action === 'field.transition' && s.config?.to === 'IN_PROGRESS')
+    legacySteps.splice(afterStart + 1, 0, canonical.steps[beforePauseIdx], canonical.steps[beforeCaptureIdx])
+
+    const db = DatabaseManager.getDatabase()
+    db.prepare(
+      `INSERT INTO workflow_templates (
+        id, tenant_id, workflow_type, name, sector, enabled, version,
+        steps, payment_modes, credential_policy, reconciliation_policy,
+        evidence_policy, branding_policy
+      ) VALUES (?, ?, 'field_execution_fept', 'Legacy FEPT', 'general', 1, 1, ?, '[]', '{}', '{}', '{}', '{}')`,
+    ).run(legacyId, `legacy-org-${Date.now()}`, JSON.stringify(legacySteps))
+
+    const hydrated = workflowTemplateRepository.findById(legacyId)!
+    const upgradedBefore = hydrated.steps.findIndex(
+      (s) => s.action === 'field.pause' && s.config?.reason === 'await_evidence_before',
+    )
+    const upgradedStart = hydrated.steps.findIndex(
+      (s) => s.action === 'field.pause' && s.config?.reason === 'await_worker_start',
+    )
+    expect(upgradedBefore).toBeGreaterThan(-1)
+    expect(upgradedBefore).toBeLessThan(upgradedStart)
+
+    // Run a full demo job E2E: arrival -> combined on-site check (site + safety + before photo) -> auto-start IN_PROGRESS -> directly at receipts (never asks for before photos again).
+    const exec = await workflowService.executeWorkflow(
+      workflowId,
+      {
+        assigneeId: worker,
+        clientName: 'Demo Store',
+        description: 'Demo E2E on-site check',
+        amount: 0,
+        currency: 'GBP',
+        reference: 'DEMO-E2E-NO-REPEAT-BEFORE',
+        practice: true,
+      },
+      org.orgTenantId,
+    )
+    expect(runState(exec.runId).pauseReason).toBe('await_arrival')
+    await workflowService.resumeWorkflow(exec.runId, { arrival: { gps: { lat: 51.5, lng: -0.1 } } })
+    expect(runState(exec.runId).pauseReason).toBe('await_site_inspection')
+
+    await workflowService.resumeWorkflow(exec.runId, {
+      siteInspection: { outcome: 'passed', accessConfirmed: true, findings: 'Clear site' },
+      riskAssessment: { decision: 'safe', hazards: ['None'], controls: 'Standard', ppeConfirmed: true, safeToProceed: true },
+      phase: 'before',
+      evidenceHash: 'sha256:demo-before-1',
+      photoUri: 'data:image/jpeg;base64,/9j/demo-before',
+      gps: { lat: 51.5, lng: -0.1 },
+    })
+
+    // Job auto-started to IN_PROGRESS and jumped straight to receipts — no second before-photo pause.
+    expect(runState(exec.runId).workflowStage).toBe('IN_PROGRESS')
+    expect(runState(exec.runId).pauseReason).toBe('await_evidence_receipt')
+    expect(runState(exec.runId).evidenceBefore?.evidenceHash).toBe('sha256:demo-before-1')
+
+    await workflowService.resumeWorkflow(exec.runId, { phase: 'receipt', noReceipt: true })
+    expect(runState(exec.runId).pauseReason).toBe('await_evidence_after')
+
+    await workflowService.resumeWorkflow(exec.runId, {
+      phase: 'after',
+      evidenceHash: 'sha256:demo-after-1',
+      photoUri: 'data:image/jpeg;base64,/9j/demo-after',
+      gps: { lat: 51.5, lng: -0.1 },
+    })
+    expect(runState(exec.runId).workflowStage).toBe('EVIDENCE_CAPTURED')
+    expect(runState(exec.runId).pauseReason).toBe('await_acknowledgement')
   })
 })

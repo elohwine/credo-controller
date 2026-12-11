@@ -611,6 +611,13 @@ export class FieldExecutionActions {
     }
     // The site check, the safety check and the before photos are one on-site check. One answer
     // carries all three, so the parts it already holds do not stop the job again.
+    if (
+      config?.reason === 'await_evidence_before' &&
+      (context.state.evidenceBefore?.evidenceHash || context.state.evidence?.before?.evidenceHash)
+    ) {
+      FieldExecutionActions.markStageDone(context, 'await_evidence_before')
+      return
+    }
     if (FieldExecutionActions.onSiteCheckCarries(context, String(config?.reason || ''))) {
       FieldExecutionActions.markStageDone(context, String(config.reason))
       return

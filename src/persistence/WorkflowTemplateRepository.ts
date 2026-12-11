@@ -117,8 +117,11 @@ function isLegacyFept(steps: WorkflowTemplateDefinition['steps']): boolean {
   if (pauseIndex('await_evidence_receipt') > pauseIndex('await_evidence_after')) return true
   // Arrival, the site check, the safety check and the before photos come before the job starts.
   const arrivalPause = pauseIndex('await_arrival')
+  const beforePause = pauseIndex('await_evidence_before')
   const startPause = pauseIndex('await_worker_start')
-  if (arrivalPause === -1 || startPause === -1 || arrivalPause > startPause) return true
+  if (arrivalPause === -1 || beforePause === -1 || startPause === -1 || arrivalPause > startPause || beforePause > startPause) {
+    return true
+  }
   // The first step marks a job as made with the checks first. Both apps read that mark to show the new order.
   const firstStep = steps[0]
   if (!(firstStep?.action === 'field.transition' && firstStep.config?.checksBeforeStart === true)) return true

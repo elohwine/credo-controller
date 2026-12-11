@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Group, Image, Modal, Progress, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { fieldEvidenceResumePayload, type EvidencePhase, type FieldEvidencePayload } from '../../../shared/fieldEvidence';
@@ -35,6 +35,25 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     const [notes, setNotes] = useState('');
     const [finished, setFinished] = useState(false);
     const [dialogOpen, setDialogOpen] = useState(false);
+    const resetStepInputs = () => {
+        setError('');
+        setSiteCode('');
+        setOffSiteReason('');
+        setDecision(null);
+        setHazards('');
+        setControls('');
+        setPpe(false);
+        setReason('');
+        setFixBy('organisation');
+        setWhatChanged('');
+        setHoldPhoto(null);
+        setPhotos([]);
+        setNotes('');
+        setFinished(false);
+    };
+    useEffect(() => {
+        resetStepInputs();
+    }, [pauseReason]);
     // The before photos belong to the one on-site check, with the site and the safety check.
     const onSiteCheck = ON_SITE_CHECK_PAUSES.has(pauseReason);
     const answersDone = pauseReason === 'await_evidence_before';
@@ -51,6 +70,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
         try {
             await resume(await payload());
             notifications.show({ title: 'Step saved', message: 'This step is now on the job.', color: 'green' });
+            resetStepInputs();
             setDialogOpen(false);
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Could not save this step.';
