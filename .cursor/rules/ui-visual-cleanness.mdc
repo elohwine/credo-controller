@@ -1,0 +1,61 @@
+---
+description: UI/UX must stay clean, simple and on-theme — research screens first; use Mantine + Credentis tokens; never invent a second look.
+alwaysApply: true
+---
+
+# Visual cleanness (portal + phone)
+
+Every screen change is a design change. Research the twin screen and nearby patterns before you
+edit. Prefer **clean, simple, neat, clear, easy to navigate** over new chrome. Mantine is the
+toolkit; the Credentis theme is the look (`credo-ui/mobile/lib/theme/credentis-theme.ts` and the
+portal theme that mirrors it). Phone shape rules stay in `android-material-3.mdc`.
+
+## Before you change UI
+
+1. **Find the twin and the pattern.** `rg` the label/helper in `credo-ui/portal` and
+   `credo-ui/mobile`. Open the live screen (portal `:5000`, phone `:3005`) when you can.
+2. **Reuse Mantine + shared pieces.** `Stack` / `Group` / `Text` / `Button` / `ActionIcon` /
+   `Paper` / `Card` / `Modal` / `Drawer` / list rows / `StatusBadge` / `StepHelp` / `BottomSheet`.
+   Do not invent a one-off layout, colour or control when one already exists.
+3. **One job per view.** One clear title, one short supporting line, one primary action. Cut
+   duplicate helpers, repeated status words and decorative wrappers that do not help the task.
+
+## Look and feel
+
+- **Theme tokens only.** Use `credentis`, `success`, `warning`, `danger` and Mantine semantic
+  colours. No hard-coded hex on a page. Check dark mode.
+- **Tonal surfaces, light chrome.** Prefer theme surfaces over heavy shadows, gradients, glass
+  stacks and nested cards. Cards only when the block is a real interactive unit.
+- **Type hierarchy.** Body 14–16, labels medium, titles 16–22 medium (500). No bold display
+  headlines fighting the brand. One set of Tabler icons at 24dp; same icon = same action.
+- **Spacing and alignment.** Consistent gaps (`theme.spacing`), aligned columns, full-width
+  primary actions on phone. Touch targets ≥ 48dp on phone.
+- **Plain words.** Same wording on portal and phone. No SSI jargon, raw ids or stage codes in
+  the UI.
+
+## Navigation and feedback
+
+- Path should be obvious in one glance: where I am, what to do next, how to go back.
+- Phone: sheet to choose/explain, dialog only to confirm, snackbar at bottom for short feedback
+  (see Material 3 rule). Portal: keep desktop patterns but the same order of steps and words.
+- Empty and error states are short and actionable (`ErrorAlert` when the person must read it).
+
+```tsx
+// ❌ BAD: new look, hard-coded colour, clutter
+<Box style={{ background: '#2188ca', borderRadius: 999, padding: 6 }}>
+  <Text fw={800} fz={28}>ASSIGN</Text>
+  <Text c="dimmed">Who goes out (proximity list sorts free then busy)</Text>
+  <Text size="xs">Pick someone free and close</Text>
+</Box>
+
+// ✅ GOOD: theme + existing control, one helper
+<AssigneePicker … />
+<Text size="sm" c="dimmed">Free people nearest the site are listed first.</Text>
+```
+
+## Done check
+
+- Portal and phone still match (or the screen is phone-only / portal-only by design).
+- No new hex, no second component for an existing pattern, no extra sentence that repeats the
+  control.
+- Dark mode and a quick visual pass on the changed screen.

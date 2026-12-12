@@ -96,6 +96,7 @@ import { jobStatusColor as getStatusColor, jobStatusLabel as getStatusLabel } fr
 import { fieldJobArchived, fieldJobPriority, fieldJobUrgent } from '../../../../src/config/fieldJobCategory'
 import { fieldJobSourceOf } from '../../../../src/config/fieldJobSource'
 import { detailTabsFor, type DetailTabKey } from '../../../shared/detailTabs'
+import { CompletionEmailPanel } from '../../../shared/operations/CompletionEmailPanel'
 import { FailedVisitPanel } from '../../../shared/operations/FailedVisitPanel'
 import { ImportedJobDetails } from '../../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../../shared/operations/JobOnSite'
@@ -106,7 +107,8 @@ import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../../shared/operations/JobBrief'
 import { EarlierVisits } from '../../../shared/operations/EarlierVisits'
-import { SiteDirections } from '../../../shared/operations/SiteDirections'
+import { SiteGoingThere } from '../../../shared/operations/SiteGoingThere'
+import { readClockLocation } from '../../../shared/location'
 import { friendlyRequestError } from '../../../shared/requestError'
 import { useRouter } from 'next/router'
 import { usePortalOperations } from '@/lib/operations'
@@ -278,6 +280,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
+  const [goingFix, setGoingFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
   const isArchived = fieldJobArchived(job || {})
@@ -309,6 +312,23 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const sourceAttachments = Array.isArray(input.sourceAttachments) ? input.sourceAttachments : []
   const emailDocuments = emailJobDocuments(sourceAttachments)
   const poSources = jobPoSources(state, sourceAttachments, String(input.jobIntakeId || '') || undefined, operations)
+  const jobSite = String(input.location || '').trim()
+  const jobOpen = !['completed', 'cancelled'].includes(String(job?.status || '').toLowerCase())
+  useEffect(() => {
+    if (!opened || !jobOpen || !jobSite) {
+      setGoingFix(undefined)
+      return
+    }
+    let cancelled = false
+    setGoingFix(undefined)
+    void readClockLocation().then((fix) => {
+      if (cancelled) return
+      setGoingFix(fix ? { lat: fix.lat, lng: fix.lng } : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [opened, jobOpen, jobSite, job?.id])
 
   const assigneeId = String(state?.assignment?.assigneeId || state?.assigneeId || input.assigneeId || '')
   // The office and the worker on the job see every tab; anyone else sees the details only.
@@ -928,6 +948,17 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
           </Text>
         )}
         {closeStepCard && <Box data-testid="close-step-top">{closeStepCard}</Box>}
+        {job?.id && (
+          <CompletionEmailPanel
+            api={operations}
+            surface="portal"
+            runId={String(job.id)}
+            waiting={job.status === 'paused' && pauseReason === 'await_attendance_report'}
+            canClear={canReassign}
+            notify={notify}
+            onChanged={onRefresh}
+          />
+        )}
         {job?.status === 'paused' && (
           <WorkerJobSteps
             key={`${job.id}:${pauseReason}`}
@@ -1072,8 +1103,14 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
 
         <Tabs.Panel value="details">
           <Stack gap="lg">
-            {!['completed', 'cancelled'].includes(String(job?.status || '').toLowerCase()) && (
-              <SiteDirections site={{ address: input.location }} surface="portal" variant="default" />
+            {jobOpen && (
+              <SiteGoingThere
+                api={operations}
+                site={{ address: input.location }}
+                surface="portal"
+                deviceFix={goingFix}
+                variant="default"
+              />
             )}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">

@@ -122,65 +122,68 @@ export function JobAssignSection({
         </Button>
       </Group>
       <ViewerFrame opened={open} onClose={() => setOpen(false)} title="Who does this job" surface={surface}>
-        <Stack gap="sm">
-          <Text size="sm" c="dimmed">
-            {currentName ? `Now: ${currentName}` : 'Not assigned'}
-          </Text>
-          <AssigneePicker
-            api={removingAssignment ? null : suggest?.api}
-            surface={surface}
-            label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
-            placeholder="Choose a team member"
-            description={
-              removingAssignment
-                ? `${who} loses this job and its card, and any job record they were sent is withdrawn. The job goes back to the office as not assigned.`
-                : firstAssignment
-                  ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
-                  : ASSIGN_MOVE_HELP
-            }
-            note={removingAssignment ? undefined : suggest?.materialsNote}
-            options={choices}
-            value={value}
-            onChange={onChange}
-            storeNumber={removingAssignment ? undefined : suggest?.storeNumber}
-            location={removingAssignment ? undefined : suggest?.location}
-            date={removingAssignment ? undefined : suggest?.date}
-            excludeRunId={removingAssignment ? undefined : suggest?.excludeRunId}
-            need={removingAssignment ? undefined : suggest?.need}
-            allowedUserIds={removingAssignment ? undefined : suggest?.allowedUserIds}
-            disabled={Boolean(loadError) || disabled}
-            nothingFoundMessage="No enrolled members found"
-            comboboxProps={{ withinPortal: true, zIndex: 2600 }}
-          />
-          {loadError && (
-            <Alert color="red" icon={<IconAlertCircle size={16} />}>
-              <Text size="sm">{loadError}</Text>
-              {onRetryLoad && (
-                <Button variant="light" size="xs" mt="xs" radius="xl" style={target} onClick={onRetryLoad}>
-                  Retry loading team
-                </Button>
-              )}
-            </Alert>
-          )}
-          {error && (
-            <Alert color="red" icon={<IconAlertCircle size={16} />} title="Could not move this job">
-              <Text size="sm">{error}</Text>
-            </Alert>
-          )}
-          <Button
-            fullWidth
-            radius="xl"
-            variant="light"
-            color={removingAssignment ? 'red' : undefined}
-            leftSection={<IconUsers size={phone ? 24 : 16} />}
-            loading={loading}
-            disabled={!value || Boolean(loadError) || disabled}
-            onClick={() => (removingAssignment ? setConfirming(true) : submit())}
-            style={target}
-          >
-            {removingAssignment ? 'Take them off this job' : firstAssignment ? 'Give them the job' : 'Move job'}
-          </Button>
-        </Stack>
+        {/* Mount only while open so proximity loads when the sheet opens, not with stale modal children. */}
+        {open ? (
+          <Stack gap="sm">
+            <Text size="sm" c="dimmed">
+              {currentName ? `Now: ${currentName}` : 'Not assigned'}
+            </Text>
+            <AssigneePicker
+              api={removingAssignment ? null : suggest?.api}
+              surface={surface}
+              label={firstAssignment ? 'Choose who does this job' : 'Move this job to someone else'}
+              placeholder="Choose a team member"
+              description={
+                removingAssignment
+                  ? `${who} loses this job and its card, and any job record they were sent is withdrawn. The job goes back to the office as not assigned.`
+                  : firstAssignment
+                    ? 'Only active members who completed their invitation are listed. The job card goes to them, with the van they drive unless you picked another.'
+                    : ASSIGN_MOVE_HELP
+              }
+              note={removingAssignment ? undefined : suggest?.materialsNote}
+              options={choices}
+              value={value}
+              onChange={onChange}
+              storeNumber={removingAssignment ? undefined : suggest?.storeNumber}
+              location={removingAssignment ? undefined : suggest?.location}
+              date={removingAssignment ? undefined : suggest?.date}
+              excludeRunId={removingAssignment ? undefined : suggest?.excludeRunId}
+              need={removingAssignment ? undefined : suggest?.need}
+              allowedUserIds={removingAssignment ? undefined : suggest?.allowedUserIds}
+              disabled={Boolean(loadError) || disabled}
+              nothingFoundMessage="No enrolled members found"
+              inline
+            />
+            {loadError && (
+              <Alert color="red" icon={<IconAlertCircle size={16} />}>
+                <Text size="sm">{loadError}</Text>
+                {onRetryLoad && (
+                  <Button variant="light" size="xs" mt="xs" radius="xl" style={target} onClick={onRetryLoad}>
+                    Retry loading team
+                  </Button>
+                )}
+              </Alert>
+            )}
+            {error && (
+              <Alert color="red" icon={<IconAlertCircle size={16} />} title="Could not move this job">
+                <Text size="sm">{error}</Text>
+              </Alert>
+            )}
+            <Button
+              fullWidth
+              radius="xl"
+              variant="light"
+              color={removingAssignment ? 'red' : undefined}
+              leftSection={<IconUsers size={phone ? 24 : 16} />}
+              loading={loading}
+              disabled={!value || Boolean(loadError) || disabled}
+              onClick={() => (removingAssignment ? setConfirming(true) : submit())}
+              style={target}
+            >
+              {removingAssignment ? 'Take them off this job' : firstAssignment ? 'Give them the job' : 'Move job'}
+            </Button>
+          </Stack>
+        ) : null}
       </ViewerFrame>
       <Modal
         opened={confirming}

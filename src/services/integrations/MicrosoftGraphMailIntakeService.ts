@@ -227,6 +227,13 @@ export function isAttendanceReport(message: Pick<GraphMessage, 'subject'>): bool
   return /contractor attendance report/i.test(emailSubjectLine(String(message.subject || '')))
 }
 
+/** Order digits on an attendance-report subject (`Contractor Attendance Report 624962772`). */
+export function attendanceReportOrder(subject: string): string | undefined {
+  if (!/contractor attendance report/i.test(emailSubjectLine(subject))) return undefined
+  const match = emailSubjectLine(subject).match(/\b(\d{6,})\b/)
+  return match?.[1]
+}
+
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
   const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
   const name = sender.split('@')[0] || ''
@@ -443,6 +450,11 @@ export class MicrosoftGraphMailIntakeService {
       /* the token or Graph was unreachable; the jobs stay unchecked for the next read */
     }
     try {
+      await this.catchUpAttendanceReports(config)
+    } catch {
+      /* a store order waiting on its completion email is tried again on the next read */
+    }
+    try {
       await this.fillFromStoredDocuments(config.orgTenantId)
     } catch {
       /* a document that cannot be read is left as it was; the next read tries the rest */
@@ -642,6 +654,11 @@ export class MicrosoftGraphMailIntakeService {
       await this.recordHssMaterials(config, message).catch(() => undefined)
       return 'skipped'
     }
+    // Store completion emails arrive from noreply after the worker closes. They are not new jobs;
+    // file them on the open order so the pause at await_attendance_report can clear.
+    if (isAttendanceReport(message)) {
+      return this.fileAttendanceReport(config, message)
+    }
     if (emailIsNotAJob(message)) return 'skipped'
     const sourceMessageId = String(message.internetMessageId || message.id).slice(0, 500)
     const db = DatabaseManager.getDatabase()
@@ -774,6 +791,73 @@ export class MicrosoftGraphMailIntakeService {
     }
   }
 
+  /**
+   * A contractor attendance report (noreply) lands after the worker closes. Match it to the store
+   * order by conversation or the digits in the subject, file it, and never open a second job.
+   */
+  private async fileAttendanceReport(
+    config: MailIntakeConfig,
+    message: GraphMessage,
+  ): Promise<'replies' | 'alreadySaved' | 'skipped'> {
+    const order = attendanceReportOrder(String(message.subject || ''))
+    const existing = jobIntakeRepository.findJobForIncomingMail(config.orgTenantId, {
+      conversationId: message.conversationId,
+      poNumber: order,
+    })
+    if (existing) return this.keepOnExisting(config, existing.id, message)
+    // Manual New job (no intake) or a store order whose intake link is missing: still clear the pause.
+    if (!order) return 'skipped'
+    const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
+    const runId = FieldExecutionActions.findPausedStoreOrderByPo(config.orgTenantId, order)
+    if (!runId) return 'skipped'
+    let filename = emailSubjectLine(String(message.subject || ''))
+    let attachmentId: string | undefined
+    if (message.id) {
+      try {
+        const { attachments } = await this.attachments(config, message.id)
+        const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
+        if (report?.filename) filename = report.filename
+      } catch {
+        /* subject is enough to mark the email as received */
+      }
+    }
+    await FieldExecutionActions.applyCompletionEmail(runId, { filename, attachmentId })
+    return 'replies'
+  }
+
+  /**
+   * Store orders paused for the completion email: search again even after the first file pass.
+   * Late noreply reports are skipped by the inbox filter unless filed above; this catch-up covers
+   * reports already in the mailbox that keepJobMail missed at create time.
+   */
+  private async catchUpAttendanceReports(config: MailIntakeConfig): Promise<void> {
+    const rows = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT i.id AS id,
+                i.source_conversation_id AS conversationId,
+                json_extract(i.payload_json, '$.poNumber') AS poNumber
+           FROM workflow_runs r
+           JOIN job_intakes i
+             ON i.tenant_id = r.tenant_id AND i.workflow_run_id = r.id
+          WHERE r.tenant_id = ?
+            AND r.status = 'paused'
+            AND json_extract(r.output, '$.pauseReason') = 'await_attendance_report'
+            AND json_extract(i.payload_json, '$.sourceType') = 'email'
+            AND COALESCE(json_extract(r.output, '$.attendanceReport.receivedAt'), '') = ''
+          ORDER BY r.created_at DESC
+          LIMIT 20`,
+      )
+      .all(config.orgTenantId) as Array<{ id: string; conversationId?: string; poNumber?: string }>
+    for (const row of rows) {
+      if (!row.conversationId && !row.poNumber) continue
+      try {
+        await this.keepJobMail(config, row.id, { conversationId: row.conversationId, poNumber: row.poNumber }, true)
+      } catch {
+        // Leave it waiting. The next mailbox read tries again.
+      }
+    }
+  }
+
   /** A reply or the same order again: the email and its files go on the job, and no new job is opened. */
   private async keepOnExisting(
     config: MailIntakeConfig,
@@ -783,13 +867,28 @@ export class MicrosoftGraphMailIntakeService {
     const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
     const direction = sender === config.mailbox.toLowerCase() ? 'out' : 'in'
     const added = jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
+    let attachments: JobIntakeAttachmentInput[] = []
     if (message.id) {
       try {
         // Inline photos do not set "has attachments", so the files are always asked for.
-        const { attachments } = await this.attachments(config, message.id)
+        const got = await this.attachments(config, message.id)
+        attachments = got.attachments
         if (attachments.length > 0) jobIntakeRepository.addAttachments(config.orgTenantId, intakeId, attachments)
       } catch {
         // The email is on the trail. Its files are picked up by the file check.
+      }
+    }
+    if (isAttendanceReport(message)) {
+      try {
+        const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
+        const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
+        const sha = report ? createHash('sha256').update(Buffer.from(report.contentBase64, 'base64')).digest('hex') : undefined
+        await FieldExecutionActions.noteAttendanceReport(config.orgTenantId, intakeId, {
+          filename: report?.filename || emailSubjectLine(String(message.subject || '')),
+          attachmentId: sha ? jobIntakeRepository.attachmentIdBySha(config.orgTenantId, intakeId, sha) : undefined,
+        })
+      } catch {
+        // Thread + files are kept; the attendance catch-up tries again on the next read.
       }
     }
     return added ? 'replies' : 'alreadySaved'

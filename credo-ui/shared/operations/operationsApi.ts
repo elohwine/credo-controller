@@ -1364,6 +1364,15 @@ export function operationsApi(backend: string, token: string | null | undefined)
       }),
     revokeStatusLink: (runId: string) =>
       call<{ revoked: number }>(`/workflows/runs/${encodeURIComponent(runId)}/status-link`, { method: 'DELETE' }),
+    /**
+     * Owner/admin: while a store order waits for the Lidl completion email, mark it received or
+     * say it is not needed so the job continues.
+     */
+    markCompletionEmail: (runId: string, body: { filename?: string; waived?: boolean; reason?: string } = {}) =>
+      call<{ status: string; pauseReason?: string }>(`/workflows/runs/${encodeURIComponent(runId)}/completion-email`, {
+        method: 'POST',
+        body,
+      }),
     rateCards: () => call<{ items: RateCard[] }>(`${base}/rate-cards`).then((data) => data.items),
     saveJobSheetTemplate: (problemType: string, items: JobSheetItem[]) =>
       call(`${base}/job-sheets`, { method: 'PUT', body: { problemType, items } }),

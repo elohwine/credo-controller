@@ -15,6 +15,7 @@ import {
   type NewJobUploads,
 } from './newJobFileUpload'
 import { STAGE_ATTACHMENT_ACCEPT, STAGE_ATTACHMENT_MAX_FILES } from '../../../src/config/stageAttachment'
+import { NEW_JOB_COPY } from './newJobFormCopy'
 
 export { EMPTY_NEW_JOB_FILES, attachNewJobFiles, fileSizeLabel, newJobFileKey, newJobFilesBody, newJobFilesProblem, newJobUploading }
 export type { NewJobFilesValue, NewJobUploadStatus, NewJobUploads }
@@ -81,11 +82,10 @@ export function NewJobFilesField({
   return (
     <Stack gap={6}>
       <Text size="sm" fw={500}>
-        Photos and documents
+        {NEW_JOB_COPY.files.title}
       </Text>
       <Text size="xs" c="dimmed">
-        The client&apos;s PO, a PPM schedule or a site photo. They go on the Job created step. Photos and PDFs, up to{' '}
-        {STAGE_ATTACHMENT_MAX_FILES}, 8 MB each.
+        {NEW_JOB_COPY.files.help(STAGE_ATTACHMENT_MAX_FILES)}
       </Text>
       {value.files.map((file, index) => (
         <Group key={`${file.name}-${index}`} gap="xs" wrap="nowrap" mih={phone ? 48 : undefined}>

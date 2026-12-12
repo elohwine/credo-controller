@@ -51,15 +51,25 @@ describe('AttendanceService', () => {
     expect(() => time.clockOut(ORG, 'user-1')).toThrow('not clocked in')
   })
 
-  it('says whether a location was shared, and takes one shared later on the same entry', () => {
-    const without = time.clockIn(ORG, 'user-1')
-    expect(without.located).toBe(false)
-    const later = time.clockIn(ORG, 'user-1', { lat: 51.5, lng: -0.1 })
-    expect(later).toMatchObject({ id: without.id, located: true })
+  it('allows phone clock-in without a location, then keeps the first point once set', () => {
+    const soft = time.clockIn(ORG, 'user-1', { source: 'phone' })
+    expect(soft.located).toBe(false)
+    const filled = time.clockIn(ORG, 'user-1', { lat: 51.5, lng: -0.1 })
+    expect(filled).toMatchObject({ id: soft.id, located: true })
+    // Already clocked in: a second call without a point still returns the open entry.
+    expect(time.clockIn(ORG, 'user-1').id).toBe(soft.id)
     // The first point stays: a second share does not move where the day started.
     time.clockIn(ORG, 'user-1', { lat: 10, lng: 10 })
     expect(db.prepare(`SELECT in_lat, in_lng FROM attendance_entries`).get()).toEqual({ in_lat: 51.5, in_lng: -0.1 })
     expect(time.dayClockPoints(ORG, new Date().toISOString().slice(0, 10)).get('user-1')).toMatchObject({ lat: 51.5, lng: -0.1 })
+  })
+
+  it('lets a job arrival start the day without GPS, then a phone call can finish the location', () => {
+    time.startDayFromArrival(ORG, 'user-1', 'RUN-LOC')
+    const open = time.status(ORG, 'user-1').open
+    expect(open?.located).toBe(false)
+    const filled = time.clockIn(ORG, 'user-1', { lat: 51.5, lng: -0.1 })
+    expect(filled).toMatchObject({ id: open!.id, located: true })
   })
 
   it('a job arrival starts the day only when not clocked in, and never throws', () => {
@@ -87,7 +97,7 @@ describe('AttendanceService', () => {
     expect(raise).toHaveBeenCalledTimes(1)
     time.onTimesheetDecision('REQ-1', 'rejected')
     expect((await time.submitWeek(ORG, 'user-1', '2026-11-16')).timesheet).toEqual({ status: 'submitted', requestId: 'REQ-2' })
-    time.clockIn(ORG, 'user-1')
+    time.clockIn(ORG, 'user-1', { lat: 51.5, lng: -0.1 })
     await expect(time.submitWeek(ORG, 'user-1', weekStartOf(new Date().toISOString().slice(0, 10)))).rejects.toThrow('Clock out first')
   })
 

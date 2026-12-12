@@ -51,6 +51,8 @@ import {
   type OperationsApi,
   type ResponsePriority,
 } from './operationsApi'
+import { readClockLocation } from '../location'
+import { SiteGoingThere } from './SiteGoingThere'
 import { TodayJobsMap } from './TodayJobsMap'
 
 type Period = 'today' | 'week' | 'open'
@@ -931,6 +933,8 @@ function MyJobs({
   const [recent, setRecent] = useState<MyRecentWorkItem[]>([])
   const [failed, setFailed] = useState(false)
   const [picked, setPicked] = useState<JobsListFilter | null>(null)
+  /** Soft device point for Today distance only: undefined while asking, null if refused. */
+  const [deviceFix, setDeviceFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
   const phone = surface === 'phone'
   const filterHere = Boolean(orgTenantId)
 
@@ -960,6 +964,41 @@ function MyJobs({
       cancelled = true
     }
   }, [api, refreshKey, phone, orgTenantId])
+
+  // Soft location for Today distance — must run before any early return (hooks order).
+  const todayKey = new Date().toISOString().slice(0, 10)
+  const todayIds = (() => {
+    if (!rows?.length) return ''
+    const hasSite = (row: JobRegisterRow) => Boolean(String(row.location || '').trim())
+    const booked = rows.filter(
+      (row) => MY_OPEN.has(row.category) && hasSite(row) && row.scheduledDate?.slice(0, 10) === todayKey,
+    )
+    const list = (
+      booked.length
+        ? booked
+        : rows.filter(
+            (row) =>
+              hasSite(row) &&
+              (row.category === 'assigned' || row.category === 'active' || row.category === 'arrived'),
+          )
+    ).slice(0, phone ? 5 : 8)
+    return list.map((row) => row.id).join(',')
+  })()
+  useEffect(() => {
+    if (!todayIds) {
+      setDeviceFix(undefined)
+      return
+    }
+    let cancelled = false
+    setDeviceFix(undefined)
+    void readClockLocation().then((fix) => {
+      if (cancelled) return
+      setDeviceFix(fix ? { lat: fix.lat, lng: fix.lng } : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [todayIds, refreshKey])
 
   if (failed) return <>{fallback}</>
   if (!rows) {
@@ -1013,7 +1052,35 @@ function MyJobs({
     .filter((row) => (picked ? inPicked(row) : MY_OPEN.has(row.category)))
     .sort((a, b) => bookedKey(a).localeCompare(bookedKey(b)))
     .slice(0, picked ? undefined : phone ? 5 : 8)
+  const withSite = (row: JobRegisterRow) => Boolean(String(row.location || '').trim())
+  const bookedToday = rows
+    .filter((row) => MY_OPEN.has(row.category) && withSite(row) && row.scheduledDate?.slice(0, 10) === todayKey)
+    .sort((a, b) => bookedKey(a).localeCompare(bookedKey(b)))
+  // When nothing is booked for today, still offer Directions for open jobs that have a site.
+  const todaySites = (
+    bookedToday.length
+      ? bookedToday
+      : rows.filter(
+          (row) =>
+            withSite(row) &&
+            (row.category === 'assigned' || row.category === 'active' || row.category === 'arrived'),
+        )
+  ).slice(0, phone ? 5 : 8)
   const openJob = (runId: string) => onOpen({ kind: 'job', runId, ...(orgTenantId ? { orgTenantId } : {}) })
+  const asNamed = (row: JobRegisterRow): NamedJob => ({
+    id: row.id,
+    kind: row.kind,
+    reference: row.reference,
+    storeNumber: row.storeNumber,
+    poNumber: row.poNumber,
+    location: row.location,
+    description: row.description,
+    category: row.category,
+    step: row.step,
+    scheduledDate: row.scheduledDate,
+    receivedAt: row.createdAt,
+    marks: [],
+  })
 
   return (
     <Stack gap="sm">
@@ -1036,6 +1103,25 @@ function MyJobs({
           />
         ))}
       </SimpleGrid>
+      {todaySites.length > 0 && !picked && (
+        <Section title="Today">
+          <Stack gap={6} data-testid="my-jobs-today">
+            {todaySites.map((row) => (
+              <NamedJobRow
+                key={`today-${row.id}`}
+                phone={phone}
+                showWorker={false}
+                showDirections
+                surface={surface}
+                api={api}
+                deviceFix={deviceFix}
+                job={asNamed(row)}
+                onOpen={() => openJob(row.id)}
+              />
+            ))}
+          </Stack>
+        </Section>
+      )}
       <Section
         title={pickedTile ? `${pickedTile.label} (${open.length})` : 'My open jobs'}
         action={
@@ -1061,20 +1147,7 @@ function MyJobs({
                 key={row.id}
                 phone={phone}
                 showWorker={false}
-                job={{
-                  id: row.id,
-                  kind: row.kind,
-                  reference: row.reference,
-                  storeNumber: row.storeNumber,
-                  poNumber: row.poNumber,
-                  location: row.location,
-                  description: row.description,
-                  category: row.category,
-                  step: row.step,
-                  scheduledDate: row.scheduledDate,
-                  receivedAt: row.createdAt,
-                  marks: [],
-                }}
+                job={asNamed(row)}
                 onOpen={() => openJob(row.id)}
               />
             ))}
@@ -1180,11 +1253,20 @@ function NamedJobRow({
   phone,
   onOpen,
   showWorker = true,
+  showDirections = false,
+  surface = 'portal',
+  api = null,
+  deviceFix,
 }: {
   job: NamedJob
   phone: boolean
   onOpen: () => void
   showWorker?: boolean
+  /** Worker Home Today: distance + maps from here to the site. */
+  showDirections?: boolean
+  surface?: 'portal' | 'phone'
+  api?: OperationsApi | null
+  deviceFix?: { lat: number; lng: number } | null
 }) {
   const status = JOB_CATEGORY_WORDS[job.category]
   // A job with no reference falls back to its record id on the server; never show that.
@@ -1203,46 +1285,58 @@ function NamedJobRow({
     .filter(Boolean)
     .join(' · ')
   return (
-    <UnstyledButton
-      onClick={onOpen}
-      mih={56}
-      style={{ borderRadius: 12, padding: '8px 12px', border: '1px solid var(--mantine-color-default-border)' }}
-    >
-      <Group justify="space-between" wrap={phone ? 'wrap' : 'nowrap'} gap="xs" align="flex-start">
-        <Box style={{ minWidth: 0, flex: 1 }}>
-          <Text size="sm" fw={500} lineClamp={1}>
-            {title || 'Job'}
-          </Text>
-          {job.description && (
-            <Text size="sm" lineClamp={phone ? 2 : 1}>
-              {job.description}
+    <Stack gap={6}>
+      <UnstyledButton
+        onClick={onOpen}
+        mih={56}
+        style={{ borderRadius: 12, padding: '8px 12px', border: '1px solid var(--mantine-color-default-border)' }}
+      >
+        <Group justify="space-between" wrap={phone ? 'wrap' : 'nowrap'} gap="xs" align="flex-start">
+          <Box style={{ minWidth: 0, flex: 1 }}>
+            <Text size="sm" fw={500} lineClamp={1}>
+              {title || 'Job'}
             </Text>
-          )}
-          <Text size="xs" c="dimmed" lineClamp={phone ? 2 : 1}>
-            {where}
-          </Text>
-          {job.sameStoreWith && (
-            <Text size="xs" c={`${JOB_MARKS.same_store.color}.7`} lineClamp={2}>
-              {job.sameStoreWith.workerName || 'Someone'} is already on {job.sameStoreWith.reference} at this store.
-              Ask them to cover this one.
+            {job.description && (
+              <Text size="sm" lineClamp={phone ? 2 : 1}>
+                {job.description}
+              </Text>
+            )}
+            <Text size="xs" c="dimmed" lineClamp={phone ? 2 : 1}>
+              {where}
             </Text>
-          )}
-        </Box>
-        <Stack gap={4} align={phone ? 'flex-start' : 'flex-end'} style={{ flexShrink: 0 }}>
-          {status && (
-            <Badge variant="light" color={status.color}>
-              {status.label}
-            </Badge>
-          )}
-          {job.step && (
-            <Text size="xs" fw={500}>
-              {job.step}
-            </Text>
-          )}
-          <JobMarkBadges marks={job.marks} />
-        </Stack>
-      </Group>
-    </UnstyledButton>
+            {job.sameStoreWith && (
+              <Text size="xs" c={`${JOB_MARKS.same_store.color}.7`} lineClamp={2}>
+                {job.sameStoreWith.workerName || 'Someone'} is already on {job.sameStoreWith.reference} at this store.
+                Ask them to cover this one.
+              </Text>
+            )}
+          </Box>
+          <Stack gap={4} align={phone ? 'flex-start' : 'flex-end'} style={{ flexShrink: 0 }}>
+            {status && (
+              <Badge variant="light" color={status.color}>
+                {status.label}
+              </Badge>
+            )}
+            {job.step && (
+              <Text size="xs" fw={500}>
+                {job.step}
+              </Text>
+            )}
+            <JobMarkBadges marks={job.marks} />
+          </Stack>
+        </Group>
+      </UnstyledButton>
+      {showDirections && (
+        <SiteGoingThere
+          api={api}
+          site={{ address: job.location }}
+          surface={surface}
+          deviceFix={deviceFix}
+          fullWidth={phone}
+          variant="default"
+        />
+      )}
+    </Stack>
   )
 }
 

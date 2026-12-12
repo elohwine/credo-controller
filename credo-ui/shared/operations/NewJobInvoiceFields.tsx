@@ -10,6 +10,7 @@ import {
 import { STAGE_ATTACHMENT_MAX_BYTES } from '../../../src/config/stageAttachment'
 import { ViewerFrame } from '../FileViewer'
 import type { OperationsApi } from './operationsApi'
+import { NEW_JOB_COPY } from './newJobFormCopy'
 import { useConfiguredInvoiceProvider } from './useConfiguredInvoiceProvider'
 
 /** The invoice made outside, typed while the job is made. Every field is optional: it can all be added later. */
@@ -70,12 +71,11 @@ export function NewJobInvoiceFields({
       <ViewerFrame opened={open} onClose={() => setOpen(false)} title="Client invoice (optional)" surface={surface}>
         <Stack gap="xs">
           <Text size="sm" c="dimmed">
-            Already invoiced in {label}? Add its number and PDF now, or later with Add client invoice on the job. The invoice, job photos,
-            purchase order and completion record can then be emailed together.
+            {NEW_JOB_COPY.invoice.sheetHelp(label)}
           </Text>
           <TextInput
             label={JOB_INVOICE_REF_LABELS.external}
-            description={`The number in ${label}, such as INV-0042.`}
+            placeholder={NEW_JOB_COPY.invoice.numberPlaceholder}
             value={value.number}
             maxLength={40}
             onChange={(event) => onChange({ ...value, number: event.currentTarget.value })}

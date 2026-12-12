@@ -1448,6 +1448,33 @@ describe('FEPT chain — the job is signed off first, then a store order waits f
     expect(openCards.n).toBe(0)
   })
 
+  test('the office can mark or waive the completion email while a store order waits', async () => {
+    const receivedId = await finishWork('624977351')
+    await workflowService.resumeWorkflow(receivedId, signOff('vp-office-1'))
+    expect(runState(receivedId).pauseReason).toBe('await_attendance_report')
+    expect(FieldExecutionActions.findPausedStoreOrderByPo(org.orgTenantId, '624977351')).toBe(receivedId)
+    await FieldExecutionActions.officeCompletionEmail(receivedId, {
+      filename: 'office-marked.pdf',
+      byUserId: org.ownerUserId,
+    })
+    expect(runState(receivedId).attendanceReport).toMatchObject({ filename: 'office-marked.pdf' })
+    expect(runState(receivedId).pauseReason).not.toBe('await_attendance_report')
+
+    const waivedId = await finishWork('624977352')
+    await workflowService.resumeWorkflow(waivedId, signOff('vp-office-2'))
+    expect(runState(waivedId).pauseReason).toBe('await_attendance_report')
+    await expect(FieldExecutionActions.officeCompletionEmail(waivedId, { waived: true, reason: '' })).rejects.toThrow(
+      /why the completion email/i,
+    )
+    await FieldExecutionActions.officeCompletionEmail(waivedId, {
+      waived: true,
+      reason: 'Store confirmed by phone',
+      byUserId: org.ownerUserId,
+    })
+    expect(runState(waivedId).attendanceReport).toMatchObject({ waived: true, reason: 'Store confirmed by phone' })
+    expect(runState(waivedId).pauseReason).not.toBe('await_attendance_report')
+  })
+
   test('a job without a store order skips the report wait after sign-off', async () => {
     const runId = await finishWork('PO-PLAIN-1')
     expect(runState(runId).pauseReason).toBe('await_acknowledgement')

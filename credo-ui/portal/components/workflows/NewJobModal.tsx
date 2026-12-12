@@ -41,6 +41,7 @@ import {
   FIELD_PROBLEM_TYPES,
   JOB_ORDER_TYPES,
 } from '../../../shared/operations/jobOptions'
+import { NEW_JOB_COPY } from '../../../shared/operations/newJobFormCopy'
 import {
   EMPTY_NEW_JOB_FILES,
   NewJobFilesField,
@@ -332,23 +333,22 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         )}
         <Group grow align="flex-start">
           <Select
-            label="Order type"
-            description="PPM is planned preventive maintenance."
+            label={NEW_JOB_COPY.orderType.label}
             data={JOB_ORDER_TYPES}
             value={form.orderType}
             allowDeselect={false}
             onChange={(orderType) => setForm({ ...form, orderType: orderType || 'reactive' })}
           />
           <TextInput
-            label="PO No (if provided)"
-            placeholder="e.g. PO-2026-004"
+            label={NEW_JOB_COPY.poNumber.label}
+            placeholder={NEW_JOB_COPY.poNumber.placeholder}
             value={form.poNumber}
             onChange={(e) => setForm({ ...form, poNumber: e.currentTarget.value })}
           />
         </Group>
         <Textarea
-          label="Special instructions"
-          placeholder="e.g. Fix window leak, Block B"
+          label={NEW_JOB_COPY.specialInstructions.label}
+          placeholder={NEW_JOB_COPY.specialInstructions.placeholder}
           required
           minRows={2}
           value={form.description}
@@ -356,8 +356,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         />
         <Group grow>
           <Autocomplete
-            label="Branch"
-            placeholder="Choose or enter a branch"
+            label={NEW_JOB_COPY.branch.label}
+            placeholder={NEW_JOB_COPY.branch.placeholder}
             data={choices.branches}
             value={form.branch}
             onChange={(branch) => setForm({ ...form, branch })}
@@ -373,14 +373,14 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
           />
         </Group>
         <Checkbox
-          label="Also photograph hidden work"
-          description="One extra photo in the middle of the job, for work that will be covered up (wiring, pipework). It is not the before photos: those are always part of the on-site check."
+          label={NEW_JOB_COPY.hiddenWork.label}
+          description={NEW_JOB_COPY.hiddenWork.description}
           checked={form.requireConcealedWorkPhoto}
           onChange={(e) => setForm({ ...form, requireConcealedWorkPhoto: e.currentTarget.checked })}
         />
         <Select
-          label="Problem type"
-          placeholder="Select a type"
+          label={NEW_JOB_COPY.problemType.label}
+          placeholder={NEW_JOB_COPY.problemType.placeholder}
           clearable
           searchable
           data={withCurrent(choices.problemTypes, form.problemType)}
@@ -390,8 +390,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <ContactPickerSelect
           contacts={contacts}
           requirePhone={false}
-          label="Pick the client from contacts"
-          description="Fills the client name, mobile number and store number."
+          label={NEW_JOB_COPY.contact.label}
+          description={NEW_JOB_COPY.contact.description}
           onPick={(picked) => {
             if (picked)
               setForm((prev) => ({
@@ -404,33 +404,34 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         />
         <Group grow>
           <TextInput
-            label="Customer"
+            label={NEW_JOB_COPY.customer.label}
+            placeholder={NEW_JOB_COPY.customer.placeholder}
             value={form.clientName}
             onChange={(e) => setForm({ ...form, clientName: e.currentTarget.value })}
           />
           <TextInput
-            label="Address"
+            label={NEW_JOB_COPY.address.label}
+            placeholder={NEW_JOB_COPY.address.placeholder}
             value={form.location}
             onChange={(e) => setForm({ ...form, location: e.currentTarget.value })}
           />
         </Group>
         <PhoneField
           surface="portal"
-          label="Client mobile number"
-          description="The client gets the bill, and any extra-work quote, as a text with a pay link. Leave empty if the client is billed another way."
+          label={NEW_JOB_COPY.clientPhone.label}
+          description={NEW_JOB_COPY.clientPhone.description}
           value={form.clientPhone}
           onChange={(clientPhone) => setForm({ ...form, clientPhone })}
         />
         <Group grow>
           <TextInput
             type="date"
-            label="Scheduled date"
+            label={NEW_JOB_COPY.bookedFor.label}
             value={form.scheduledDate}
             onChange={(e) => setForm({ ...form, scheduledDate: e.currentTarget.value })}
           />
           <NumberInput
-            label="Amount to invoice the client"
-            description="Sent to the client as soon as the worker closes the job."
+            label={NEW_JOB_COPY.amount.label}
             min={0}
             value={form.amount}
             onChange={(value) => setForm({ ...form, amount: value })}
@@ -444,8 +445,8 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         </Group>
         <JobPaymentPlanFields value={form} onChange={(plan) => setForm({ ...form, ...plan })} />
         <NumberInput
-          label="Worker payout (optional)"
-          description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after the worker closes it, with no payout step."
+          label={NEW_JOB_COPY.workerPayout.label}
+          description={NEW_JOB_COPY.workerPayout.description}
           min={0}
           value={form.payoutAmount}
           onChange={(value) => setForm({ ...form, payoutAmount: value })}
@@ -453,8 +454,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <AssigneePicker
           api={operations}
           surface="portal"
-          label="Who goes out"
-          description="Only active members who completed their invitation are listed. Ordered by who is close and free when the store or address is set."
+          label={NEW_JOB_COPY.assignee.label}
           options={[stageActorOption(actorsView, FIELD_WORKER_STAGE, members), ...peopleOptions]}
           value={form.assigneeId}
           onChange={(value) => setForm({ ...form, assigneeId: value || STAGE_ACTOR })}
@@ -497,7 +497,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         <NewJobFilesField value={jobFiles} onChange={setJobFiles} surface="portal" uploads={uploads} />
         <NewJobInvoiceFields value={jobInvoice} onChange={setJobInvoice} surface="portal" api={operations} />
         <Text size="xs" c="dimmed">
-          The worker closes the job with their staff card. Payment is released after that by the person chosen for it under Who does what.
+          {NEW_JOB_COPY.footer}
         </Text>
         {saving && saveStatus && (
           <Stack gap={4} aria-live="polite" data-testid="new-job-progress">
@@ -537,7 +537,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     >
       <FormCard
         title="New job"
-        subtitle="Create a job and send it to the worker. The worker closes it with their staff card when the work is done."
+        subtitle={NEW_JOB_COPY.subtitle}
         issuer={readActiveOrganization()?.name}
         icon={<IconBriefcase size={24} />}
       >

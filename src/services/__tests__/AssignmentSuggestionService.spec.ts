@@ -62,9 +62,10 @@ describe('AssignmentSuggestionService', () => {
   it('lists free people nearest first, then busy, then away, with the reason', async () => {
     const result = await assignmentSuggestionService.suggest(ORG, { storeNumber: '2153', need: 'signage' })
     expect(result.site?.found).toBe(true)
-    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-clock', 'u-job', 'u-none', 'u-busy', 'u-out', 'u-away'])
+    // Away people with no live point sort by name: Amos (sick) before Farai (clocked out).
+    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-clock', 'u-job', 'u-none', 'u-busy', 'u-away', 'u-out'])
 
-    const [clock, jobBased, unknown, busy, out, sick] = result.suggestions
+    const [clock, jobBased, unknown, busy, sick, out] = result.suggestions
     expect(clock).toMatchObject({ status: 'free', basis: 'clock-in', skillMatch: true })
     expect(clock.distanceKm).toBeGreaterThan(15)
     expect(clock.distanceKm).toBeLessThan(30)
@@ -96,8 +97,50 @@ describe('AssignmentSuggestionService', () => {
     ].sort((a, b) => a.localeCompare(b)))
   })
 
-  it('does not use today\'s clock-in when the date asked for is another day', async () => {
+  it('still uses today\'s clock-in for distance when the job is booked for another day', async () => {
     const result = await assignmentSuggestionService.suggest(ORG, { storeNumber: '2153', date: '2030-01-01' })
-    expect(result.suggestions.find((s) => s.userId === 'u-clock')).toMatchObject({ basis: 'unknown' })
+    expect(result.suggestions.find((s) => s.userId === 'u-clock')).toMatchObject({
+      basis: 'clock-in',
+      clockedIn: true,
+    })
+    expect(result.suggestions.find((s) => s.userId === 'u-clock')?.distanceKm).toBeGreaterThan(15)
+  })
+
+  it('keeps Free nearest before Free farther before Busy before Away', async () => {
+    const HARARE = { latitude: -17.8292, longitude: 31.0522 }
+    const HARARE_NEAR = { latitude: -17.83, longitude: 31.05 }
+    const HARARE_FAR = { latitude: -17.9, longitude: 31.2 }
+    jest.spyOn(operationsRegisterService, 'listAttendants').mockReturnValue([
+      person('u-busy-near', 'Busy Near'),
+      person('u-free-far', 'Free Far'),
+      person('u-free-near', 'Free Near'),
+      person('u-away', 'Away'),
+    ])
+    jest.spyOn(leaveService, 'awayOn').mockReturnValue(new Map([['u-away', 'leave']]))
+    jest.spyOn(attendanceService, 'dayClockPoints').mockReturnValue(
+      new Map([
+        ['u-free-near', { clockInAt: `${TODAY}T07:00:00.000Z`, lat: HARARE_NEAR.latitude, lng: HARARE_NEAR.longitude }],
+        ['u-free-far', { clockInAt: `${TODAY}T07:00:00.000Z`, lat: HARARE_FAR.latitude, lng: HARARE_FAR.longitude }],
+        ['u-busy-near', { clockInAt: `${TODAY}T07:00:00.000Z`, lat: HARARE_NEAR.latitude, lng: HARARE_NEAR.longitude }],
+      ]),
+    )
+    jest.spyOn(operationsRegisterService, 'listJobs').mockReturnValue([
+      job('b1', 'u-busy-near', 'Samora Machel Avenue, Harare'),
+      job('b2', 'u-busy-near', 'Samora Machel Avenue, Harare'),
+      job('b3', 'u-busy-near', 'Samora Machel Avenue, Harare'),
+    ])
+    jest.spyOn(jobDashboardSettingsService, 'placeOf').mockImplementation(async (_org: string, address: string) => {
+      if (address.toLowerCase().includes('harare')) return HARARE
+      return undefined
+    })
+    jest.spyOn(operationsRegisterService, 'listStores').mockReturnValue([])
+
+    const result = await assignmentSuggestionService.suggest(ORG, { location: '123 Samora Machel Avenue, Harare' })
+    expect(result.site?.found).toBe(true)
+    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-free-near', 'u-free-far', 'u-busy-near', 'u-away'])
+    expect(result.suggestions[0]).toMatchObject({ status: 'free', basis: 'clock-in' })
+    expect(result.suggestions[0].distanceKm!).toBeLessThan(result.suggestions[1].distanceKm!)
+    expect(result.suggestions[2].status).toBe('busy')
+    expect(result.suggestions[3].status).toBe('away')
   })
 })

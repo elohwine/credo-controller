@@ -179,19 +179,22 @@ export class AttendanceService {
     return byUser
   }
 
-  /** Starts the day. Clocking in twice keeps the first entry. */
+  /** Starts the day. Clocking in twice keeps the first entry. Phone may open without a location and finish it later. */
   public clockIn(
     tenantId: string,
     userId: string,
     input: { lat?: number; lng?: number; source?: AttendanceSource; jobRunId?: string; note?: string } = {},
   ): AttendanceEntry {
     const employeeId = this.employeeFor(tenantId, userId)
+    const source: AttendanceSource = input.source || 'phone'
+    const lat = coordinate(input.lat, 90)
+    const lng = coordinate(input.lng, 180)
+    const hasPoint = lat !== null && lng !== null
     const open = this.openRow(tenantId, employeeId)
     if (open) {
       // Clocked in with no location earlier: a location shared now is where they started the day.
-      const lat = coordinate(input.lat, 90)
-      const lng = coordinate(input.lng, 180)
-      if (open.in_lat == null && open.in_lng == null && lat !== null && lng !== null) {
+      if (open.in_lat == null && open.in_lng == null) {
+        if (!hasPoint) return entryView(open)
         this.db()
           .prepare(`UPDATE attendance_entries SET in_lat = ?, in_lng = ?, updated_at = ? WHERE id = ?`)
           .run(lat, lng, new Date().toISOString(), open.id)
@@ -199,6 +202,7 @@ export class AttendanceService {
       }
       return entryView(open)
     }
+    // Phone clock-in asks for location but still opens the day when refused; the UI offers finish later.
     const now = new Date().toISOString()
     const id = randomUUID()
     this.db()
@@ -211,10 +215,10 @@ export class AttendanceService {
         tenantId,
         employeeId,
         now,
-        input.source || 'phone',
+        source,
         input.jobRunId || null,
-        coordinate(input.lat, 90),
-        coordinate(input.lng, 180),
+        lat,
+        lng,
         String(input.note || '').trim().slice(0, 300) || null,
         now,
         now,

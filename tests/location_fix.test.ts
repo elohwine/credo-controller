@@ -130,7 +130,11 @@ describe('location for a geotagged step photo', () => {
     expect(stamp).toContain('known?: { lat: number; lng: number } | null')
     expect(stamp).toContain('readOptionalLocation(')
     expect(timePanels).toContain('readClockLocation(')
+    expect(timePanels).toContain('optionalPosition')
+    expect(timePanels).not.toContain('requirePosition')
     expect(timePanels).not.toContain('Share my location')
+    expect(timePanels).toContain('Allow location to finish clock-in')
+    expect(timePanels).toContain('LOCATION_LATER')
     // Mobile arrival uses readDeviceLocation (Capacitor on native, browser on web) and shows inline locating/error state.
     expect(phoneFinance).toContain('readDeviceLocation(')
     expect(phoneFinance).toContain('cpLocationError')
@@ -148,5 +152,12 @@ describe('location for a geotagged step photo', () => {
     expect(sendingPhotosWords([100])).toContain('Sending 1 photo to the job')
     expect(read('credo-ui/portal/components/workflows/WorkerJobSteps.tsx')).toContain('sendingPhotosWords(')
     expect(read('credo-ui/mobile/components/scan/EvidenceCapture.tsx')).toContain('sendingPhotosWords(')
+  })
+
+  test('Going-there distance words match Who goes out under-1 km', async () => {
+    const { awayWords } = await import('../credo-ui/shared/operations/siteDistance')
+    expect(awayWords(400)).toBe('Under 1 km away')
+    expect(awayWords(2400)).toBe('2.4 km away')
+    expect(awayWords(15_000)).toBe('15 km away')
   })
 })

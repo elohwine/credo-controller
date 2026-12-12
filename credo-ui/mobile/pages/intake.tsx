@@ -26,6 +26,7 @@ import { getActiveOrgId, getContextMode, getOrgToken, isEmployeeOrgRole } from '
 import { usePhoneOperations } from '@/lib/operations'
 import { IncomingJobs } from '../../shared/operations/IncomingJobs'
 import { JobScheduleFields } from '../../shared/operations/JobScheduleFields'
+import { NEW_JOB_COPY } from '../../shared/operations/newJobFormCopy'
 import { enrolledJobMembers } from '../../shared/jobPeople'
 
 interface Member {
@@ -324,8 +325,8 @@ export default function IntakePage() {
                   onChange={(event) => setForm((current) => ({ ...current, scheduledDate: event.currentTarget.value }))}
                 />
                 <Checkbox
-                  label="Also photograph hidden work"
-                  description="One extra photo in the middle of the job, for work that will be covered up (wiring, pipework). It is not the before photos: those are always part of the on-site check."
+                  label={NEW_JOB_COPY.hiddenWork.label}
+                  description={NEW_JOB_COPY.hiddenWork.description}
                   checked={form.requireConcealedWorkPhoto}
                   onChange={(event) =>
                     setForm((current) => ({ ...current, requireConcealedWorkPhoto: event.currentTarget.checked }))

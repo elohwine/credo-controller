@@ -995,6 +995,39 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * While a store order waits for the Lidl completion email, an owner or admin can mark that email
+   * as received (or say it is not needed with a reason) so the job does not stay stuck.
+   */
+  @Post('runs/{runId}/completion-email')
+  @Security('jwt', ['tenant'])
+  public async setCompletionEmail(
+    @Path() runId: string,
+    @Body() body: { filename?: string; waived?: boolean; reason?: string },
+    @Request() request: ExRequest,
+  ): Promise<{ status: string; pauseReason?: string } | { error: string }> {
+    try {
+      const user = (request as any).user || {}
+      const run = workflowRunRepository.findRunById(runId)
+      if (!run || !user.tenantId || run.tenantId !== user.tenantId || !canAccessRun(user, run)) {
+        throw new StatusException('Run not found', 404)
+      }
+      const role = String(membershipFor(run.tenantId, String(user.id || ''))?.role || '').toLowerCase()
+      if (role !== 'owner' && role !== 'admin') {
+        throw new StatusException('Only an owner or admin can clear the completion email wait.', 403)
+      }
+      return await FieldExecutionActions.officeCompletionEmail(runId, {
+        filename: body?.filename,
+        waived: body?.waived === true,
+        reason: body?.reason,
+        byUserId: String(user.id || ''),
+      })
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
    * Add a photo, PO or receipt to one step of a job for someone who could not add it. Owners,
    * admins, supervisors and whoever books jobs. Set `finishStep` to finish the photo or receipt
    * step the job is waiting at with these files.

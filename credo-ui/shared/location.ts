@@ -142,8 +142,9 @@ export async function readOptionalLocation(timeoutMs = 4_000): Promise<LocationF
 
 /**
  * Where the person is for clock-in / clock-out. Uses the same attempt stack as job arrival and
- * photos (precise, then network). On a Capacitor phone it asks through Capacitor Geolocation; on
- * the website it uses the browser. Never throws: clock-in still works when location is refused.
+ * photos (precise, then network). On a Capacitor phone it asks through Capacitor Geolocation
+ * (system dialog, no explain sheet); on the website it uses the browser. Never throws: returns
+ * null when refused or off so clock-in can proceed and finish location later.
  */
 export async function readClockLocation(): Promise<LocationFix | null> {
   try {

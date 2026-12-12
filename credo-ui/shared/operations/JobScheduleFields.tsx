@@ -11,6 +11,7 @@ import {
   type StoreSummary,
   type VanRecord,
 } from './operationsApi'
+import { NEW_JOB_COPY } from './newJobFormCopy'
 
 /** Branches and problem types already in use, falling back to the given lists until they load. */
 export function useJobChoices(api: OperationsApi | null, fallback: JobChoices): JobChoices {
@@ -145,9 +146,9 @@ export function JobScheduleFields({
       {showStore && (
         <Autocomplete
           size={size}
-          label="Store"
-          description="Search by store number, name, address or postcode. Every job, quote and invoice for that store is kept together."
-          placeholder="e.g. 1042 or PE1"
+          label={NEW_JOB_COPY.store.label}
+          description={NEW_JOB_COPY.store.description}
+          placeholder={NEW_JOB_COPY.store.placeholder}
           data={stores.map((store) => store.storeNumber)}
           filter={storeFilter}
           limit={30}
@@ -178,8 +179,7 @@ export function JobScheduleFields({
       )}
       <Select
         size={size}
-        label="Van"
-        description="The van that goes out on this job."
+        label={NEW_JOB_COPY.van.label}
         placeholder={vans === null || vans.length ? 'Choose a van' : 'No vans on the register yet'}
         leftSection={<IconTruck size={18} />}
         clearable

@@ -259,6 +259,7 @@ import {
   JOB_ORDER_TYPES,
   jobOrderTypeBadge,
 } from '../../shared/operations/jobOptions'
+import { NEW_JOB_COPY } from '../../shared/operations/newJobFormCopy'
 import {
   EMPTY_NEW_JOB_FILES,
   NewJobFilesField,
@@ -274,11 +275,13 @@ import {
   newJobInvoiceProblem,
   recordNewJobInvoice,
 } from '../../shared/operations/NewJobInvoiceFields'
+import { CompletionEmailPanel } from '../../shared/operations/CompletionEmailPanel'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../shared/operations/JobBrief'
 import { EarlierVisits } from '../../shared/operations/EarlierVisits'
-import { SiteDirections } from '../../shared/operations/SiteDirections'
+import { SiteGoingThere } from '../../shared/operations/SiteGoingThere'
+import { readClockLocation } from '../../shared/location'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
@@ -702,6 +705,25 @@ function JobEvidenceTabs({
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [invoiceEmailOpen, setInvoiceEmailOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
+  /** Soft device point for Going-there distance on the open job. */
+  const [goingFix, setGoingFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
+  const jobSite = String(jobInput.location || '').trim()
+  const jobOpen = !['completed', 'cancelled'].includes(String(run?.status || '').toLowerCase())
+  useEffect(() => {
+    if (!jobOpen || !jobSite) {
+      setGoingFix(undefined)
+      return
+    }
+    let cancelled = false
+    setGoingFix(undefined)
+    void readClockLocation().then((fix) => {
+      if (cancelled) return
+      setGoingFix(fix ? { lat: fix.lat, lng: fix.lng } : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [jobOpen, jobSite, run?.id])
   const isArchived = fieldJobArchived(run || {})
   const handleArchiveToggle = async () => {
     if (!run?.id || !operations || !notify) return
@@ -872,8 +894,14 @@ function JobEvidenceTabs({
         </Tabs.List>
         <Tabs.Panel value="details">
           <Stack gap="md">
-            {!['completed', 'cancelled'].includes(String(run?.status || '').toLowerCase()) && (
-              <SiteDirections site={{ address: jobInput.location }} surface="phone" fullWidth />
+            {jobOpen && (
+              <SiteGoingThere
+                api={operations || null}
+                site={{ address: jobInput.location }}
+                surface="phone"
+                deviceFix={goingFix}
+                fullWidth
+              />
             )}
             {canNote && operations && notify && run?.id && (
               <Group justify="space-between" align="center">
@@ -2309,6 +2337,8 @@ export default function FinancePage() {
   const [cpSiteStores, setCpSiteStores] = useState<StoreSummary[]>([])
   const [cpSiteResult, setCpSiteResult] = useState<SiteCheckResult | null>(null)
   const [cpSiteFix, setCpSiteFix] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null)
+  /** Soft read for Going-there distance before Check my location. */
+  const [cpGoingFix, setCpGoingFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
   const [cpSiteBusy, setCpSiteBusy] = useState(false)
   const [cpLocating, setCpLocating] = useState('')
   const [cpLocationError, setCpLocationError] = useState('')
@@ -5076,6 +5106,22 @@ export default function FinancePage() {
     if (cpSite || !arrivalSites.length || !checkpointRun) return
     setCpSite(arrivalSites[0].value)
   }, [arrivalSites, checkpointRun, cpSite])
+
+  useEffect(() => {
+    if (!checkpointRun || getFieldPauseReason(checkpointRun) !== 'await_arrival' || !cpSite) {
+      setCpGoingFix(undefined)
+      return
+    }
+    let cancelled = false
+    setCpGoingFix(undefined)
+    void readClockLocation().then((fix) => {
+      if (cancelled) return
+      setCpGoingFix(fix ? { lat: fix.lat, lng: fix.lng } : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [checkpointRun, cpSite])
 
   const checkMyLocation = async () => {
     const site = arrivalSites.find((item) => item.value === cpSite)
@@ -8819,21 +8865,20 @@ export default function FinancePage() {
         <div className="sheet-handle" aria-hidden />
         <FormCard
           title="New job"
-          subtitle="Create a job and send it to the worker. The sign-off person is notified when the work is done."
+          subtitle={NEW_JOB_COPY.subtitle}
           icon={<IconBriefcase size={24} />}
           issuer={getActiveOrgLabel() || undefined}
         >
           <TextInput
-            label="Special instructions"
-            placeholder="e.g. Site maintenance at SGK Construction"
+            label={NEW_JOB_COPY.specialInstructions.label}
+            placeholder={NEW_JOB_COPY.specialInstructions.placeholder}
             value={fieldRunForm.description}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, description: e.currentTarget.value })}
             required
           />
 
           <Select
-            label="Order type"
-            description="PPM is planned preventive maintenance."
+            label={NEW_JOB_COPY.orderType.label}
             data={JOB_ORDER_TYPES}
             value={fieldRunForm.orderType}
             allowDeselect={false}
@@ -8841,16 +8886,16 @@ export default function FinancePage() {
           />
 
           <TextInput
-            label="PO No (if provided)"
-            placeholder="e.g. PO-2026-004"
+            label={NEW_JOB_COPY.poNumber.label}
+            placeholder={NEW_JOB_COPY.poNumber.placeholder}
             value={fieldRunForm.poNumber}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, poNumber: e.currentTarget.value })}
           />
 
           <Group grow>
             <Autocomplete
-              label="Branch"
-              placeholder="Choose or enter a branch"
+              label={NEW_JOB_COPY.branch.label}
+              placeholder={NEW_JOB_COPY.branch.placeholder}
               data={jobChoices.branches}
               value={fieldRunForm.branch}
               onChange={(branch) => setFieldRunForm({ ...fieldRunForm, branch })}
@@ -8867,8 +8912,8 @@ export default function FinancePage() {
           </Group>
 
           <Select
-            label="Problem type"
-            placeholder="Select a type"
+            label={NEW_JOB_COPY.problemType.label}
+            placeholder={NEW_JOB_COPY.problemType.placeholder}
             clearable
             searchable
             data={withCurrent(jobChoices.problemTypes, fieldRunForm.problemType)}
@@ -8879,8 +8924,8 @@ export default function FinancePage() {
           <ContactPickerSelect
             contacts={contacts}
             requirePhone={false}
-            label="Pick the client from contacts"
-            description="Fills the client name, mobile number and store number."
+            label={NEW_JOB_COPY.contact.label}
+            description={NEW_JOB_COPY.contact.description}
             onPick={(picked) => {
               if (picked)
                 setFieldRunForm({
@@ -8893,7 +8938,8 @@ export default function FinancePage() {
           />
 
           <TextInput
-            label="Customer"
+            label={NEW_JOB_COPY.customer.label}
+            placeholder={NEW_JOB_COPY.customer.placeholder}
             value={fieldRunForm.clientName}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, clientName: e.currentTarget.value })}
           />
@@ -8902,8 +8948,8 @@ export default function FinancePage() {
           <summary style={{ minHeight: 48, cursor: 'pointer', paddingTop: 12 }}>Client contact (optional)</summary>
           <PhoneField
             surface="phone"
-            label="Client mobile number"
-            description="The client gets the bill, and any extra-work quote, as a text with a pay link. Leave empty if the client is billed another way."
+            label={NEW_JOB_COPY.clientPhone.label}
+            description={NEW_JOB_COPY.clientPhone.description}
             value={fieldRunForm.clientPhone}
             onChange={(clientPhone) => setFieldRunForm({ ...fieldRunForm, clientPhone })}
           />
@@ -8912,8 +8958,7 @@ export default function FinancePage() {
           <Grid gap="sm">
             <Grid.Col span={8}>
               <TextInput
-                label="Amount to invoice the client"
-                description="Sent to the client as soon as the work is signed off."
+                label={NEW_JOB_COPY.amount.label}
                 placeholder="0.00"
                 type="number"
                 value={fieldRunForm.amount}
@@ -8947,9 +8992,9 @@ export default function FinancePage() {
               />
 
           <TextInput
-            label="Worker payout (optional)"
-            description="Only for a subcontractor or a per-job worker. Leave empty for salaried staff: the job then closes after sign-off with no payout step."
-            placeholder="0.00"
+            label={NEW_JOB_COPY.workerPayout.label}
+            description={NEW_JOB_COPY.workerPayout.description}
+            placeholder={NEW_JOB_COPY.workerPayout.placeholder}
             type="number"
             value={fieldRunForm.payoutAmount}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, payoutAmount: e.currentTarget.value })}
@@ -8963,21 +9008,21 @@ export default function FinancePage() {
           </details>
 
           <TextInput
-            label="Address"
-            placeholder="e.g. 123 Samora Machel Ave"
+            label={NEW_JOB_COPY.address.label}
+            placeholder={NEW_JOB_COPY.address.placeholder}
             value={fieldRunForm.location}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, location: e.currentTarget.value })}
           />
 
           <Checkbox
-            label="Also photograph hidden work"
-            description="One extra photo in the middle of the job, for work that will be covered up (wiring, pipework). It is not the before photos: those are always part of the on-site check."
+            label={NEW_JOB_COPY.hiddenWork.label}
+            description={NEW_JOB_COPY.hiddenWork.description}
             checked={fieldRunForm.requireConcealedWorkPhoto}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, requireConcealedWorkPhoto: e.currentTarget.checked })}
           />
 
           <TextInput
-            label="Date"
+            label={NEW_JOB_COPY.bookedFor.label}
             type="date"
             value={fieldRunForm.scheduledDate}
             onChange={(e) => setFieldRunForm({ ...fieldRunForm, scheduledDate: e.currentTarget.value })}
@@ -8986,8 +9031,7 @@ export default function FinancePage() {
           <AssigneePicker
             api={phoneOperations}
             surface="phone"
-            label="Who goes out"
-            description="Only active members who completed their invitation are listed. Ordered by who is close and free when the store or address is set."
+            label={NEW_JOB_COPY.assignee.label}
             value={fieldRunForm.assigneeId}
             onChange={(val) => setFieldRunForm({ ...fieldRunForm, assigneeId: val || 'stage-actor' })}
             options={[stageActorOption(fieldStageActors, FIELD_WORKER_STAGE, orgMembers), ...fieldJobPeople]}
@@ -9034,8 +9078,8 @@ export default function FinancePage() {
           />
 
           <Select
-            label="Who checks the work"
-            description="They review the finished work and confirm it. Not the person who does the job."
+            label={NEW_JOB_COPY.checker.label}
+            description={NEW_JOB_COPY.checker.description}
             value={fieldRunForm.receiverId}
             onChange={(val) => setFieldRunForm({ ...fieldRunForm, receiverId: val || 'stage-actor' })}
             data={[stageActorOption(fieldStageActors, FIELD_CHECKER_STAGE, orgMembers), ...fieldJobPeople]}
@@ -9044,6 +9088,10 @@ export default function FinancePage() {
           <NewJobFilesField value={fieldJobFiles} onChange={setFieldJobFiles} surface="phone" uploads={fieldJobUploads} />
           {creatingFieldRun && <NewJobUploadProgress value={fieldJobFiles} uploads={fieldJobUploads} />}
           <NewJobInvoiceFields value={fieldJobInvoice} onChange={setFieldJobInvoice} surface="phone" api={phoneOperations} />
+
+          <Text size="xs" c="dimmed" mt="sm">
+            {NEW_JOB_COPY.footer}
+          </Text>
 
           <Button
             fullWidth
@@ -9285,7 +9333,16 @@ export default function FinancePage() {
                         comboboxProps={{ withinPortal: true, zIndex: 2300 }}
                       />
                     )}
-                    {cpSite && <SiteDirections site={{ address: cpSite }} surface="phone" fullWidth variant="default" />}
+                    {cpSite && (
+                      <SiteGoingThere
+                        api={phoneOperations}
+                        site={{ address: cpSite }}
+                        surface="phone"
+                        deviceFix={cpSiteFix || cpGoingFix}
+                        fullWidth
+                        variant="default"
+                      />
+                    )}
                     {cpSite && (
                       <Button
                         variant="light"
@@ -9688,6 +9745,17 @@ export default function FinancePage() {
                                 Waiting for: {pauseLine}
                               </Alert>
                             )}
+                            <Box mb="sm">
+                              <CompletionEmailPanel
+                                api={fieldJobApi}
+                                surface="phone"
+                                runId={String(run.id)}
+                                waiting={pauseReason === 'await_attendance_report'}
+                                canClear={isOrgAdmin}
+                                notify={phoneNotify}
+                                onChanged={() => void refreshSelectedFieldRun()}
+                              />
+                            </Box>
                             <Box mb="sm">
                               <FailedVisitPanel
                                 api={fieldJobApi}

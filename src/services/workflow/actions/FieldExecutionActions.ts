@@ -905,18 +905,105 @@ export class FieldExecutionActions {
       .prepare(`SELECT workflow_run_id AS runId FROM job_intakes WHERE id = ? AND tenant_id = ?`)
       .get(intakeId, orgTenantId) as { runId?: string } | undefined
     if (!row?.runId) return
-    const run = workflowRunRepository.findRunById(row.runId)
+    await FieldExecutionActions.applyCompletionEmail(row.runId, {
+      filename: file.filename,
+      attachmentId: file.attachmentId,
+      intakeId: file.attachmentId ? intakeId : undefined,
+    })
+  }
+
+  /**
+   * A store order waiting for its completion email, matched by the order digits on the subject
+   * (manual New job or emailed job whose intake link is missing).
+   */
+  public static findPausedStoreOrderByPo(orgTenantId: string, poNumber: string): string | undefined {
+    const order = String(poNumber || '').trim()
+    if (!/^\d{6,}$/.test(order)) return undefined
+    const row = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT id FROM workflow_runs
+          WHERE tenant_id = ?
+            AND status = 'paused'
+            AND json_extract(output, '$.pauseReason') = 'await_attendance_report'
+            AND COALESCE(json_extract(output, '$.attendanceReport.receivedAt'), '') = ''
+            AND COALESCE(json_extract(output, '$.attendanceReport.waived'), 0) = 0
+            AND (
+              json_extract(input, '$.poNumber') = ?
+              OR json_extract(input, '$.reference') = ?
+              OR json_extract(output, '$.workflowInput.poNumber') = ?
+              OR json_extract(output, '$.workflowInput.reference') = ?
+            )
+          ORDER BY created_at DESC
+          LIMIT 1`,
+      )
+      .get(orgTenantId, order, order, order, order) as { id?: string } | undefined
+    return row?.id
+  }
+
+  /**
+   * Office control while a store order waits for the completion email: mark it received, or say
+   * it is not needed. Owners and admins only (controller). Resumes the run the same way the
+   * mailbox path does.
+   */
+  public static async officeCompletionEmail(
+    runId: string,
+    body: { filename?: string; waived?: boolean; reason?: string; byUserId?: string },
+  ): Promise<{ status: string; pauseReason?: string }> {
+    const run = workflowRunRepository.findRunById(runId)
+    if (!run) throw new Error('Job not found')
+    if (run.status !== 'paused' || String(run.output?.pauseReason || '') !== 'await_attendance_report') {
+      throw new Error('This job is not waiting for the completion email.')
+    }
+    if (run.output?.attendanceReport?.receivedAt || run.output?.attendanceReport?.waived) {
+      return { status: run.status, pauseReason: run.output?.pauseReason }
+    }
+    if (body.waived) {
+      const reason = String(body.reason || '').trim()
+      if (!reason) throw new Error('Say why the completion email is not needed.')
+      const attendanceReport = {
+        waived: true,
+        reason,
+        at: new Date().toISOString(),
+        byUserId: body.byUserId || undefined,
+      }
+      workflowRunRepository.updateRun(run.id, { output: { ...(run.output || {}), attendanceReport } })
+      const { workflowService } = await import('../../WorkflowService')
+      const done = await workflowService.resumeWorkflow(run.id, { attendanceReport })
+      return { status: done.status, pauseReason: done.output?.pauseReason }
+    }
+    const filename = String(body.filename || '').trim() || 'Completion email (marked by the office)'
+    await FieldExecutionActions.applyCompletionEmail(run.id, {
+      filename,
+      byUserId: body.byUserId,
+    })
+    const refreshed = workflowRunRepository.findRunById(runId)
+    return { status: String(refreshed?.status || 'running'), pauseReason: refreshed?.output?.pauseReason }
+  }
+
+  /** Writes the completion email onto the run and resumes when paused for it. */
+  public static async applyCompletionEmail(
+    runId: string,
+    file: { filename?: string; attachmentId?: string; intakeId?: string; byUserId?: string },
+  ): Promise<void> {
+    const run = workflowRunRepository.findRunById(runId)
     if (!run) return
     if (run.output?.attendanceReport?.receivedAt) {
-      // Already filed: a report received before the file was linked gets its file now, nothing else changes.
       const filed = run.output.attendanceReport as Record<string, unknown>
       if (file.attachmentId && !filed.attachmentId) {
         workflowRunRepository.updateRun(run.id, {
-          output: { ...run.output, attendanceReport: { ...filed, attachmentId: file.attachmentId, intakeId } },
+          output: {
+            ...run.output,
+            attendanceReport: {
+              ...filed,
+              attachmentId: file.attachmentId,
+              ...(file.intakeId ? { intakeId: file.intakeId } : {}),
+            },
+          },
         })
       }
       return
     }
+    if (run.output?.attendanceReport?.waived) return
     const input = (run.input && typeof run.input === 'object' ? run.input : {}) as Record<string, any>
     const state = (run.output && typeof run.output === 'object' ? run.output : {}) as Record<string, any>
     const workflowInput = (state.workflowInput && typeof state.workflowInput === 'object' ? state.workflowInput : {}) as Record<string, any>
@@ -924,13 +1011,13 @@ export class FieldExecutionActions {
       receivedAt: new Date().toISOString(),
       filename: file.filename || undefined,
       attachmentId: file.attachmentId || undefined,
-      intakeId: file.attachmentId ? intakeId : undefined,
+      intakeId: file.intakeId || undefined,
       jobRunId: run.id,
       storeNumber: String(workflowInput.storeNumber || input.storeNumber || '').trim() || undefined,
       poNumber: String(workflowInput.poNumber || workflowInput.reference || input.poNumber || input.reference || '').trim() || undefined,
+      ...(file.byUserId ? { byUserId: file.byUserId } : {}),
     }
-    const output = { ...(run.output || {}), attendanceReport }
-    workflowRunRepository.updateRun(run.id, { output })
+    workflowRunRepository.updateRun(run.id, { output: { ...(run.output || {}), attendanceReport } })
     if (run.status === 'paused' && String(run.output?.pauseReason || '') === 'await_attendance_report') {
       const { workflowService } = await import('../../WorkflowService')
       await workflowService.resumeWorkflow(run.id, { attendanceReport })

@@ -83,7 +83,10 @@ export class AssignmentSuggestionService {
 
     const attendants = operationsRegisterService.listAttendants(orgTenantId)
     const away = leaveService.awayOn(orgTenantId, date)
-    const clock = date === today ? attendanceService.dayClockPoints(orgTenantId, date) : new Map()
+    // Where people are now always comes from today's clock-in, even when the job is booked for
+    // another day (New job often defaults Booked for to the next local morning while UTC is still
+    // yesterday). Leave and "jobs that day" still use the job's date.
+    const clock = attendanceService.dayClockPoints(orgTenantId, today)
     const jobs = operationsRegisterService
       .listJobs(orgTenantId)
       .filter((job) => job.runId !== input.excludeRunId && OPEN_FIELD_JOB_CATEGORIES.has(job.category))
@@ -103,7 +106,7 @@ export class AssignmentSuggestionService {
       const today_ = clock.get(person.userId) as
         | { clockInAt: string; clockOutAt?: string; lat?: number; lng?: number }
         | undefined
-      if (today_?.clockOutAt) {
+      if (date === today && today_?.clockOutAt) {
         status = 'away'
         reasons.push(`Clocked out at ${hhmm(today_.clockOutAt)}`)
       }
@@ -111,12 +114,12 @@ export class AssignmentSuggestionService {
       if (status !== 'away' && theirDay.length > FREE_JOBS_PER_DAY) status = 'busy'
       if (theirDay.length) reasons.push(`${theirDay.length} other job${theirDay.length === 1 ? '' : 's'} that day`)
 
-      // Where they are: the clock-in point, else the site of their nearest job that day.
+      // Where they are: today's clock-in point, else the site of their nearest job on the booked day.
       if (today_ && !today_.clockOutAt && today_.lat === undefined) reasons.push('Clocked in without sharing a location')
       let basis: SuggestionBasis = 'unknown'
       let distanceKm: number | undefined
       if (sitePoint) {
-        if (today_ && today_.lat !== undefined && today_.lng !== undefined) {
+        if (today_ && !today_.clockOutAt && today_.lat !== undefined && today_.lng !== undefined) {
           basis = 'clock-in'
           distanceKm = kilometresBetween(
             { latitude: today_.lat, longitude: today_.lng },
@@ -153,7 +156,7 @@ export class AssignmentSuggestionService {
         role: person.role,
         status,
         basis,
-        ...(date === today ? { clockedIn: Boolean(today_ && !today_.clockOutAt) } : {}),
+        clockedIn: Boolean(today_ && !today_.clockOutAt),
         ...(distanceKm !== undefined ? { distanceKm: Math.round(distanceKm * 10) / 10 } : {}),
         reasons,
         skills: person.skills,

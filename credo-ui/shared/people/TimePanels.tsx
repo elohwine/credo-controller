@@ -29,11 +29,14 @@ function addDays(date: string, days: number): string {
 
 import { readClockLocation } from '../location'
 
-/** Where the person is for clock-in. Same path as job arrival; never blocks the clock. */
-async function position(): Promise<{ lat?: number; lng?: number }> {
+/** Optional device point for clock-in / clock-out. Asks the system dialog; never throws. */
+async function optionalPosition(): Promise<{ lat?: number; lng?: number }> {
   const fix = await readClockLocation()
   return fix ? { lat: fix.lat, lng: fix.lng } : {}
 }
+
+const LOCATION_LATER =
+  'Turn on location when you can so nearby jobs can find you. You are not tracked afterwards.'
 
 const SOURCE_WORDS: Record<AttendanceEntry['source'], string> = {
   phone: 'Clocked on the phone',
@@ -95,25 +98,6 @@ function OneClock({
   }, [api, target.orgTenantId])
   useEffect(load, [load])
 
-  // If clock-in landed without a point, try once more with the same path as arrival (no separate share button).
-  useEffect(() => {
-    if (!api || !status?.open || status.open.located !== false) return
-    let cancelled = false
-    void (async () => {
-      const where = await position()
-      if (cancelled || where.lat === undefined || where.lng === undefined) return
-      try {
-        const entry = await api.clockIn(where, target.orgTenantId)
-        if (!cancelled && entry.located) load()
-      } catch {
-        // Still optional: leave the open entry as it is.
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [api, status?.open?.id, status?.open?.located, target.orgTenantId, load])
-
   const act = async (key: string, task: () => Promise<unknown>, done: string) => {
     setBusy(key)
     try {
@@ -152,18 +136,20 @@ function OneClock({
               radius="xl"
               loading={busy === 'in'}
               onClick={() =>
-                void act(
-                  'in',
-                  async () => {
-                    const where = await position()
-                    const entry = await api.clockIn(where, target.orgTenantId)
-                    if (!entry.located) {
-                      notify('Clocked in without a location. Allow location so the office can send you nearby jobs.', 'info')
-                    }
-                    return entry
-                  },
-                  'Clocked in. Have a good day.',
-                )
+                void (async () => {
+                  setBusy('in')
+                  try {
+                    const point = await optionalPosition()
+                    await api.clockIn(point, target.orgTenantId)
+                    notify('Clocked in. Have a good day.', 'success')
+                    if (point.lat == null || point.lng == null) notify(LOCATION_LATER, 'info')
+                    load()
+                  } catch (error) {
+                    notify(message(error), 'error')
+                  } finally {
+                    setBusy(null)
+                  }
+                })()
               }
             >
               Clock in
@@ -172,13 +158,42 @@ function OneClock({
         </Group>
         {!status.open && (
           <Text size="xs" c="dimmed">
-            Clocking in shares where you are, once, so the office can see who is close to a job. You are not tracked afterwards.
+            Location helps the office send you nearby jobs. The phone asks once; you are not tracked afterwards.
           </Text>
         )}
         {status.open && status.open.located === false && (
-          <Text size="xs" c="dimmed">
-            No location yet. The office cannot tell how close you are to a job until the phone shares one.
-          </Text>
+          <Group justify="space-between" wrap="nowrap" gap="sm" align="flex-start">
+            <Text size="sm" c="dimmed">
+              Share your location so the office can see who is close to a job.
+            </Text>
+            <Button
+              size="xs"
+              mih={surface === 'phone' ? 48 : undefined}
+              radius="xl"
+              loading={busy === 'where'}
+              onClick={() =>
+                void (async () => {
+                  setBusy('where')
+                  try {
+                    const point = await optionalPosition()
+                    if (point.lat == null || point.lng == null) {
+                      notify(LOCATION_LATER, 'info')
+                      return
+                    }
+                    await api.clockIn(point, target.orgTenantId)
+                    notify('Location saved. You are clocked in.', 'success')
+                    load()
+                  } catch (error) {
+                    notify(message(error), 'error')
+                  } finally {
+                    setBusy(null)
+                  }
+                })()
+              }
+            >
+              Allow location to finish clock-in
+            </Button>
+          </Group>
         )}
         <Group justify="space-between" wrap="nowrap">
           <Text size="sm">
@@ -234,7 +249,7 @@ function OneClock({
               void act(
                 'out',
                 async () => {
-                  await api.clockOut({ ...(await position()), breakMinutes: Number(breakMinutes) || 0 }, target.orgTenantId)
+                  await api.clockOut({ ...(await optionalPosition()), breakMinutes: Number(breakMinutes) || 0 }, target.orgTenantId)
                   setClosing(false)
                 },
                 'Clocked out.',

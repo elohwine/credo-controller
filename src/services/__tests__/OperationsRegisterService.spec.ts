@@ -17,7 +17,9 @@ import { poFaultDescription, readHssInvoice, readLidlCommissionOrder, readLidlPu
 import {
   MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
+  attendanceReportOrder,
   emailIsNotAJob,
+  isAttendanceReport,
   assertGraphUrl,
   mailboxRedirectUri,
   missingMailIntakeSettings,
@@ -490,6 +492,58 @@ describe('Stores, attendants and vans', () => {
       expect(jobIntakeRepository.mailThread(ORG, intake.id).some((mail) => /contractor attendance report/i.test(mail.subject))).toBe(true)
       jobIntakeOpeningService.keepEmailDescriptions(ORG)
       expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.payload.description).toBe('Tiles in the warehouse are broken')
+    })
+
+    it('files a late noreply contractor attendance report on the open store order (after worker close)', async () => {
+      const orderMail = {
+        ...message('late-po', 'PO Operational Costs - Store: GB1514 - Order No. - 624962772', 'Tiles in the warehouse are broken'),
+        conversationId: 'conv-late-po',
+      }
+      const report = {
+        ...message('late-rep', 'Contractor Attendance Report 624962772', 'See attached'),
+        from: { emailAddress: { address: 'noreply@lidl.test' } },
+        conversationId: 'conv-late-report',
+        hasAttachments: true,
+      }
+      expect(isAttendanceReport(report)).toBe(true)
+      expect(attendanceReportOrder(String(report.subject))).toBe('624962772')
+      expect(emailIsNotAJob(report)).toBe(true)
+
+      let inbox: unknown[] = [orderMail]
+      const fetcher = (async (url: string) => {
+        const address = String(url)
+        if (address.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'x', expires_in: 3600 }))
+        if (address.includes('internetMessageHeaders')) return new Response(JSON.stringify({ internetMessageHeaders: [] }))
+        if (address.includes('/messages/late-rep/attachments')) {
+          return new Response(
+            JSON.stringify({
+              value: [
+                {
+                  '@odata.type': '#microsoft.graph.fileAttachment',
+                  name: 'Attendance-624962772.pdf',
+                  contentType: 'application/pdf',
+                  contentBytes: Buffer.from('%PDF-1.4 late attendance').toString('base64'),
+                },
+              ],
+            }),
+          )
+        }
+        if (address.includes('/attachments')) return new Response(JSON.stringify({ value: [] }))
+        if (address.includes('/mailFolders/inbox/')) {
+          return new Response(JSON.stringify({ value: inbox, '@odata.deltaLink': `${GRAPH_DELTA}?token=late-att` }))
+        }
+        return new Response(JSON.stringify({ value: [] }))
+      }) as unknown as typeof fetch
+
+      const service = new MicrosoftGraphMailIntakeService(() => config, fetcher)
+      expect(await service.syncNow()).toMatchObject({ imported: 1, failed: 0 })
+      const [intake] = jobIntakeRepository.listForTenant(ORG)
+      expect(intake?.payload?.poNumber).toBe('624962772')
+
+      inbox = [report]
+      expect(await service.syncNow()).toMatchObject({ replies: 1, skipped: 0, failed: 0 })
+      expect(jobIntakeRepository.mailThread(ORG, intake.id).some((mail) => /contractor attendance report/i.test(String(mail.subject)))).toBe(true)
+      expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.attachments.some((file) => /Attendance-624962772\.pdf/i.test(file.filename))).toBe(true)
     })
 
     it('keeps a reply about an order already opened on that job, and a hand edit of the description', async () => {

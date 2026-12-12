@@ -1,5 +1,6 @@
 import React from 'react'
 import { Grid, Select, TextInput } from '@mantine/core'
+import { NEW_JOB_COPY } from '../../../shared/operations/newJobFormCopy'
 
 export interface JobPaymentPlan {
   paymentTerms: string
@@ -35,8 +36,7 @@ export default function JobPaymentPlanFields({
   return (
     <>
       <Select
-        label="How will the client pay?"
-        description="The job can close after sign-off while later payments remain in Finance."
+        label={NEW_JOB_COPY.paymentPlan.label}
         data={[
           { value: 'one_time', label: 'One payment' },
           { value: 'instalment', label: 'A fixed number of instalments' },
