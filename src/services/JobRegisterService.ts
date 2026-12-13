@@ -69,6 +69,8 @@ export interface JobRegisterRow {
   marks?: JobMark[]
   /** For `same_store`: the other open job at that store, and who is on it. */
   sameStoreWith?: { id: string; reference: string; assigneeId?: string }
+  /** Most recent failed visit on this job (open or rebooked), for Earlier visits on a redo. */
+  lastFailedVisit?: { reason: string; label: string; note?: string; at: string }
 }
 
 /**
@@ -384,6 +386,7 @@ export class JobRegisterService {
       completedAt: job.completedAt,
       workerName: job.workerName,
       ...(job.returnVisit ? { returnVisit: true } : {}),
+      ...(job.lastFailedVisit ? { lastFailedVisit: job.lastFailedVisit } : {}),
     }))
     const waiting: JobRegisterRow[] = operationsRegisterService.pendingIntakes(orgTenantId).map((intake) => ({
       kind: 'intake',

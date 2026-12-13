@@ -366,7 +366,9 @@ export function JobsDashboard({
 
   const weekly = report.weekly || []
   const busiestWeek = Math.max(1, ...weekly.flatMap((week) => [week.received, week.completed]))
-  const stores = report.byStore.filter((store) => store.open > 0).slice(0, phone ? 3 : 6)
+  const stores = report.byStore
+    .filter((store) => store.open > 0 || store.completed > 0)
+    .slice(0, phone ? 3 : 6)
   // People on this team. The old system's names are not workers here, so they are not listed.
   const workers = report.byWorker.filter((worker) => !worker.oldSystem).slice(0, phone ? 3 : 6)
   const workersNow = (report.workersNow || []).slice(0, phone ? 4 : 8)

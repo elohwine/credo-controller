@@ -19539,6 +19539,29 @@
 						"type": "object",
 						"description": "The visit waiting to be re-booked."
 					},
+					"lastFailedVisit": {
+						"properties": {
+							"at": {
+								"type": "string"
+							},
+							"note": {
+								"type": "string"
+							},
+							"label": {
+								"type": "string"
+							},
+							"reason": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"at",
+							"label",
+							"reason"
+						],
+						"type": "object",
+						"description": "Most recent failed visit on this job (open or rebooked), for Earlier visits on a redo."
+					},
 					"failedVisitWorkers": {
 						"items": {
 							"type": "string"
@@ -21024,6 +21047,10 @@
 					"openJobsThatDay": {
 						"type": "number",
 						"format": "double"
+					},
+					"alreadyAtStore": {
+						"type": "boolean",
+						"description": "They already have an open field job at this store on the booked day."
 					}
 				},
 				"required": [
@@ -21282,6 +21309,29 @@
 						],
 						"type": "object",
 						"description": "For `same_store`: the other open job at that store, and who is on it."
+					},
+					"lastFailedVisit": {
+						"properties": {
+							"at": {
+								"type": "string"
+							},
+							"note": {
+								"type": "string"
+							},
+							"label": {
+								"type": "string"
+							},
+							"reason": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"at",
+							"label",
+							"reason"
+						],
+						"type": "object",
+						"description": "Most recent failed visit on this job (open or rebooked), for Earlier visits on a redo."
 					}
 				},
 				"required": [

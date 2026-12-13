@@ -2,28 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import { Paper, Stack, Text } from '@mantine/core'
 import { IconHistory } from '@tabler/icons-react'
 
-import { earlierVisits, redoBaseOf, redoNumberOf, type EarlierVisit } from '../../../src/config/failedVisit'
+import {
+  earlierVisits,
+  lastFailedVisitLine,
+  redoBaseOf,
+  redoNumberOf,
+  type EarlierVisit,
+} from '../../../src/config/failedVisit'
 import type { JobRegisterRow, OperationsApi } from './operationsApi'
+
+export { lastFailedVisitLine }
 
 const dayWord = (iso?: string) =>
   iso && !Number.isNaN(new Date(iso).getTime())
     ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     : ''
 
-/**
- * Earlier visits for the next worker: the visits that failed on this job and, for a job booked again
- * (1199_2), the earlier bookings of the same job at the same store, with what went wrong. Shown under the
- * Brief on the website and the phone. Nothing is shown for a job that has no history.
- */
-export function EarlierVisits({
-  api,
-  job,
-  surface,
-}: {
-  api: OperationsApi | null
-  job: { id: string; output?: any; input?: any }
-  surface: 'portal' | 'phone'
-}) {
+function useEarlierVisits(
+  api: OperationsApi | null,
+  job: { id: string; output?: any; input?: any },
+): EarlierVisit[] {
   const state = job.output || {}
   const input = state.workflowInput || job.input || {}
   const reference = String(input.reference || input.poNumber || '')
@@ -42,10 +40,27 @@ export function EarlierVisits({
     }
   }, [api, reference, storeNumber])
 
-  const visits: EarlierVisit[] = useMemo(
+  return useMemo(
     () => earlierVisits({ runId: job.id, state, reference, storeNumber, jobs: siblings }),
     [job.id, state, reference, storeNumber, siblings],
   )
+}
+
+/**
+ * Earlier visits for the next worker: the visits that failed on this job and, for a job booked again
+ * (1199_2), the earlier bookings of the same job at the same store, with what went wrong. Shown under the
+ * Brief on the website and the phone. Nothing is shown for a job that has no history.
+ */
+export function EarlierVisits({
+  api,
+  job,
+  surface,
+}: {
+  api: OperationsApi | null
+  job: { id: string; output?: any; input?: any }
+  surface: 'portal' | 'phone'
+}) {
+  const visits = useEarlierVisits(api, job)
   if (!visits.length) return null
   const phone = surface === 'phone'
 
@@ -72,5 +87,25 @@ export function EarlierVisits({
         </Paper>
       ))}
     </Stack>
+  )
+}
+
+/**
+ * One line on Details when there is prior failure history, so workers who skip Brief still see it.
+ */
+export function LastFailedVisitHint({
+  api,
+  job,
+}: {
+  api: OperationsApi | null
+  job: { id: string; output?: any; input?: any }
+}) {
+  const visits = useEarlierVisits(api, job)
+  const line = lastFailedVisitLine(visits)
+  if (!line) return null
+  return (
+    <Text size="sm" c="dimmed" data-testid="last-failed-visit-hint">
+      {line}
+    </Text>
   )
 }

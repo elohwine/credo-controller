@@ -7,8 +7,6 @@ import type { AssignmentSuggestion, AssignmentSuggestions, OperationsApi } from 
 
 const STATUS_WORD = { free: 'Free', busy: 'Busy', away: 'Away' } as const
 const STATUS_COLOR = { free: 'green', busy: 'orange', away: 'gray' } as const
-/** Free (nearest) first, then Busy, then Away — never promote Busy above Free. */
-const STATUS_GROUP_ORDER = ['free', 'busy', 'away'] as const
 
 /** "4.2 km from the site", or why there is no distance, in plain words. */
 export function suggestionDistanceLine(item: AssignmentSuggestion): string {
@@ -17,10 +15,15 @@ export function suggestionDistanceLine(item: AssignmentSuggestion): string {
   return `${km} from the site`
 }
 
-/** The second line of a row: distance, then why they are busy or away, then a skill match. */
+/** The second line of a row: distance, same-store tip, busy/away reasons, skill match. */
 export function suggestionSupportLine(item: AssignmentSuggestion): string {
   const reasons = item.reasons.filter((reason) => reason !== 'Location unknown')
-  return [suggestionDistanceLine(item), ...reasons, item.skillMatch ? 'Has the skill' : ''].filter(Boolean).join(' · ')
+  const sameStore = item.alreadyAtStore && !reasons.includes('Already booked at this store today')
+    ? 'Already at this store today'
+    : ''
+  return [suggestionDistanceLine(item), sameStore, ...reasons, item.skillMatch ? 'Has the skill' : '']
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function userIdOfOption(value: string): string {
@@ -40,25 +43,22 @@ type PickerRow = {
 type PickerSection = { key: string; title: string; rows: PickerRow[] }
 
 /**
- * Leading choices, then Free / Busy / Away in API order (Free nearest first).
- * People without a suggestion sit at the end of Free so the office can still pick them.
+ * Leading choices, then people in proximity order (API order). Status badges stay on each row for
+ * decision-making; Free / Busy / Away are not section headers and do not reorder the list.
  */
 export function groupAssigneeRows(rows: PickerRow[]): PickerSection[] {
   const leading = rows.filter((row) => !isPersonOption(row.value))
   const people = rows.filter((row) => isPersonOption(row.value))
   const sections: PickerSection[] = []
   if (leading.length) sections.push({ key: 'leading', title: '', rows: leading })
-  for (const status of STATUS_GROUP_ORDER) {
-    const group = people.filter((row) => (row.suggestion?.status || 'free') === status)
-    if (group.length) sections.push({ key: status, title: STATUS_WORD[status], rows: group })
-  }
+  if (people.length) sections.push({ key: 'people', title: '', rows: people })
   return sections
 }
 
 /**
- * "Who goes out" as one control: a closed field that opens the styled proximity list (Free / Busy /
- * Away badges, distance line). Sheet on the phone, dialog on the website. Pass `inline` when the
- * list already sits inside another sheet (job reassign). Same on both apps.
+ * "Who goes out" as one control: a closed field that opens the proximity list (nearest first;
+ * Free / Busy / Away badges for decision-making). Sheet on the phone, dialog on the website.
+ * Pass `inline` when the list already sits inside another sheet (job reassign). Same on both apps.
  */
 export function AssigneePicker({
   api,
@@ -243,7 +243,7 @@ export function AssigneePicker({
       <Group gap="xs" wrap="nowrap">
         <IconMapPin size={phone ? 24 : 18} aria-hidden />
         <Text fw={500} size="sm">
-          Who is close and free
+          Who is close
         </Text>
         {loading && <Loader size="xs" />}
       </Group>

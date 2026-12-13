@@ -279,7 +279,7 @@ import { CompletionEmailPanel } from '../../shared/operations/CompletionEmailPan
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../shared/operations/JobBrief'
-import { EarlierVisits } from '../../shared/operations/EarlierVisits'
+import { EarlierVisits, LastFailedVisitHint } from '../../shared/operations/EarlierVisits'
 import { SiteGoingThere } from '../../shared/operations/SiteGoingThere'
 import { readClockLocation } from '../../shared/location'
 import { JobBoard } from '../../shared/operations/JobBoard'
@@ -903,6 +903,7 @@ function JobEvidenceTabs({
                 fullWidth
               />
             )}
+            <LastFailedVisitHint api={operations || null} job={run} />
             {canNote && operations && notify && run?.id && (
               <Group justify="space-between" align="center">
                 {isArchived ? (

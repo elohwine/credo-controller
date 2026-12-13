@@ -106,7 +106,7 @@ import { jobPeopleOptions, jobRemovedFeedback } from '../../../shared/jobPeople'
 import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../../shared/operations/JobBrief'
-import { EarlierVisits } from '../../../shared/operations/EarlierVisits'
+import { EarlierVisits, LastFailedVisitHint } from '../../../shared/operations/EarlierVisits'
 import { SiteGoingThere } from '../../../shared/operations/SiteGoingThere'
 import { readClockLocation } from '../../../shared/location'
 import { friendlyRequestError } from '../../../shared/requestError'
@@ -1112,6 +1112,7 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 variant="default"
               />
             )}
+            <LastFailedVisitHint api={operations} job={job} />
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>

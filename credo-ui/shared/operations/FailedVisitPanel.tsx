@@ -9,6 +9,7 @@ import {
   openFailedVisit,
 } from '../../../src/config/failedVisit'
 import { AssigneePicker } from './AssigneeSuggestions'
+import { materialsNotConfirmed } from './JobBrief'
 import { JobScheduleFields } from './JobScheduleFields'
 import { readableDate, type OperationsApi } from './operationsApi'
 
@@ -208,6 +209,7 @@ export function FailedVisitPanel({
                 date={date || undefined}
                 excludeRunId={job.id}
                 allowedUserIds={people.map((person) => person.value.replace(/^member:/, ''))}
+                note={materialsNotConfirmed(input) ? 'Materials are not confirmed yet.' : undefined}
                 comboboxProps={{ withinPortal: true, zIndex: 1000 }}
               />
             )}

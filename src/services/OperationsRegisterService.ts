@@ -102,6 +102,8 @@ export interface JobSummary {
   returnVisit?: boolean
   /** The visit waiting to be re-booked. */
   failedVisit?: { reason: string; label: string; note?: string; at: string; workerId?: string }
+  /** Most recent failed visit on this job (open or rebooked), for Earlier visits on a redo. */
+  lastFailedVisit?: { reason: string; label: string; note?: string; at: string }
   /** Everyone who had a failed visit on this job, even after it was re-booked to someone else. */
   failedVisitWorkers?: string[]
 }
@@ -407,6 +409,7 @@ export class OperationsRegisterService {
       const vanId = clean(input.vanId, 80)
       const visits = failedVisitsOf(run.output)
       const open = fieldJobCategory(run) === 'failed' ? openFailedVisit(run.output) : undefined
+      const last = [...visits].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0]
       const visitWorkers = [...new Set(visits.map((visit) => String(visit?.workerId || '')).filter(Boolean))]
       jobs.push({
         runId: row.id,
@@ -446,6 +449,16 @@ export class OperationsRegisterService {
                 note: clean(open.note, 500) || undefined,
                 at: open.at,
                 workerId: open.workerId,
+              },
+            }
+          : {}),
+        ...(last
+          ? {
+              lastFailedVisit: {
+                reason: last.reason,
+                label: failedVisitReasonLabel(last.reason),
+                note: clean(last.note, 500) || undefined,
+                at: last.at,
               },
             }
           : {}),

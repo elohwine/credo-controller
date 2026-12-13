@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Stack, Text 
 import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icons-react'
 
 import { AssigneePicker } from './AssigneeSuggestions'
+import { materialsNotConfirmed } from './JobBrief'
 import { JobScheduleFields } from './JobScheduleFields'
 import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
@@ -346,6 +347,7 @@ export function IncomingJobs({
                   location={payload.location || ''}
                   date={payload.scheduledDate}
                   allowedUserIds={workers.map((worker) => worker.value)}
+                  note={materialsNotConfirmed(payload) ? 'Materials are not confirmed yet.' : undefined}
                 />
                 <JobScheduleFields
                   api={api}

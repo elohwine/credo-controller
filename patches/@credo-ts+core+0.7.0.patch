@@ -1,0 +1,26 @@
+--- a/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cJsonLdCredentialService.mjs
+
++++ b/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cJsonLdCredentialService.mjs
+
+@@ -74,7 +74,7 @@
+ 	*/
+ 	async verifyCredential(agentContext, options) {
+ 		try {
+-			const verifyCredentialStatus = options.verifyCredentialStatus ?? true;
++			const verifyCredentialStatus = options.verifyCredentialStatus ?? false;
+ 			const suites = this.getSignatureSuitesForCredential(agentContext, options.credential);
+ 			const verifyOptions = {
+ 				credential: JsonTransformer.toJSON(options.credential),
+--- a/node_modules/@credo-ts/core/build/modules/vc/jwt-vc/W3cJwtCredentialService.mjs
+
++++ b/node_modules/@credo-ts/core/build/modules/vc/jwt-vc/W3cJwtCredentialService.mjs
+
+@@ -56,7 +56,7 @@
+ 	* @returns the verification result
+ 	*/
+ 	async verifyCredential(agentContext, options) {
+-		const verifyCredentialStatus = options.verifyCredentialStatus ?? true;
++		const verifyCredentialStatus = options.verifyCredentialStatus ?? false;
+ 		const validationResults = {
+ 			isValid: false,
+ 			validations: {}

@@ -120,6 +120,7 @@ export function earlierVisits(input: {
     category?: string
     createdAt?: string
     description?: string
+    lastFailedVisit?: { reason?: string; label?: string; note?: string; at?: string }
   }>
 }): EarlierVisit[] {
   const out: EarlierVisit[] = []
@@ -150,18 +151,37 @@ export function earlierVisits(input: {
       if (store && String(job.storeNumber || '').trim() && String(job.storeNumber).trim() !== store) continue
       const number = redoNumberOf(job.reference)
       if (number >= mine) continue
+      const failure = job.lastFailedVisit
+      const failureWords = failure
+        ? [failure.label || failedVisitReasonLabel(failure.reason), String(failure.note || '').trim()]
+            .filter(Boolean)
+            .join(' · ')
+        : ''
       out.push({
         key: `job:${job.id}`,
         kind: 'earlier_job',
         title: `Visit ${number} · ${job.reference}`,
-        detail: [EARLIER_JOB_OUTCOME[String(job.category || '')] || 'Open', String(job.description || '').trim()]
+        detail: [
+          failureWords || EARLIER_JOB_OUTCOME[String(job.category || '')] || 'Open',
+          !failureWords ? String(job.description || '').trim() : '',
+        ]
           .filter(Boolean)
           .join(' · '),
-        at: job.createdAt,
+        at: failure?.at || job.createdAt,
         jobId: job.id,
         reference: job.reference,
       })
     }
   }
   return out.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+}
+
+/** One line for Details when Earlier visits exist: "Last visit failed: Store closed · note". */
+export function lastFailedVisitLine(visits: EarlierVisit[]): string | undefined {
+  const prior = [...visits].reverse().find((visit) => visit.kind === 'failed_visit' || visit.kind === 'earlier_job')
+  if (!prior) return undefined
+  const detail = String(prior.detail || '').trim()
+  const what = detail || prior.title
+  if (!what) return undefined
+  return `Last visit failed: ${what}`
 }

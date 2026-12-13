@@ -202,6 +202,8 @@ export interface JobRegisterRow {
   /** Why an open job is urgent beyond its priority. Missing from older servers. */
   marks?: JobMark[]
   sameStoreWith?: { id: string; reference: string; assigneeId?: string }
+  /** Most recent failed visit on this job (open or rebooked), for Earlier visits on a redo. */
+  lastFailedVisit?: { reason: string; label: string; note?: string; at: string }
 }
 
 export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week'
@@ -525,6 +527,8 @@ export interface AssignmentSuggestion {
   skills: string[]
   skillMatch?: boolean
   openJobsThatDay: number
+  /** Already has an open field job at this store on the booked day. */
+  alreadyAtStore?: boolean
 }
 
 export interface AssignmentSuggestions {

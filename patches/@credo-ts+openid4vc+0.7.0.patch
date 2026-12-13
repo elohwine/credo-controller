@@ -1,0 +1,25 @@
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+
+@@ -647,7 +647,9 @@
+ 				const verificationResult = await this.w3cCredentialService.verifyPresentation(agentContext, {
+ 					presentation,
+ 					challenge: options.nonce,
+-					domain: options.audience
++					domain: options.audience,
++					// Credo cannot verify BitstringStatusList on JWT VCs yet; platform checks status after OID4VP.
++					verifyCredentialStatus: false
+ 				});
+ 				isValid = verificationResult.isValid;
+ 				cause = verificationResult.error;
+@@ -666,7 +668,8 @@
+ 				const verificationResult = await this.w3cCredentialService.verifyPresentation(agentContext, {
+ 					presentation: verifiablePresentation,
+ 					challenge: options.nonce,
+-					domain: options.audience
++					domain: options.audience,
++					verifyCredentialStatus: false
+ 				});
+ 				isValid = verificationResult.isValid;
+ 				cause = verificationResult.error;

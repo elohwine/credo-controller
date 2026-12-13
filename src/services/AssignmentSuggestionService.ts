@@ -1,9 +1,12 @@
 /**
- * Who could take a job at a site, nearest and free first.
+ * Who could take a job at a site, nearest first.
  *
  * Reads what the system already knows: today's clock-in point, the sites of the jobs a person
  * already has that day, booked leave and sickness, and the skills on their staff record. There is
  * no live tracking: a person with none of those is listed last as "location unknown".
+ *
+ * Free / Busy / Away are shown for decision-making only — they do not set list order. Proximity
+ * ranks first so the office can still pick a Busy worker already at the same store for another PO.
  */
 
 import { OPEN_FIELD_JOB_CATEGORIES } from '../config/fieldJobCategory'
@@ -32,6 +35,8 @@ export interface AssignmentSuggestion {
   /** The job's needed skill is on their staff record. Absent when no skill was asked for. */
   skillMatch?: boolean
   openJobsThatDay: number
+  /** They already have an open field job at this store on the booked day. */
+  alreadyAtStore?: boolean
 }
 
 export interface AssignmentSuggestions {
@@ -63,7 +68,15 @@ function skillMatches(skills: string[], need?: string): boolean | undefined {
   })
 }
 
-const ORDER: Record<SuggestionStatus, number> = { free: 0, busy: 1, away: 2 }
+function sameStore(left?: string | null, right?: string | null): boolean {
+  const a = String(left || '')
+    .replace(/^0+/, '')
+    .trim()
+  const b = String(right || '')
+    .replace(/^0+/, '')
+    .trim()
+  return Boolean(a && b && a === b)
+}
 
 export class AssignmentSuggestionService {
   public async suggest(
@@ -96,6 +109,9 @@ export class AssignmentSuggestionService {
     for (const person of attendants) {
       const reasons: string[] = []
       const theirDay = jobs.filter((job) => job.assigneeId === person.userId && job.scheduledDate === date)
+      const alreadyAtStore = Boolean(
+        storeNumber && theirDay.some((job) => sameStore(job.storeNumber, storeNumber)),
+      )
       let status: SuggestionStatus = 'free'
 
       const absence = away.get(person.userId)
@@ -113,6 +129,7 @@ export class AssignmentSuggestionService {
       if (date === today && !today_) reasons.push('Not clocked in yet')
       if (status !== 'away' && theirDay.length > FREE_JOBS_PER_DAY) status = 'busy'
       if (theirDay.length) reasons.push(`${theirDay.length} other job${theirDay.length === 1 ? '' : 's'} that day`)
+      if (alreadyAtStore) reasons.push('Already booked at this store today')
 
       // Where they are: today's clock-in point, else the site of their nearest job on the booked day.
       if (today_ && !today_.clockOutAt && today_.lat === undefined) reasons.push('Clocked in without sharing a location')
@@ -162,14 +179,16 @@ export class AssignmentSuggestionService {
         skills: person.skills,
         ...(skillMatch !== undefined ? { skillMatch } : {}),
         openJobsThatDay: theirDay.length,
+        ...(alreadyAtStore ? { alreadyAtStore: true } : {}),
       })
     }
 
+    // Proximity first; status is not a sort key. Same-store bookings beat equal distance.
     suggestions.sort(
       (a, b) =>
-        ORDER[a.status] - ORDER[b.status] ||
         (a.distanceKm === undefined ? 1 : 0) - (b.distanceKm === undefined ? 1 : 0) ||
         (a.distanceKm ?? 0) - (b.distanceKm ?? 0) ||
+        Number(Boolean(b.alreadyAtStore)) - Number(Boolean(a.alreadyAtStore)) ||
         a.name.localeCompare(b.name),
     )
     return {

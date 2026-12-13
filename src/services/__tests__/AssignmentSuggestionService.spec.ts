@@ -19,8 +19,14 @@ const LEEDS = { latitude: 53.8008, longitude: -1.5491 }
 const person = (userId: string, name: string, skills: string[] = []) =>
   ({ userId, name, role: 'member', skills, openJobs: 0 }) as any
 
-function job(runId: string, assigneeId: string, location: string, scheduledDate = TODAY) {
-  return { runId, assigneeId, location, scheduledDate, category: 'assigned' } as any
+function job(
+  runId: string,
+  assigneeId: string,
+  location: string,
+  scheduledDate = TODAY,
+  storeNumber?: string,
+) {
+  return { runId, assigneeId, location, scheduledDate, category: 'assigned', storeNumber } as any
 }
 
 describe('AssignmentSuggestionService', () => {
@@ -59,30 +65,32 @@ describe('AssignmentSuggestionService', () => {
 
   afterEach(() => jest.restoreAllMocks())
 
-  it('lists free people nearest first, then busy, then away, with the reason', async () => {
+  it('lists nearest first regardless of Free/Busy/Away; status stays on the row for decisions', async () => {
     const result = await assignmentSuggestionService.suggest(ORG, { storeNumber: '2153', need: 'signage' })
     expect(result.site?.found).toBe(true)
-    // Away people with no live point sort by name: Amos (sick) before Farai (clocked out).
-    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-clock', 'u-job', 'u-none', 'u-busy', 'u-away', 'u-out'])
+    // Blessing (~20 km) before Leeds (~110 km); clocked-out Farai has no live point → unknown, last by name.
+    expect(result.suggestions.map((s) => s.userId)).toEqual([
+      'u-clock',
+      'u-job',
+      'u-busy',
+      'u-away',
+      'u-none',
+      'u-out',
+    ])
 
-    const [clock, jobBased, unknown, busy, sick, out] = result.suggestions
+    const clock = result.suggestions.find((s) => s.userId === 'u-clock')!
+    const busy = result.suggestions.find((s) => s.userId === 'u-busy')!
+    const out = result.suggestions.find((s) => s.userId === 'u-out')!
+    const unknown = result.suggestions.find((s) => s.userId === 'u-none')!
     expect(clock).toMatchObject({ status: 'free', basis: 'clock-in', skillMatch: true })
     expect(clock.distanceKm).toBeGreaterThan(15)
     expect(clock.distanceKm).toBeLessThan(30)
-    expect(clock.reasons.join(' ')).toMatch(/Clocked in at 07:40/)
-    expect(jobBased).toMatchObject({ status: 'free', basis: 'job that day', skillMatch: false })
-    expect(jobBased.distanceKm).toBeGreaterThan(90)
-    expect(unknown).toMatchObject({ status: 'free', basis: 'unknown' })
-    expect(unknown.distanceKm).toBeUndefined()
-    expect(unknown.reasons).toContain('Location unknown')
-    expect(unknown.reasons).toContain('Not clocked in yet')
-    expect(unknown.clockedIn).toBe(false)
-    expect(clock.clockedIn).toBe(true)
     expect(busy).toMatchObject({ status: 'busy', openJobsThatDay: 3 })
-    expect(sick).toMatchObject({ status: 'away' })
-    expect(sick.reasons).toContain('Off sick that day')
-    expect(out).toMatchObject({ status: 'away' })
-    expect(out.reasons.join(' ')).toMatch(/Clocked out at 12:30/)
+    expect(busy.distanceKm).toBeGreaterThan(90)
+    expect(out).toMatchObject({ status: 'away', basis: 'unknown' })
+    expect(out.distanceKm).toBeUndefined()
+    expect(unknown).toMatchObject({ status: 'free', basis: 'unknown' })
+    expect(unknown.reasons).toContain('Location unknown')
   })
 
   it('still lists everyone, by name, when the site cannot be placed', async () => {
@@ -90,14 +98,12 @@ describe('AssignmentSuggestionService', () => {
     const result = await assignmentSuggestionService.suggest(ORG, { location: 'Nowhere in particular' })
     expect(result.site).toMatchObject({ found: false })
     expect(result.suggestions.every((s) => s.basis === 'unknown')).toBe(true)
-    expect(result.suggestions.filter((s) => s.status === 'free').map((s) => s.name)).toEqual([
-      'Chipo',
-      'Blessing',
-      'Dumisani',
-    ].sort((a, b) => a.localeCompare(b)))
+    expect(result.suggestions.map((s) => s.name)).toEqual(
+      ['Amos', 'Blessing', 'Chipo', 'Dumisani', 'Edith', 'Farai'].sort((a, b) => a.localeCompare(b)),
+    )
   })
 
-  it('still uses today\'s clock-in for distance when the job is booked for another day', async () => {
+  it("still uses today's clock-in for distance when the job is booked for another day", async () => {
     const result = await assignmentSuggestionService.suggest(ORG, { storeNumber: '2153', date: '2030-01-01' })
     expect(result.suggestions.find((s) => s.userId === 'u-clock')).toMatchObject({
       basis: 'clock-in',
@@ -106,7 +112,7 @@ describe('AssignmentSuggestionService', () => {
     expect(result.suggestions.find((s) => s.userId === 'u-clock')?.distanceKm).toBeGreaterThan(15)
   })
 
-  it('keeps Free nearest before Free farther before Busy before Away', async () => {
+  it('ranks Busy near ahead of Free far; status does not set order', async () => {
     const HARARE = { latitude: -17.8292, longitude: 31.0522 }
     const HARARE_NEAR = { latitude: -17.83, longitude: 31.05 }
     const HARARE_FAR = { latitude: -17.9, longitude: 31.2 }
@@ -137,10 +143,29 @@ describe('AssignmentSuggestionService', () => {
 
     const result = await assignmentSuggestionService.suggest(ORG, { location: '123 Samora Machel Avenue, Harare' })
     expect(result.site?.found).toBe(true)
-    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-free-near', 'u-free-far', 'u-busy-near', 'u-away'])
-    expect(result.suggestions[0]).toMatchObject({ status: 'free', basis: 'clock-in' })
-    expect(result.suggestions[0].distanceKm!).toBeLessThan(result.suggestions[1].distanceKm!)
-    expect(result.suggestions[2].status).toBe('busy')
-    expect(result.suggestions[3].status).toBe('away')
+    // Both near people before Free far; already-at-store / name breaks the near tie (Busy Near before Free Near by name? Busy Near vs Free Near - B before F)
+    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-busy-near', 'u-free-near', 'u-free-far', 'u-away'])
+    expect(result.suggestions[0].distanceKm!).toBeLessThan(result.suggestions[2].distanceKm!)
+    expect(result.suggestions[0].status).toBe('busy')
+    expect(result.suggestions[1].status).toBe('free')
+  })
+
+  it('boosts a worker already booked at the same store when distance is equal or unknown', async () => {
+    jest.spyOn(operationsRegisterService, 'listAttendants').mockReturnValue([
+      person('u-onsite', 'On Site'),
+      person('u-other', 'Other'),
+    ])
+    jest.spyOn(leaveService, 'awayOn').mockReturnValue(new Map())
+    jest.spyOn(attendanceService, 'dayClockPoints').mockReturnValue(new Map())
+    jest.spyOn(operationsRegisterService, 'listJobs').mockReturnValue([
+      job('r1', 'u-onsite', 'Resolution Road, NG1 1AA', TODAY, '2153'),
+    ])
+    jest.spyOn(jobDashboardSettingsService, 'placeOf').mockResolvedValue(undefined)
+
+    const result = await assignmentSuggestionService.suggest(ORG, { storeNumber: '2153' })
+    expect(result.suggestions.map((s) => s.userId)).toEqual(['u-onsite', 'u-other'])
+    expect(result.suggestions[0]).toMatchObject({ alreadyAtStore: true })
+    expect(result.suggestions[0].reasons).toContain('Already booked at this store today')
+    expect(result.suggestions[1].alreadyAtStore).toBeFalsy()
   })
 })

@@ -151,13 +151,26 @@ function toPresentedCredential(raw: unknown): PresentedCredential | undefined {
     const vc = anyRaw.credential && typeof anyRaw.credential === 'object' ? anyRaw.credential : anyRaw
     const types = Array.isArray(vc.type) ? vc.type.map(String) : vc.type ? [String(vc.type)] : []
     const subjectRaw = Array.isArray(vc.credentialSubject) ? vc.credentialSubject[0] : vc.credentialSubject
-    const subject = subjectRaw && typeof subjectRaw === 'object' ? { ...subjectRaw } : {}
+    // Prefer Credo's JSON shape (claims flattened). Spreading a W3cCredentialSubject class leaves
+    // jobId / assignment under `.claims`, which made JobAssignmentVC fail stage checks after a
+    // valid OpenID4VP share ("job assignment does not match this job or its current worker").
+    const fromJson =
+      subjectRaw && typeof (subjectRaw as { toJSON?: () => unknown }).toJSON === 'function'
+        ? (subjectRaw as { toJSON: () => unknown }).toJSON()
+        : undefined
+    const subjectBase =
+      fromJson && typeof fromJson === 'object' && !Array.isArray(fromJson)
+        ? { ...(fromJson as Record<string, unknown>) }
+        : subjectRaw && typeof subjectRaw === 'object'
+          ? { ...subjectRaw }
+          : {}
+    const subject: Record<string, any> = { ...subjectBase }
+    if (subjectRaw?.claims && typeof subjectRaw.claims === 'object') {
+      Object.assign(subject, subjectRaw.claims)
+      delete subject.claims
+    }
     if (!subject.id && Array.isArray(vc.credentialSubjectIds) && vc.credentialSubjectIds[0]) {
       subject.id = vc.credentialSubjectIds[0]
-    }
-    // Credo class instances keep claims under `claims` for some formats.
-    if (Object.keys(subject).length === 0 && subjectRaw?.claims && typeof subjectRaw.claims === 'object') {
-      Object.assign(subject, subjectRaw.claims)
     }
     const status = vc.credentialStatus && typeof vc.credentialStatus === 'object' ? vc.credentialStatus : undefined
     return {

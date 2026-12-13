@@ -373,6 +373,28 @@ export async function runRestAgent(restConfig: AriesRestConfig) {
 
   await agent.initialize()
 
+  // Credo's JWT/LDP verifyCredential defaults verifyCredentialStatus to true, then fails any
+  // card that carries a BitstringStatusList entry ("Verifying credential status is not
+  // supported for JWT VCs"). Every card we issue has one. Login and offer redeem already
+  // pass false; OpenID4VP (job close, stage proofs) went through Credo's verifier without
+  // that flag, so shares failed with "One or more presentations failed verification."
+  // Platform status checks run after protocol verification. Soften the Credo default until
+  // Credo supports JWT status lists (also patched in node_modules via patch-package).
+  try {
+    const { W3cCredentialService } = await import('@credo-ts/core')
+    const softStatusDefault = (service: { verifyCredential: Function; verifyPresentation: Function }) => {
+      const origCred = service.verifyCredential.bind(service)
+      const origPres = service.verifyPresentation.bind(service)
+      service.verifyCredential = (ctx: unknown, options: { verifyCredentialStatus?: boolean }) =>
+        origCred(ctx, { ...options, verifyCredentialStatus: options?.verifyCredentialStatus ?? false })
+      service.verifyPresentation = (ctx: unknown, options: { verifyCredentialStatus?: boolean }) =>
+        origPres(ctx, { ...options, verifyCredentialStatus: options?.verifyCredentialStatus ?? false })
+    }
+    softStatusDefault(agent.dependencyManager.resolve(W3cCredentialService) as any)
+  } catch (err) {
+    agent.config.logger.warn(`Could not soften Credo credential-status default: ${err}`)
+  }
+
   // Initialize OpenID4VC Issuer with ALL supported credentials from DB
   // Reference: https://credo.js.org/guides/tutorials/openid4vc/issuing-credentials-using-openid4vc-issuer-module
   try {

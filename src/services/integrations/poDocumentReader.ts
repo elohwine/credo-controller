@@ -324,6 +324,13 @@ export function readHssInvoice(text: string, source: string): PoDocument | undef
   ]
     .filter(Boolean)
     .join('. ')
+  const requiredMaterials = linesOfGoods
+    .map((line) => ({
+      text: line.description,
+      ...(line.quantity ? { quantity: String(line.quantity) } : {}),
+    }))
+    .filter((item) => item.text)
+    .slice(0, 20)
   return {
     kind: 'hss_invoice',
     description: description.slice(0, 4000),
@@ -335,6 +342,7 @@ export function readHssInvoice(text: string, source: string): PoDocument | undef
     invoiceNumber: invoiceNo?.[1],
     ...(amount && amount > 0 ? { amount } : {}),
     ...(linesOfGoods.length ? { lines: linesOfGoods } : {}),
+    ...(requiredMaterials.length ? { requiredMaterials } : {}),
     source,
   }
 }
