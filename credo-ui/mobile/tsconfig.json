@@ -51,6 +51,15 @@
       ],
       "react-qr-code": [
         "./node_modules/react-qr-code"
+      ],
+      "zustand": [
+        "./node_modules/zustand"
+      ],
+      "zustand/*": [
+        "./node_modules/zustand/*"
+      ],
+      "@tanstack/react-query": [
+        "./node_modules/@tanstack/react-query"
       ]
     }
   },
