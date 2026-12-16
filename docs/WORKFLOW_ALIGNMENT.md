@@ -3,7 +3,7 @@
 Field jobs on portal and phone. Purchases, school fees, sales, collections and payroll unchanged.
 
 - Jobs primary row: **New job** + overflow (Sync jobs, Mailbox & repeats, Stores & vans, New quote → Money in create, Export, Archived / Cancelled). Same words both apps. Portal Operations nav adds **Archived jobs** and **Cancelled jobs**.
-- List row actions (office): Flag follow-up, Pin, Archive (never hard-delete) via `POST /workflows/runs/{id}/board-flags` and existing archive. Register exposes `assignedAt`, `pinnedAt`, `followUpAt`; Jobs table/cards/calendar show Assigned time; pinned rows sort first.
+- List/card row actions (office): Flag follow-up, Pin, Archive (never hard-delete) via `POST /workflows/runs/{id}/board-flags` and existing archive — portal Jobs **List and Cards**, phone Jobs cards (`JobBoardRowActions`). Register exposes `assignedAt`, `pinnedAt`, `followUpAt`; Jobs table/cards/calendar show Assigned time; pinned rows sort first.
 - Mark **Not moving** when still `assigned` 48h after `assignedAt` (same wait as stuck-job stalled). Mark **Follow up** when flagged. Existing attention reminders unchanged.
 - Excluded: Inbox Archive/Delete chrome; hard-delete; second Brand editor.
 

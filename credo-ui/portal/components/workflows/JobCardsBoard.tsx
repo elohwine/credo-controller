@@ -135,6 +135,7 @@ const JOB_SORTS: Record<string, SortValue<JobCard>> = {
     customer: (job) => fieldJobInput(job).clientName,
     address: (job) => fieldJobInput(job).location,
     assigned: (job) => fieldJobAssigneeId(job),
+    assignedAt: (job) => String((job.output || {}).assignment?.assignedAt || (job.output || {}).assignedAt || ''),
     branch: (job) => branchOf(job),
     scheduled: (job) => fieldJobInput(job).scheduledDate || job.created_at,
     received: (job) => jobReceivedAt(job),
@@ -1041,6 +1042,16 @@ export default function JobCardsBoard() {
           ),
         },
         { key: 'assigned', title: 'Assigned to', sortable: true, render: (job) => assigneeName(job) },
+        {
+          key: 'assignedAt',
+          title: 'Assigned',
+          sortable: true,
+          nowrap: true,
+          render: (job) => {
+            const at = String((job.output || {}).assignment?.assignedAt || (job.output || {}).assignedAt || '')
+            return <Text size="sm">{at ? formatUkTime(at) || '—' : '—'}</Text>
+          },
+        },
         { key: 'branch', title: 'Branch', sortable: true, render: (job) => branchOf(job) || '—' },
     {
       key: 'scheduled',
@@ -1080,6 +1091,30 @@ export default function JobCardsBoard() {
           nowrap: true,
           render: (job) => <Text size="sm">{jobInvoiceRefs(job.output).invoice || '—'}</Text>,
         },
+        ...(canCreate && operations
+          ? [
+              {
+                key: 'board',
+                title: '',
+                nowrap: true,
+                align: 'right' as const,
+                render: (job: JobCard) => (
+                  <Box onClick={(event) => event.stopPropagation()}>
+                    <JobBoardRowActions
+                      runId={String(job.id)}
+                      surface="portal"
+                      api={operations}
+                      pinned={Boolean((job.output || {}).pinnedAt)}
+                      followUp={Boolean((job.output || {}).followUpAt)}
+                      archived={fieldJobArchived(job)}
+                      notify={notify}
+                      onChanged={() => void fetchJobs({ quiet: true })}
+                    />
+                  </Box>
+                ),
+              } as DataColumn<JobCard>,
+            ]
+          : []),
         {
       key: 'action',
       title: 'Action',
@@ -1514,6 +1549,9 @@ export default function JobCardsBoard() {
                                   <IconUser size={14} color="var(--mantine-color-dimmed)" />
                                   <Text size="sm" fw={500} lineClamp={1}>
                                     {assigneeId ? `Assigned to: ${assignee}` : 'Not assigned'}
+                                    {state.assignment?.assignedAt
+                                      ? ` · ${formatUkTime(String(state.assignment.assignedAt)) || ''}`
+                                      : ''}
                                   </Text>
                                 </Group>
                                 {fieldJobStep(job) && (

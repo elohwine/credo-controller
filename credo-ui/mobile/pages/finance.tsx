@@ -286,6 +286,7 @@ import { SiteGoingThere } from '../../shared/operations/SiteGoingThere'
 import { readClockLocation } from '../../shared/location'
 import { JobBoard } from '../../shared/operations/JobBoard'
 import { JobsOfficeMenu } from '../../shared/operations/JobsOfficeMenu'
+import { JobBoardRowActions } from '../../shared/operations/JobBoardRowActions'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../shared/operations/JobActivityLog'
@@ -6280,6 +6281,21 @@ export default function FinancePage() {
           {fieldJobArchived(run) ? 'Archived' : closed ? 'Closed' : 'Open'}
         </Badge>
       ),
+      extra:
+        !fieldBulkSelect && seesJobOffice(getOrgRoleClaim()) && phoneOperations ? (
+          <Box mt={6} onClick={(event) => event.stopPropagation()}>
+            <JobBoardRowActions
+              runId={String(run.id)}
+              surface="phone"
+              api={phoneOperations}
+              pinned={Boolean(run.output?.pinnedAt)}
+              followUp={Boolean(run.output?.followUpAt)}
+              archived={fieldJobArchived(run)}
+              notify={phoneNotify}
+              onChanged={() => void fetchFieldRuns()}
+            />
+          </Box>
+        ) : undefined,
       onClick: () => {
         if (fieldBulkSelect) {
           const id = String(run.id)
