@@ -45,6 +45,37 @@ export function fieldJobOnWorkingList(job: FieldJobRunLike): boolean {
   return fieldJobCategory(job) !== 'cancelled' && !fieldJobArchived(job)
 }
 
+/** Finished work: completed or closed (reconciled). Home "Done" and Team workload Completed use this. */
+export function fieldJobIsDone(job: FieldJobRunLike): boolean {
+  const category = fieldJobCategory(job)
+  return category === 'completed' || category === 'reconciled'
+}
+
+/**
+ * Status query values that mean "show finished work" (`done` from Home; `completed` kept for old links
+ * and the board tile that used to say Completed).
+ */
+export function fieldJobStatusIsDoneFilter(status: string | null | undefined): boolean {
+  return status === 'done' || status === 'completed'
+}
+
+/** UTC calendar day the job finished (`YYYY-MM-DD`), or '' when unknown. */
+export function fieldJobFinishedDay(
+  job: FieldJobRunLike & { completedAt?: unknown; completed_at?: unknown },
+): string {
+  const raw = job.completedAt ?? job.completed_at
+  if (raw == null || raw === '') return ''
+  if (typeof raw === 'string') {
+    const isoDay = raw.slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) return isoDay
+    const parsed = new Date(raw)
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10)
+  }
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) return raw.toISOString().slice(0, 10)
+  const parsed = new Date(raw as string | number)
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10)
+}
+
 export const OPEN_FIELD_JOB_CATEGORIES: ReadonlySet<FieldJobCategory> = new Set([
   'pending',
   'assigned',

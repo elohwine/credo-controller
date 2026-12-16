@@ -100,7 +100,19 @@ import { SectionTip } from '@/components/guides/SectionGuides'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import JobHandoffsPanel, { FamilyStrip, RequestMaterials, useRelatedWorkNavigation } from '@/components/shared/JobHandoffsPanel'
 import { familyLinks, handoffLinks } from '../../shared/relatedWork'
-import { FIELD_JOB_CATEGORY_LABELS, fieldJobArchived, fieldJobAssigneeId, fieldJobCategory, fieldJobOnWorkingList, fieldJobPriority, fieldJobStep, fieldJobUrgent } from '../../../src/config/fieldJobCategory'
+import {
+  FIELD_JOB_CATEGORY_LABELS,
+  fieldJobArchived,
+  fieldJobAssigneeId,
+  fieldJobCategory,
+  fieldJobFinishedDay,
+  fieldJobIsDone,
+  fieldJobOnWorkingList,
+  fieldJobPriority,
+  fieldJobStatusIsDoneFilter,
+  fieldJobStep,
+  fieldJobUrgent,
+} from '../../../src/config/fieldJobCategory'
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
 import { formatUkTime } from '../../../src/services/integrations/mailClock'
@@ -3123,12 +3135,25 @@ export default function FinancePage() {
     const status = String(router.query.status || '').trim()
     if (router.query.attention === '1' || status === 'failed') setFieldAttentionOnly(true)
     if (router.query.urgent === '1' || status === 'urgent') setFieldUrgentOnly(true)
-    if (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed') {
-      setFieldStatus(status)
+    // Home Done uses status=done (completed + closed); status=completed kept for old links.
+    if (status === 'done' || (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed')) {
+      setFieldStatus(status === 'completed' ? 'done' : status)
       setFieldRunsLimit((current) => Math.max(current, 1000))
     }
+    const from = String(router.query.from || '').trim()
+    const to = String(router.query.to || '').trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) setFieldFrom(from)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) setFieldTo(to)
     if (router.query.report === '1') setFieldView('reports')
-  }, [router.isReady, router.query.attention, router.query.urgent, router.query.status, router.query.report])
+  }, [
+    router.isReady,
+    router.query.attention,
+    router.query.urgent,
+    router.query.status,
+    router.query.from,
+    router.query.to,
+    router.query.report,
+  ])
   useEffect(() => {
     if (!phoneOperations || !fieldRunsEnabled || getTaskPass()) return
     let cancelled = false
@@ -6220,14 +6245,24 @@ export default function FinancePage() {
         // In progress includes an arrived job, as on the website board and the Home count.
         const category = fieldJobCategory(run)
         const shownAs = fieldStatus === 'active' && category === 'arrived' ? 'active' : category
-        if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) return false
+        if (fieldJobStatusIsDoneFilter(fieldStatus)) {
+          if (!fieldJobIsDone(run)) return false
+        } else if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) {
+          return false
+        }
         if ((!fieldStatus || fieldStatus === 'all') && !fieldJobOnWorkingList(run)) return false
       }
       if (fieldSource && fieldSource !== 'all' && fieldJobSourceOf(input) !== fieldSource) return false
       if (fieldStore && fieldStore !== 'all' && String(input.storeNumber || '') !== fieldStore) return false
       if (fieldWorker && fieldWorker !== 'all' && fieldJobAssigneeId(run) !== fieldWorker) return false
       const booked = String(input.scheduledDate || '').slice(0, 10)
-      const day = /^\d{4}-\d{2}-\d{2}$/.test(booked) ? booked : String(run.createdAt || run.created_at || '')
+      const finished = fieldJobFinishedDay(run)
+      const day =
+        fieldJobStatusIsDoneFilter(fieldStatus) && finished
+          ? finished
+          : /^\d{4}-\d{2}-\d{2}$/.test(booked)
+            ? booked
+            : String(run.createdAt || run.created_at || '')
       if (!inDateRange(day, fieldFrom, fieldTo)) return false
       const words = fieldQuery.trim().toLowerCase()
       if (!words) return true
@@ -6988,7 +7023,13 @@ export default function FinancePage() {
                       label: 'Status',
                       data: [
                         { value: 'all', label: 'All jobs' },
-                        ...Object.entries(FIELD_JOB_CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+                        ...Object.entries(FIELD_JOB_CATEGORY_LABELS)
+                          .filter(([value]) => value !== 'arrived')
+                          .map(([value, label]) =>
+                            value === 'completed'
+                              ? { value: 'done', label: 'Done' }
+                              : { value, label },
+                          ),
                         { value: 'archived', label: fieldArchivedCount > 0 ? `Archived (${fieldArchivedCount})` : 'Archived' },
                       ],
                       value: fieldStatus,
@@ -7031,7 +7072,9 @@ export default function FinancePage() {
                   dates={{
                     from: fieldFrom,
                     to: fieldTo,
-                    label: 'Booked day, or the day it came in',
+                    label: fieldJobStatusIsDoneFilter(fieldStatus)
+                      ? 'Day the job was finished'
+                      : 'Booked day, or the day it came in',
                     onChange: (nextFrom, nextTo) => {
                       setFieldFrom(nextFrom)
                       setFieldTo(nextTo)

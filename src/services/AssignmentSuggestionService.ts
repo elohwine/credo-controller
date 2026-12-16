@@ -96,9 +96,9 @@ export class AssignmentSuggestionService {
 
     const attendants = operationsRegisterService.listAttendants(orgTenantId)
     const away = leaveService.awayOn(orgTenantId, date)
-    // Where people are now always comes from today's clock-in, even when the job is booked for
-    // another day (New job often defaults Booked for to the next local morning while UTC is still
-    // yesterday). Leave and "jobs that day" still use the job's date.
+    // Where people are now: open clock-ins (including overnight / prior UTC day) and today's
+    // closed shifts. Job booked for another day still uses that live clock point; leave and
+    // "jobs that day" still use the job's date.
     const clock = attendanceService.dayClockPoints(orgTenantId, today)
     const jobs = operationsRegisterService
       .listJobs(orgTenantId)

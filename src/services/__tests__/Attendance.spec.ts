@@ -64,6 +64,21 @@ describe('AttendanceService', () => {
     expect(time.dayClockPoints(ORG, new Date().toISOString().slice(0, 10)).get('user-1')).toMatchObject({ lat: 51.5, lng: -0.1 })
   })
 
+  it('keeps an open overnight clock-in (and its point) for proximity on a later UTC day', () => {
+    db.prepare(`DELETE FROM attendance_entries`).run()
+    db.prepare(
+      `INSERT INTO attendance_entries
+        (id, tenant_id, employee_id, clock_in_at, in_lat, in_lng, source, created_at, updated_at)
+       VALUES ('open-prior', ?, 'e1', '2026-12-12T07:34:20.002Z', -17.8292, 31.0522, 'phone', '2026-12-12T07:34:20.002Z', '2026-12-12T07:34:20.002Z')`,
+    ).run(ORG)
+    expect(time.dayClockPoints(ORG, '2026-12-16').get('user-1')).toMatchObject({
+      clockInAt: '2026-12-12T07:34:20.002Z',
+      lat: -17.8292,
+      lng: 31.0522,
+    })
+    expect(time.dayClockPoints(ORG, '2026-12-16').get('user-1')?.clockOutAt).toBeUndefined()
+  })
+
   it('lets a job arrival start the day without GPS, then a phone call can finish the location', () => {
     time.startDayFromArrival(ORG, 'user-1', 'RUN-LOC')
     const open = time.status(ORG, 'user-1').open

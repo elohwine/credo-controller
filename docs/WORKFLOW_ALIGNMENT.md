@@ -1,3 +1,11 @@
+## 2026-12-17 — Done today filter + open clock-in proximity
+
+Field jobs (Home → Jobs Done tiles; Who goes out / assign). Purchases, school fees, sales, collections and payroll unchanged.
+
+- **Done list was empty while Team workload showed Done counts:** most finished jobs are category `reconciled` (Closed), but Home and the Completed filter used `status=completed` only. Home now links `status=done` (+ `from`/`to`); the Jobs list treats `done` and legacy `completed` as completed **or** reconciled; board tile/dropdown say **Done**. Date range for that filter is the finish day (`completedAt`). Portal and phone (`fieldJobIsDone` / `fieldJobStatusIsDoneFilter` / `fieldJobFinishedDay`).
+- **Proximity assign:** `dayClockPoints` keeps an **open** clock-in (and its lat/lng) even when `clock_in_at` is on an earlier UTC day, so overnight or multi-day open shifts still rank by distance (Clive Madande-style "Location unknown" while still clocked in). Closed shifts that start or end on the day still count for "clocked out".
+- Excluded: live GPS tracking; changing how leave or jobs-that-day distance works.
+
 ## 2026-12-16 — Jobs office menu, assigned time, follow-up / pin / archive nav
 
 Field jobs on portal and phone. Purchases, school fees, sales, collections and payroll unchanged.

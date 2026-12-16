@@ -54,7 +54,7 @@ import { openOrganizationForTask } from '@/lib/orgTaskAccess'
 import { supportsDeviceLogin } from '@/lib/deviceTrust'
 import { SecurityReminder, type SecurityStatus, type SecurityStep } from '../../shared/security/AccountSecurity'
 import { operationsApi } from '../../shared/operations/operationsApi'
-import { JobsDashboard, MyJobsHome, jobsListStatus, type JobsDashboardTarget } from '../../shared/operations/JobsDashboard'
+import { JobsDashboard, MyJobsHome, jobsListQuery, type JobsDashboardTarget } from '../../shared/operations/JobsDashboard'
 import { friendlyRequestError } from '@/lib/requestError'
 import { getRunningActions, RunningAction } from '@/lib/runningActions'
 import { formatCredentialType } from '@/lib/format'
@@ -825,8 +825,8 @@ export default function HomePage() {
         return
       }
       if (target.kind === 'report') return void router.push('/finance?tab=field&report=1')
-      const status = jobsListStatus(target.filter)
-      void router.push(status ? `/finance?tab=field&status=${encodeURIComponent(status)}` : '/finance?tab=field')
+      const query = jobsListQuery(target)
+      void router.push(query ? `/finance?tab=field&${query}` : '/finance?tab=field')
     },
     [router],
   )

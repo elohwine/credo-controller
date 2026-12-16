@@ -66,9 +66,25 @@ const PERIODS: Array<{ value: Period; label: string }> = [
 
 /** Where a dashboard click goes. Each app turns it into its own route. */
 export type JobsDashboardTarget =
-  | { kind: 'jobs'; filter?: 'urgent' | 'pending' | 'assigned' | 'active' | 'on_hold' | 'attention' | 'completed' }
+  | {
+      kind: 'jobs'
+      filter?: 'urgent' | 'pending' | 'assigned' | 'active' | 'on_hold' | 'attention' | 'completed'
+      /** Inclusive calendar days for the Jobs list date filter (Done uses the day the job finished). */
+      from?: string
+      to?: string
+    }
   | { kind: 'job'; runId: string; orgTenantId?: string }
   | { kind: 'report' }
+
+/** Query string for a Jobs list target (`status`, optional `from` / `to`). Shared by portal and phone. */
+export function jobsListQuery(target: Extract<JobsDashboardTarget, { kind: 'jobs' }>): string {
+  const params = new URLSearchParams()
+  const status = jobsListStatus(target.filter)
+  if (status) params.set('status', status)
+  if (target.from && /^\d{4}-\d{2}-\d{2}$/.test(target.from)) params.set('from', target.from)
+  if (target.to && /^\d{4}-\d{2}-\d{2}$/.test(target.to)) params.set('to', target.to)
+  return params.toString()
+}
 
 type JobsListFilter = NonNullable<Extract<JobsDashboardTarget, { kind: 'jobs' }>['filter']>
 
@@ -78,7 +94,10 @@ type JobsListFilter = NonNullable<Extract<JobsDashboardTarget, { kind: 'jobs' }>
  */
 export function jobsListStatus(filter?: JobsListFilter): string | undefined {
   if (!filter) return undefined
-  return filter === 'attention' ? 'failed' : filter
+  // Home "Done" is completed + closed; the Jobs list reads that as status=done.
+  if (filter === 'attention') return 'failed'
+  if (filter === 'completed') return 'done'
+  return filter
 }
 
 const STAGES: Array<{
@@ -118,6 +137,14 @@ const ATTENTION_ORDER: Record<AttentionKind, number> = {
 function shortDay(day: string): string {
   const date = new Date(`${day}T12:00:00Z`)
   return Number.isNaN(date.getTime()) ? day : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/** UTC calendar day `days` before `day` (`YYYY-MM-DD`), for Done-in-N-days links. */
+function daysBefore(day: string, days: number): string {
+  const date = new Date(`${day}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return day
+  date.setUTCDate(date.getUTCDate() - days)
+  return date.toISOString().slice(0, 10)
 }
 
 /**
@@ -265,7 +292,7 @@ export function JobsDashboard({
           value: day.done,
           color: 'teal',
           icon: IconCircleCheck,
-          target: { kind: 'jobs', filter: 'completed' },
+          target: { kind: 'jobs', filter: 'completed', from: day.from, to: day.to },
         },
         {
           label: 'Failed visits',
@@ -330,7 +357,12 @@ export function JobsDashboard({
               .join(' · '),
             color: 'teal',
             icon: IconCircleCheck,
-            target: { kind: 'jobs', filter: 'completed' } as JobsDashboardTarget,
+            target: {
+              kind: 'jobs',
+              filter: 'completed',
+              from: daysBefore(today.date, 6),
+              to: today.date,
+            } as JobsDashboardTarget,
           },
         ]
       : []),

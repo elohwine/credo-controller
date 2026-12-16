@@ -137,8 +137,9 @@ export class AttendanceService {
   }
 
   /**
-   * Who clocked in on a day, and where: the first entry of the day for each person with its
-   * clock-in point (when the phone shared one) and whether they have clocked out since.
+   * Who is clocked in (or was on this day), and where: open shifts keep their clock-in point even
+   * when the shift started on an earlier UTC day (overnight / forgot to clock out). Closed shifts
+   * that started or ended on `date` still count for "clocked out" on that day.
    */
   public dayClockPoints(
     tenantId: string,
@@ -150,10 +151,15 @@ export class AttendanceService {
         `SELECT e.user_id AS userId, a.clock_in_at AS clockInAt, a.clock_out_at AS clockOutAt,
                 a.in_lat AS lat, a.in_lng AS lng
            FROM attendance_entries a JOIN employees e ON e.id = a.employee_id
-          WHERE a.tenant_id = ? AND substr(a.clock_in_at, 1, 10) = ? AND e.user_id IS NOT NULL
-          ORDER BY a.clock_in_at DESC`,
+          WHERE a.tenant_id = ? AND e.user_id IS NOT NULL
+            AND (
+              a.clock_out_at IS NULL
+              OR substr(a.clock_in_at, 1, 10) = ?
+              OR substr(a.clock_out_at, 1, 10) = ?
+            )
+          ORDER BY CASE WHEN a.clock_out_at IS NULL THEN 0 ELSE 1 END, a.clock_in_at DESC`,
       )
-      .all(tenantId, date) as Array<{
+      .all(tenantId, date, date) as Array<{
       userId: string
       clockInAt: string
       clockOutAt?: string | null
@@ -164,7 +170,7 @@ export class AttendanceService {
     for (const row of rows) {
       const point = Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lng)) && row.lat != null && row.lng != null
       const seen = byUser.get(row.userId)
-      // The latest entry decides clocked in or out; the latest entry with a point decides where.
+      // Open shifts first; then the latest entry decides clocked in or out; a later point fills where.
       if (!seen) {
         byUser.set(row.userId, {
           clockInAt: row.clockInAt,

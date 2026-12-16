@@ -69,9 +69,12 @@ import {
   fieldJobArchived,
   fieldJobAssigneeId,
   fieldJobCategory,
+  fieldJobFinishedDay,
   fieldJobInput,
+  fieldJobIsDone,
   fieldJobOnWorkingList,
   fieldJobPriority,
+  fieldJobStatusIsDoneFilter,
   fieldJobStep,
   fieldJobUrgent,
   isFieldJobRun,
@@ -544,19 +547,24 @@ export default function JobCardsBoard() {
   const router = useRouter()
   const openedFromQuery = useRef<string | null>(null)
 
-    // Home links straight to a filtered list, e.g. `/finance/job-cards?status=urgent`.
+    // Home links straight to a filtered list, e.g. `/finance/job-cards?status=done&from=&to=`.
     useEffect(() => {
     if (!router.isReady) return
     const status = String(router.query.status || '').trim()
     if (status) {
-      setStatusFilter(status)
+      // Legacy Home/Completed links use status=completed; the Done filter is status=done.
+      setStatusFilter(status === 'completed' ? 'done' : status)
       setLimit((current) => Math.max(current, 1000))
     }
+    const from = String(router.query.from || '').trim()
+    const to = String(router.query.to || '').trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) setFromDay(from)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) setToDay(to)
         if (router.query.report === '1') {
       setBoardView('reports')
       setShowBoard(true)
         }
-  }, [router.isReady, router.query.status, router.query.report])
+  }, [router.isReady, router.query.status, router.query.from, router.query.to, router.query.report])
 
     // A stuck job may be older than the 50 runs on the board: load it by itself when it is not there.
     const openJobById = async (runId: string) => {
@@ -723,6 +731,9 @@ export default function JobCardsBoard() {
             if (jobCategory(job) !== 'pending') return false
           } else if (statusFilter === 'failed') {
             if (!needsAttention(job)) return false
+          } else if (fieldJobStatusIsDoneFilter(statusFilter)) {
+            // Home Done / Team workload "Completed": finished work (completed or closed).
+            if (!fieldJobIsDone(job)) return false
           } else if (statusFilter && statusFilter !== 'all' && jobCategory(job) !== statusFilter) {
             return false
           } else if ((!statusFilter || statusFilter === 'all') && !fieldJobOnWorkingList(job)) {
@@ -734,7 +745,14 @@ export default function JobCardsBoard() {
         if (storeFilter && storeFilter !== 'all' && String(input.storeNumber || '') !== storeFilter) return false
         if (workerFilter && workerFilter !== 'all' && jobAssigneeId(job) !== workerFilter) return false
         const booked = String(input.scheduledDate || '').slice(0, 10)
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(booked) ? booked : jobReceivedAt(job)
+        const finished = fieldJobFinishedDay(job)
+        // Done links filter by the day the job finished; other filters keep booked / received day.
+        const day =
+          fieldJobStatusIsDoneFilter(statusFilter) && finished
+            ? finished
+            : /^\d{4}-\d{2}-\d{2}$/.test(booked)
+              ? booked
+              : jobReceivedAt(job)
         if (!inDateRange(day, fromDay, toDay)) return false
         const words = query.trim().toLowerCase()
         if (!words) return true
@@ -1248,7 +1266,7 @@ export default function JobCardsBoard() {
                       { value: 'active', label: 'In progress' },
                       { value: 'on_hold', label: 'On hold' },
                       { value: 'failed', label: 'Needs attention' },
-                      { value: 'completed', label: 'Completed' },
+                      { value: 'done', label: 'Done' },
                       { value: 'reconciled', label: 'Closed' },
                       { value: 'cancelled', label: 'Cancelled' },
                       { value: 'archived', label: archivedCount > 0 ? `Archived (${archivedCount})` : 'Archived' },
@@ -1293,7 +1311,9 @@ export default function JobCardsBoard() {
                 dates={{
                   from: fromDay,
                   to: toDay,
-                  label: 'Booked day, or the day it came in',
+                  label: fieldJobStatusIsDoneFilter(statusFilter)
+                    ? 'Day the job was finished'
+                    : 'Booked day, or the day it came in',
                   onChange: (nextFrom, nextTo) => {
                     setFromDay(nextFrom)
                     setToDay(nextTo)
@@ -1332,7 +1352,14 @@ export default function JobCardsBoard() {
                     { label: 'In progress', count: tileCount('active'), icon: IconProgress, filter: 'active' },
                     { label: 'On hold', count: tileCount('on_hold'), icon: IconPlayerPause, filter: 'on_hold' },
                     { label: 'Needs attention', count: attentionCount, icon: IconAlertTriangle, filter: 'failed', alert: true },
-                    { label: 'Completed', count: tileCount('completed'), icon: IconCircleCheck, filter: 'completed' },
+                    {
+                      label: 'Done',
+                      count: totals
+                        ? totals.completed + totals.reconciled
+                        : categoryCounts.completed + categoryCounts.reconciled,
+                      icon: IconCircleCheck,
+                      filter: 'done',
+                    },
                     { label: 'Closed', count: tileCount('reconciled'), icon: IconArchive, filter: 'reconciled' },
                 ].map((item) => (
                     <StatTile
@@ -1345,6 +1372,11 @@ export default function JobCardsBoard() {
                         onClick={() => {
                             setLimit((current) => Math.max(current, 1000))
                             setStatusFilter(item.filter)
+                            void router.replace(
+                              { pathname: router.pathname, query: { ...router.query, status: item.filter } },
+                              undefined,
+                              { shallow: true },
+                            )
                         }}
                     />
                 ))}
@@ -1370,7 +1402,7 @@ export default function JobCardsBoard() {
                                 <Table.Tr>
                                     <Table.Th>Team member</Table.Th>
                                     <Table.Th>Active jobs</Table.Th>
-                                    <Table.Th>Completed</Table.Th>
+                                    <Table.Th>Done</Table.Th>
                                 </Table.Tr>
                             </Table.Thead>
                             <Table.Tbody>
