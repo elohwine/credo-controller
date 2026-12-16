@@ -1804,7 +1804,7 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
         const org = readActiveOrganization()
         const scope = portalSessionScope(
           currentAccountId(),
-          isActingAsOrganization() ? 'org' : 'personal',
+          org?.orgTenantId && isActingAsOrganization(org.orgTenantId) ? 'org' : 'personal',
           org?.orgTenantId || null,
         )
         queryClient.setQueryData(portalQueryKeys.inbox(scope), workflowRows)
