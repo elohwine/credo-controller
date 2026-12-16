@@ -1,3 +1,22 @@
+## 2026-12-16 — Jobs busy chrome + Lidl attendance report match by PDF name
+
+Field jobs (emailed store orders). Purchases, school fees, sales, collections and payroll unchanged.
+
+- **Busy chrome:** portal Jobs list refresh, `openJobById`, and omitted-file hydrate register shared tasks (`taskProgress`); phone `openFieldRunDetails` and file hydrate do the same. Status filter stays client-side (no fake spinner). Inbox → task-access blocking overlay unchanged.
+- **Completion email:** after worker staff-card close, store POs pause at `await_attendance_report`. Lidl **Contractor Attendance Report** mail often puts the order digits only on the PDF name (`625008815_GB….pdf`), not the subject. Intake now reads PO digits from attachment names (`orderDigitsInText` / `attendanceReportOrderFromAttachments`), and mailbox catch-up no longer drops attendance reports whose subject lacks the PO when Graph search already matched the order.
+- Stuck check target: PO `625008815`. Local DB has no run; production needs a mailbox re-read after deploy (or office `CompletionEmailPanel` mark-received) to clear the pause.
+- Tests: `OperationsRegisterService.spec.ts` (late noreply + filename PO), existing `fept_chain` attendance cases.
+
+## 2026-12-16 — Unified progress / loading (Zustand tasks + chrome)
+
+Portal and phone. Field jobs, purchase approve / release, payable transition, collection consent, and staff-card share all use the same busy layers; button-level one-shot `loading` stays local.
+
+- Shared `credo-ui/shared/state/taskStore.ts` owns named multi-step work (`job_open`, `job_create`, `share_finish`, `evidence_send`, `inbox_sync`, …). Phone `useUiStore.block` / `unblock` wrap blocking tasks. Portal OrgSwitcher / open-job / new-job / StageProofModal / WorkerJobSteps register the same kinds.
+- Shared `SHARE_STEP_PHASES` / `SHARE_STEP_PERCENT` (`sharePhases.ts`): phone `present.tsx` and portal `StageProofModal` show the same sharing → checking → finishing words.
+- Chrome: shared header progress bar + blocking overlay; portal Layout mounts them; axios + tasks (+ TanStack Query on both apps) drive “are we busy?”. SyncDialog no longer fakes a percent bar.
+- Portal Jobs list loads through TanStack Query (`fetchQuery`); inbox load registers an `inbox_sync` task. Entity caches stay on Query, not Zustand.
+- Excluded: rewriting every Button `loading` into the task store; App Router per-request stores.
+
 ## 2026-12-13 — Job close / stage OpenID4VP no longer fails every card with a status list
 
 Field-job worker close (`acknowledgement` / `mode=field-signoff`), and every other OpenID4VP stage proof that shares a JWT or JSON-LD card. Purchases, school fees, counter sales, collection plans and payroll use the same share path when a step asks for a card.

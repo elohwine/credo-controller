@@ -9,10 +9,15 @@ import type { AppProps } from 'next/app'
 import { AvailableCredential } from '@/types/credentials'
 import { Loader, MantineProvider, localStorageColorSchemeManager, v8CssVariablesResolver } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { MilestoneHost } from '@/components/feedback/Milestone'
+import { BlockingOverlay } from '@/components/feedback/BlockingOverlay'
 import { FileViewerHost } from '../../shared/FileViewer'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
 import { useActiveTabInView } from '@/lib/tabs'
+import { portalQueryClient } from '@/lib/queries/client'
+import { bindPortalSessionStore } from '@/lib/state/session'
+import { bindPortalSyncStore } from '@/lib/state/sync'
 
 import Layout from '@/components/Layout'
 import { clearCurrentSession } from '@/lib/savedAccounts'
@@ -61,6 +66,15 @@ export default function App({ Component, pageProps }: AppProps) {
   const [error, setError] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [initializationAttempt, setInitializationAttempt] = React.useState(0)
+
+  React.useEffect(() => {
+    const unbindSession = bindPortalSessionStore()
+    const unbindSync = bindPortalSyncStore()
+    return () => {
+      unbindSession()
+      unbindSync()
+    }
+  }, [])
 
   // Retry startup settings explicitly or when a failed connection comes back.
   React.useEffect(() => {
@@ -216,8 +230,10 @@ export default function App({ Component, pageProps }: AppProps) {
       defaultColorScheme="light"
       colorSchemeManager={localStorageColorSchemeManager({ key: 'credentis-color-scheme' })}
     >
+      <QueryClientProvider client={portalQueryClient}>
       <Notifications position="top-right" limit={3} pauseResetOnHover="notification" />
       <MilestoneHost />
+      <BlockingOverlay />
       <FileViewerHost surface="portal" />
       <EnvContext.Provider value={env}>
         <CredentialsContext.Provider value={[AvailableCredentials, setAvailableCredentials]}>
@@ -291,6 +307,7 @@ export default function App({ Component, pageProps }: AppProps) {
           </Layout>
         </CredentialsContext.Provider>
       </EnvContext.Provider>
+      </QueryClientProvider>
     </MantineProvider>
   )
 }

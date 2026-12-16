@@ -1,14 +1,31 @@
-import { create } from 'zustand'
-
 /**
- * What the app is doing in the background, for the one progress bar under the header.
- *
- * `inflight` counts server calls through lib/api.ts (every screen, migrated or not);
- * `pull` is the swipe-down refresh; `online` follows the network.
+ * Phone sync chrome: shared inflight/online plus pull-to-refresh (phone-only).
  */
+import { create } from 'zustand'
+import {
+  bindOnlineSyncStore,
+  useSyncStore as useSharedSyncStore,
+  waitForIdle,
+} from '../../../shared/state/syncStore'
+
 export type PullState = 'idle' | 'pulling' | 'armed' | 'refreshing'
 
-interface SyncState {
+interface PullOnlyState {
+  pull: PullState
+  pullDistance: number
+  setPull: (pull: PullState, distance?: number) => void
+}
+
+const usePullStore = create<PullOnlyState>((set) => ({
+  pull: 'idle',
+  pullDistance: 0,
+  setPull: (pull, distance = 0) => set({ pull, pullDistance: distance }),
+}))
+
+/**
+ * Combined phone sync store API (same shape as before for api.ts / HeaderProgressBar).
+ */
+type Combined = {
   inflight: number
   online: boolean
   pull: PullState
@@ -19,50 +36,39 @@ interface SyncState {
   setPull: (pull: PullState, distance?: number) => void
 }
 
-export const useSyncStore = create<SyncState>((set) => ({
-  inflight: 0,
-  online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
-  pull: 'idle',
-  pullDistance: 0,
-  requestStarted: () => set((state) => ({ inflight: state.inflight + 1 })),
-  requestEnded: () => set((state) => ({ inflight: Math.max(0, state.inflight - 1) })),
-  setOnline: (online) => set({ online }),
-  setPull: (pull, distance = 0) => set({ pull, pullDistance: distance }),
-}))
-
-let bound = false
-
-export function bindSyncStore(): () => void {
-  if (typeof window === 'undefined' || bound) return () => undefined
-  bound = true
-  const update = () => useSyncStore.getState().setOnline(navigator.onLine !== false)
-  update()
-  window.addEventListener('online', update)
-  window.addEventListener('offline', update)
-  return () => {
-    bound = false
-    window.removeEventListener('online', update)
-    window.removeEventListener('offline', update)
+export function useSyncStore(): Combined
+export function useSyncStore<T>(selector: (state: Combined) => T): T
+export function useSyncStore<T>(selector?: (state: Combined) => T): any {
+  const inflight = useSharedSyncStore((s) => s.inflight)
+  const online = useSharedSyncStore((s) => s.online)
+  const pull = usePullStore((s) => s.pull)
+  const pullDistance = usePullStore((s) => s.pullDistance)
+  const combined: Combined = {
+    inflight,
+    online,
+    pull,
+    pullDistance,
+    requestStarted: () => useSharedSyncStore.getState().requestStarted(),
+    requestEnded: () => useSharedSyncStore.getState().requestEnded(),
+    setOnline: (value) => useSharedSyncStore.getState().setOnline(value),
+    setPull: (pullState, distance) => usePullStore.getState().setPull(pullState, distance),
   }
+  return selector ? selector(combined) : combined
 }
 
-/** Resolves once no server call has been running for a moment (or after `maxMs`). */
-export function waitForIdle(maxMs = 15000): Promise<void> {
-  return new Promise((resolve) => {
-    const started = Date.now()
-    let quietSince = 0
-    const tick = () => {
-      const { inflight } = useSyncStore.getState()
-      const now = Date.now()
-      if (inflight === 0) {
-        if (!quietSince) quietSince = now
-        if (now - quietSince >= 250) return resolve()
-      } else {
-        quietSince = 0
-      }
-      if (now - started >= maxMs) return resolve()
-      window.setTimeout(tick, 100)
-    }
-    window.setTimeout(tick, 150)
-  })
+useSyncStore.getState = (): Combined => ({
+  inflight: useSharedSyncStore.getState().inflight,
+  online: useSharedSyncStore.getState().online,
+  pull: usePullStore.getState().pull,
+  pullDistance: usePullStore.getState().pullDistance,
+  requestStarted: () => useSharedSyncStore.getState().requestStarted(),
+  requestEnded: () => useSharedSyncStore.getState().requestEnded(),
+  setOnline: (value) => useSharedSyncStore.getState().setOnline(value),
+  setPull: (pullState, distance) => usePullStore.getState().setPull(pullState, distance),
+})
+
+export { waitForIdle }
+
+export function bindSyncStore(): () => void {
+  return bindOnlineSyncStore()
 }

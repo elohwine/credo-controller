@@ -18,6 +18,7 @@ import {
   MAILBOX_DELEGATED_SCOPES,
   MicrosoftGraphMailIntakeService,
   attendanceReportOrder,
+  attendanceReportOrderFromAttachments,
   emailIsNotAJob,
   isAttendanceReport,
   assertGraphUrl,
@@ -507,6 +508,12 @@ describe('Stores, attendants and vans', () => {
       }
       expect(isAttendanceReport(report)).toBe(true)
       expect(attendanceReportOrder(String(report.subject))).toBe('624962772')
+      expect(attendanceReportOrder('Contractor Attendance Report')).toBeUndefined()
+      expect(
+        attendanceReportOrderFromAttachments([
+          { filename: '624941922_GB.pdf', mediaType: 'application/pdf' },
+        ]),
+      ).toBe('624941922')
       expect(emailIsNotAJob(report)).toBe(true)
 
       let inbox: unknown[] = [orderMail]

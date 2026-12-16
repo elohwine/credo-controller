@@ -7,13 +7,14 @@ import { EnvContext } from '@/pages/_app';
 import { feedback } from '@/lib/feedback';
 import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { shareWithLines } from '@/components/finance/financeStages';
-import { clientStageOf, matchStepCards, resolveCredentialId, shareAndFinishStep, SHARE_STEP_PHASES, stepConsentOf, type ShareStepPhase, type StepReview } from '@/lib/stepProofShare';
+import { clientStageOf, matchStepCards, resolveCredentialId, shareAndFinishStep, SHARE_STEP_PHASES, SHARE_STEP_PERCENT, stepConsentOf, type ShareStepPhase, type StepReview } from '@/lib/stepProofShare';
 import StepShareCards from './StepShareCards';
 import { SignOffSuccess } from '../../../shared/SignOffSuccess';
 import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, orgRoleOfToken, signOffStaysOnJob } from '../../../shared/jobActivity';
 import { isOrgContextActive } from '@/utils/portalTenant';
 import { getPortalTaskPass } from '@/utils/organizationContext';
 import { leaveTaskTo } from '@/lib/portalContext';
+import { taskProgress } from '../../../shared/state/taskStore';
 
 interface StageProofModalProps {
     opened: boolean;
@@ -151,8 +152,17 @@ export default function StageProofModal({
 
     const share = async () => {
         if (!requestUrl) return;
+        const shareTaskId = `share-finish:${requestId || requestUrl.slice(-24)}`;
         setPhase('busy');
         setBusyStep('sharing');
+        taskProgress.start({
+            id: shareTaskId,
+            kind: 'share_finish',
+            title: SHARE_STEP_PHASES.sharing,
+            phase: 'sharing',
+            percent: SHARE_STEP_PERCENT.sharing,
+            blocking: false,
+        });
         try {
             await shareAndFinishStep({
                 backend,
@@ -161,13 +171,22 @@ export default function StageProofModal({
                 requestId,
                 selectedCredentials: selected,
                 review: stepReview,
-                onPhase: setBusyStep,
+                onPhase: (next) => {
+                    setBusyStep(next);
+                    taskProgress.update(shareTaskId, {
+                        title: SHARE_STEP_PHASES[next],
+                        phase: next,
+                        percent: SHARE_STEP_PERCENT[next],
+                    });
+                },
             });
             setStaysOnJob(signOffStaysOnJob({ orgContext: isOrgContextActive(), taskPass: Boolean(getPortalTaskPass()), orgRole: orgRoleOfToken(window.localStorage.getItem('credoOrgToken')) }));
             setPhase('done');
         } catch (err: any) {
             setFailure(plainProofError(err?.response?.data?.message || err?.response?.data?.error || err?.message));
             setPhase('failed');
+        } finally {
+            taskProgress.end(shareTaskId);
         }
     };
 
@@ -298,7 +317,7 @@ export default function StageProofModal({
                 <Stack gap={6} role="status" aria-live="polite">
                     <Text size="sm">{SHARE_STEP_PHASES[busyStep]}</Text>
                     <Progress
-                        value={busyStep === 'sharing' ? 33 : busyStep === 'checking' ? 66 : 90}
+                        value={SHARE_STEP_PERCENT[busyStep]}
                         animated
                         size="sm"
                         aria-label="Finishing this step"

@@ -57,6 +57,7 @@ import {
   newJobInvoiceProblem,
   recordNewJobInvoice,
 } from '../../../shared/operations/NewJobInvoiceFields'
+import { taskProgress } from '../../../shared/state/taskStore'
 
 interface Contact {
   id: string
@@ -218,9 +219,18 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
     }
     const payoutAmount = Number(form.payoutAmount)
     const headers = { Authorization: `Bearer ${token}` }
+    const createTaskId = `job-create:${Date.now()}`
     setSaveStatus('Creating the job…')
     setSaving(true)
     onBusyChange?.(true)
+    taskProgress.start({
+      id: createTaskId,
+      kind: 'job_create',
+      title: 'Creating the job…',
+      phase: 'creating',
+      percent: 10,
+      blocking: false,
+    })
     try {
       const assigneeUserId = selectedJobMember(form.assigneeId, members)
       const ref = `FR-${Date.now()}`
@@ -259,7 +269,14 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
       })
       if (res.data?.error) throw new Error(String(res.data.error))
       const runId = String(res.data?.runId || '')
-      if (jobFiles.files.length) setSaveStatus('Uploading the PO and files…')
+      if (jobFiles.files.length) {
+        setSaveStatus('Uploading the PO and files…')
+        taskProgress.update(createTaskId, {
+          title: 'Uploading the PO and files…',
+          phase: 'uploading',
+          percent: 45,
+        })
+      }
       const attached = operations
         ? await attachNewJobFiles(operations, runId, jobFiles, (key, status) =>
             setUploads((prev) => ({ ...prev, [key]: status })),
@@ -316,6 +333,7 @@ export default function NewJobModal({ opened, onClose, onCreated, embedded = fal
         color: 'red',
       })
     } finally {
+      taskProgress.end(createTaskId)
       setSaving(false)
       setSaveStatus('')
       setUploads({})

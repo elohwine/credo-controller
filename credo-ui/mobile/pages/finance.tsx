@@ -275,6 +275,7 @@ import {
   newJobInvoiceProblem,
   recordNewJobInvoice,
 } from '../../shared/operations/NewJobInvoiceFields'
+import { taskProgress } from '../../shared/state/taskStore'
 import { CompletionEmailPanel } from '../../shared/operations/CompletionEmailPanel'
 import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
@@ -3093,7 +3094,15 @@ export default function FinancePage() {
     const token = getPreferredToken()
     if (!token) return
     let cancelled = false
+    const filesTaskId = `job-files:${selectedRunNeedsFiles}`
     setRunFilesLoading(true)
+    taskProgress.start({
+      id: filesTaskId,
+      kind: 'generic',
+      title: "Loading this job's steps…",
+      detail: 'Fetching photos and files.',
+      blocking: false,
+    })
     api
       .get(`/workflows/runs/${encodeURIComponent(selectedRunNeedsFiles)}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -3113,10 +3122,12 @@ export default function FinancePage() {
         })
       })
       .finally(() => {
+        taskProgress.end(filesTaskId)
         if (!cancelled) setRunFilesLoading(false)
       })
     return () => {
       cancelled = true
+      taskProgress.end(filesTaskId)
     }
   }, [selectedRunNeedsFiles, runFilesAttempt])
   const fetchFieldRuns = useCallback(async () => {
@@ -3588,6 +3599,14 @@ export default function FinancePage() {
       const token = getPreferredToken()
       if (!token) return
 
+      const openTaskId = `job-open:${normalizedRunId}`
+      taskProgress.start({
+        id: openTaskId,
+        kind: 'job_open',
+        title: 'Opening the job…',
+        detail: 'Loading the job and its steps.',
+        blocking: true,
+      })
       try {
         const res = await api.get(`/workflows/runs/${encodeURIComponent(normalizedRunId)}`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -3626,6 +3645,8 @@ export default function FinancePage() {
         feedback.error(friendlyRequestError(err, 'Check your connection and try again from the inbox.'), {
           title: 'Could not open the job',
         })
+      } finally {
+        taskProgress.end(openTaskId)
       }
     },
     [ensureOrgContextForRequisition, fieldRuns, queryClient, sessionScope],
@@ -4644,7 +4665,16 @@ export default function FinancePage() {
       return
     }
 
+    const createTaskId = `job-create:${Date.now()}`
     setCreatingFieldRun(true)
+    taskProgress.start({
+      id: createTaskId,
+      kind: 'job_create',
+      title: 'Creating the job…',
+      phase: 'creating',
+      percent: 10,
+      blocking: false,
+    })
     try {
       const amount = parseFloat(fieldRunForm.amount)
       const template = findTemplateForCapability(activeTemplates, 'field_execution')
@@ -4684,6 +4714,13 @@ export default function FinancePage() {
       }
 
       const res = await api.post(`/workflows/${workflowId}/execute`, body)
+      if (fieldJobFiles.files.length) {
+        taskProgress.update(createTaskId, {
+          title: 'Uploading the PO and files…',
+          phase: 'uploading',
+          percent: 45,
+        })
+      }
       const attached = await attachNewJobFiles(phoneOperations, String(res.data?.runId || ''), fieldJobFiles, (key, status) =>
         setFieldJobUploads((prev) => ({ ...prev, [key]: status })),
       )
@@ -4742,6 +4779,7 @@ export default function FinancePage() {
     } catch (err: any) {
       feedback.error(err.response?.data?.message ?? err.message, { title: 'Could not create the job' })
     } finally {
+      taskProgress.end(createTaskId)
       setCreatingFieldRun(false)
       setFieldJobUploads({})
     }

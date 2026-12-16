@@ -5,6 +5,13 @@ import { getOrgScopedToken } from '@/utils/organizationContext'
 import { CLAIM_LABELS, HIDDEN_CLAIMS, plainStep } from '@/lib/recordCheck'
 import { formatTxnTime } from '@/lib/inboxAttention'
 import { stepConsentLabel } from '../../shared/stepConsent'
+import {
+  SHARE_STEP_PHASES,
+  SHARE_STEP_PERCENT,
+  type ShareStepPhase,
+} from '../../shared/state/sharePhases'
+
+export { SHARE_STEP_PHASES, SHARE_STEP_PERCENT, type ShareStepPhase }
 
 /**
  * Sharing a staff card to finish a step, on the website. The job dialog and the wallet review page
@@ -309,14 +316,6 @@ export async function matchStepCards(input: {
   }
   return matches
 }
-
-/** What a person reads while the step finishes, in order. */
-export const SHARE_STEP_PHASES = {
-  sharing: 'Sharing your staff card…',
-  checking: 'Checking your staff card…',
-  finishing: 'Saving this step on the job…',
-} as const
-export type ShareStepPhase = keyof typeof SHARE_STEP_PHASES
 
 /** Share the chosen cards and finish the step the review names. Throws a readable error. */
 export async function shareAndFinishStep(input: {

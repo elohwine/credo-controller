@@ -48,6 +48,10 @@ import {
   getPortalTaskPass,
   openOrganizationForTask,
 } from '@/utils/organizationContext'
+import { taskProgress } from '../../../shared/state/taskStore'
+import { useQueryClient } from '@tanstack/react-query'
+import { portalQueryKeys, portalSessionScope } from '@/lib/queries/keys'
+import { currentAccountId } from '@/lib/savedAccounts'
 import { beginPortalTask, CONTEXT_UPDATED_EVENT, endPortalTask, getPortalTask, openOrgSwitcher, readPortalContext } from '@/lib/portalContext'
 import { membershipOpensOrganization, readMemberships } from '../../../shared/organizationMemberships'
 import { captureOrganizationSwitchContext } from '../../../shared/taskContext'
@@ -1103,6 +1107,7 @@ const REQUEST_TABLE_SORTERS: Record<string, (row: RequestRow) => string> = {
 export default function RequestWorkspace({ mode, category }: RequestWorkspaceProps) {
   const env = useContext(EnvContext)
   const router = useRouter()
+  const queryClient = useQueryClient()
   const openRelatedWork = useRelatedWorkNavigation()
   const [taskOnly, setTaskOnly] = useState(false)
   useEffect(() => { setTaskOnly(Boolean(getPortalTask())) }, [router.asPath])
@@ -1560,6 +1565,16 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
     else setLoading(true)
     setError(null)
     setReceiptsLoadError(null)
+    const inboxSyncId = mode === 'inbox' && !append ? 'portal-inbox-sync' : ''
+    if (inboxSyncId) {
+      taskProgress.start({
+        id: inboxSyncId,
+        kind: 'inbox_sync',
+        title: 'Updating inbox…',
+        phase: 'syncing',
+        blocking: false,
+      })
+    }
 
     const loadContext = captureOrganizationSwitchContext(localStorage)
     const sequence = ++loadSequence.current
@@ -1785,10 +1800,20 @@ export default function RequestWorkspace({ mode, category }: RequestWorkspacePro
       if (!isCurrent()) return
       setItems((prev) => (append ? [...prev, ...workflowRows] : workflowRows))
       setNextCursor(null)
+      if (mode === 'inbox' && !append) {
+        const org = readActiveOrganization()
+        const scope = portalSessionScope(
+          currentAccountId(),
+          isActingAsOrganization() ? 'org' : 'personal',
+          org?.orgTenantId || null,
+        )
+        queryClient.setQueryData(portalQueryKeys.inbox(scope), workflowRows)
+      }
     } catch (err: any) {
       if (!isCurrent()) return
       setError(err?.response?.data?.message || err?.message || 'Failed to load requests')
     } finally {
+      if (inboxSyncId) taskProgress.end(inboxSyncId)
       if (isCurrent()) {
         setLoading(false)
         setLoadingMore(false)

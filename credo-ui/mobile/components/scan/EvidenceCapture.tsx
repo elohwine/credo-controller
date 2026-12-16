@@ -35,6 +35,7 @@ import { base64Bytes, sendingPhotosWords } from '../../../shared/operations/newJ
 import { clearCameraPending, clearPhotoDraft, loadPhotoDraft, markCameraPending, savePhotoDraft } from '@/lib/photoDraft';
 import { purchaseReceiptLine, type PurchaseReceipt } from '@/lib/jobAuditTrail';
 import WalletRecordPickerButton, { walletRecordLabel } from './WalletRecordPicker';
+import { taskProgress } from '../../../shared/state/taskStore';
 
 export type EvidenceStage = 'before' | 'concealed' | 'after' | 'receipt' | 'acknowledgement';
 
@@ -233,7 +234,17 @@ export default function EvidenceCapture({
 
   const handleAttach = async () => {
     if (shots.length === 0 && records.length === 0) return;
+    const evidenceTaskId = `evidence-send:${evidenceStage}:${Date.now()}`;
     setLoading(true);
+    taskProgress.start({
+      id: evidenceTaskId,
+      kind: 'evidence_send',
+      title: shots.length > 0
+        ? sendingPhotosWords(shots.map((shot) => base64Bytes(shot.dataUrl)))
+        : 'Saving the evidence…',
+      phase: 'sending',
+      blocking: false,
+    });
     try {
       const [primary, ...rest] = shots;
       const primaryAttachment = primary ? await toAttachment(primary) : undefined;
@@ -257,6 +268,7 @@ export default function EvidenceCapture({
     } catch (err: any) {
       setError(`${err?.message ?? 'The photo could not be sent.'} Your photos are kept on this phone; tap save to try again.`);
     } finally {
+      taskProgress.end(evidenceTaskId);
       setLoading(false);
     }
   };

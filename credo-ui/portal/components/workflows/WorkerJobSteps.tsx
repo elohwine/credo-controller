@@ -8,6 +8,7 @@ import { holdWaitsForOrganisation, purchaseReceiptLine, type AuditHold, type Pur
 import LiveJobPhoto, { readJobLocation } from './LiveJobPhoto';
 import { locationAttemptWords } from '../../../shared/location';
 import { base64Bytes, sendingPhotosWords } from '../../../shared/operations/newJobFileUpload';
+import { taskProgress } from '../../../shared/state/taskStore';
 
 export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold, purchaseReceipts, resume, onRefresh, siteAddress, office }: {
     pauseReason: string;
@@ -70,8 +71,18 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     if (!canWork) return <Text size="sm" c="dimmed">The assigned worker continues this step from the portal or mobile app.</Text>;
 
     const save = async (payload: () => Promise<Record<string, unknown>>, isHold = false) => {
+        const evidenceTaskId = `evidence-send:${pauseReason}:${Date.now()}`;
         setBusy(true);
         setError('');
+        taskProgress.start({
+            id: evidenceTaskId,
+            kind: 'evidence_send',
+            title: photos.length > 0
+                ? sendingPhotosWords(photos.map((photo) => base64Bytes(photo.imageBase64 || '')))
+                : 'Saving this step…',
+            phase: 'sending',
+            blocking: false,
+        });
         try {
             await resume(await payload());
             setCompletedPause(pauseReason);
@@ -91,6 +102,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
             } else setError(message);
         } finally {
             await Promise.resolve(onRefresh());
+            taskProgress.end(evidenceTaskId);
             setBusy(false);
         }
     };

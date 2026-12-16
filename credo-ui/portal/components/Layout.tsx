@@ -45,6 +45,7 @@ import {
 } from '@tabler/icons-react'
 import OrgSwitcher from '@/components/OrgSwitcher'
 import Footer from '@/components/sections/Footer'
+import { HeaderProgressBar, useBackgroundBusy } from '@/components/feedback/HeaderProgressBar'
 import { endPortalTask, usePortalContext, usePortalTaskGuard } from '@/lib/portalContext'
 import { getOrgScopedToken, getPersonalToken, hasSignedInSession } from '@/utils/organizationContext'
 import { PRODUCT_NAME, editionAllowsKind, editionAllowsModule, readOrgProfile } from '@/utils/orgProfile'
@@ -113,6 +114,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
   const router = useRouter()
   const { mounted, isOrg, activeOrg } = usePortalContext()
   const task = usePortalTaskGuard(!isNested)
+  const backgroundBusy = useBackgroundBusy()
   const compactHeader = useMediaQuery('(max-width: 900px)')
   const { colorScheme, toggleColorScheme } = useMantineColorScheme()
   const [schemeReady, setSchemeReady] = useState(false)
@@ -437,7 +439,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
         <meta charSet="utf-8" />
         <meta name="viewport" content="initial-scale=1.0, width=device-width" />
       </Head>
-      <AppShell.Header>
+      <AppShell.Header style={{ position: 'relative' }}>
         <Box style={{ height: 3, backgroundColor: 'var(--mantine-primary-color-filled)' }} />
         <Group justify="space-between" h={61} px="md" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
@@ -475,6 +477,7 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
             )}
           </Group>
         </Group>
+        <HeaderProgressBar active={backgroundBusy} />
       </AppShell.Header>
       {!publicPage && (
         <AppShell.Navbar

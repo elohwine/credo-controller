@@ -8,6 +8,7 @@ import {
   refreshMemberships,
   rememberOpenedOrganization,
 } from '../../shared/organizationMemberships'
+import { taskProgress } from '../../shared/state/taskStore'
 
 export type OrganizationMembership = {
   orgTenantId: string
@@ -181,27 +182,39 @@ export async function openOrganizationForTask(params: {
   const assertContextUnchanged =
     typeof window === 'undefined' ? undefined : captureOrganizationSwitchContext(window.localStorage)
 
-  const response = await axios.post(
-    `${backendUrl}/api/organizations/${encodeURIComponent(orgTenantId)}/task-access`,
-    { purpose, refs },
-    { headers: { Authorization: `Bearer ${personalToken}` } },
-  )
-  const token = response.data?.token
-  if (!token) throw new Error('Could not open this task. Try again.')
+  const taskId = `task-access:${orgTenantId}`
+  taskProgress.start({
+    id: taskId,
+    kind: 'job_open',
+    title: purpose === 'job' ? 'Opening the job…' : 'Opening the task…',
+    detail: orgName ? `Signing in to ${orgName}.` : 'Signing in for this task.',
+    blocking: true,
+  })
+  try {
+    const response = await axios.post(
+      `${backendUrl}/api/organizations/${encodeURIComponent(orgTenantId)}/task-access`,
+      { purpose, refs },
+      { headers: { Authorization: `Bearer ${personalToken}` } },
+    )
+    const token = response.data?.token
+    if (!token) throw new Error('Could not open this task. Try again.')
 
-  if (typeof window !== 'undefined') {
-    assertContextUnchanged?.()
-    applyOrganizationSession(orgTenantId, response.data, orgName)
-    if (response.data?.taskPass) {
-      setPortalTaskPass({
-        orgId: orgTenantId,
-        purpose: response.data.purpose || purpose,
-        refs: Array.isArray(response.data.refs) ? response.data.refs : refs,
-        expiresAt: response.data.expiresAt,
-      })
+    if (typeof window !== 'undefined') {
+      assertContextUnchanged?.()
+      applyOrganizationSession(orgTenantId, response.data, orgName)
+      if (response.data?.taskPass) {
+        setPortalTaskPass({
+          orgId: orgTenantId,
+          purpose: response.data.purpose || purpose,
+          refs: Array.isArray(response.data.refs) ? response.data.refs : refs,
+          expiresAt: response.data.expiresAt,
+        })
+      }
     }
+    return { token, taskPass: Boolean(response.data?.taskPass) }
+  } finally {
+    taskProgress.end(taskId)
   }
-  return { token, taskPass: Boolean(response.data?.taskPass) }
 }
 
 export function applyOrganizationSession(

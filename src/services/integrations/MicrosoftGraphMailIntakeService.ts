@@ -227,11 +227,35 @@ export function isAttendanceReport(message: Pick<GraphMessage, 'subject'>): bool
   return /contractor attendance report/i.test(emailSubjectLine(String(message.subject || '')))
 }
 
+/** First 6+ digit order number in free text (subject or PDF filename like `624941922_GB.pdf`). */
+export function orderDigitsInText(text: string): string | undefined {
+  // Underscore is a "word" char, so \b fails on `624941922_GB.pdf`; use digit edges instead.
+  const match = String(text || '').match(/(?<!\d)(\d{6,})(?!\d)/)
+  return match?.[1]
+}
+
 /** Order digits on an attendance-report subject (`Contractor Attendance Report 624962772`). */
 export function attendanceReportOrder(subject: string): string | undefined {
   if (!/contractor attendance report/i.test(emailSubjectLine(subject))) return undefined
-  const match = emailSubjectLine(subject).match(/\b(\d{6,})\b/)
-  return match?.[1]
+  return orderDigitsInText(emailSubjectLine(subject))
+}
+
+/** Order digits from an attachment name when the subject has none (`624941922_GB….pdf`). */
+export function attendanceReportOrderFromAttachments(
+  files: Array<{ filename?: string; name?: string; mediaType?: string; contentType?: string }>,
+): string | undefined {
+  for (const file of files) {
+    const label = String(file.filename || file.name || '')
+    const type = String(file.mediaType || file.contentType || '')
+    if (type && !/pdf/i.test(`${type} ${label}`) && !/\.pdf$/i.test(label)) continue
+    const order = orderDigitsInText(label)
+    if (order) return order
+  }
+  for (const file of files) {
+    const order = orderDigitsInText(String(file.filename || file.name || ''))
+    if (order) return order
+  }
+  return undefined
 }
 
 export function isAutomatedMessage(message: Pick<GraphMessage, 'isDraft' | 'from' | 'subject'>): boolean {
@@ -799,7 +823,17 @@ export class MicrosoftGraphMailIntakeService {
     config: MailIntakeConfig,
     message: GraphMessage,
   ): Promise<'replies' | 'alreadySaved' | 'skipped'> {
-    const order = attendanceReportOrder(String(message.subject || ''))
+    let order = attendanceReportOrder(String(message.subject || ''))
+    let attachments: JobIntakeAttachmentInput[] = []
+    if (message.id) {
+      try {
+        const got = await this.attachments(config, message.id)
+        attachments = got.attachments
+      } catch {
+        /* subject/conversation match can still work without files */
+      }
+    }
+    if (!order) order = attendanceReportOrderFromAttachments(attachments)
     const existing = jobIntakeRepository.findJobForIncomingMail(config.orgTenantId, {
       conversationId: message.conversationId,
       poNumber: order,
@@ -810,18 +844,9 @@ export class MicrosoftGraphMailIntakeService {
     const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
     const runId = FieldExecutionActions.findPausedStoreOrderByPo(config.orgTenantId, order)
     if (!runId) return 'skipped'
-    let filename = emailSubjectLine(String(message.subject || ''))
-    let attachmentId: string | undefined
-    if (message.id) {
-      try {
-        const { attachments } = await this.attachments(config, message.id)
-        const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
-        if (report?.filename) filename = report.filename
-      } catch {
-        /* subject is enough to mark the email as received */
-      }
-    }
-    await FieldExecutionActions.applyCompletionEmail(runId, { filename, attachmentId })
+    const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
+    const filename = report?.filename || emailSubjectLine(String(message.subject || ''))
+    await FieldExecutionActions.applyCompletionEmail(runId, { filename })
     return 'replies'
   }
 
@@ -961,12 +986,14 @@ export class MicrosoftGraphMailIntakeService {
           `${GRAPH}/${me}/messages?$search=${encodeURIComponent(`"${order}"`)}&$select=${SELECT}&$top=25`,
           50,
         )
+        // Graph $search already matched the order (subject, body, or attachment name).
+        // Attendance reports often put the PO only on the PDF name, so do not require it in the subject.
         take(
-          page.filter(
-            (message) =>
-              String(message.subject || '').includes(order) &&
-              (!isAutomatedMessage(message) || isAttendanceReport(message)),
-          ),
+          page.filter((message) => {
+            if (isAttendanceReport(message)) return true
+            if (isAutomatedMessage(message)) return false
+            return String(message.subject || '').includes(order)
+          }),
         )
       }
       // A search page drops older mail. The email is already on the job; ask for it by its id and take its files.

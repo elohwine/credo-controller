@@ -15,6 +15,7 @@ import { queryKeys, STALE_TIME } from '@/lib/queries/keys';
 import { useSessionStore } from '@/lib/state/session';
 import { useActivityStore } from '@/lib/state/activity';
 import { useUiStore } from '@/lib/state/ui';
+import { taskProgress } from '../../shared/state/taskStore';
 import { ListSkeleton } from '@/components/feedback/ListSkeleton';
 import { IconInbox, IconRefresh, IconCheck, IconX, IconAlertCircle, IconReceipt, IconTrash, IconShieldCheck, IconId, IconPlayerPlay, IconActivity, IconChevronRight, IconChevronDown, IconFileText } from '@tabler/icons-react';
 import { useRouter } from 'next/router';
@@ -2791,6 +2792,24 @@ export default function InboxPage() {
       engine.stop();
     };
   }, [syncAndFetch]);
+
+  // One inbox_sync task for RQ fetch + offline engine, so the header bar has a single source.
+  useEffect(() => {
+    const syncing = loading || syncEngineState.isSyncing;
+    const taskId = 'inbox-sync';
+    if (syncing) {
+      taskProgress.start({
+        id: taskId,
+        kind: 'inbox_sync',
+        title: 'Updating inbox…',
+        phase: 'syncing',
+        blocking: false,
+      });
+      return undefined;
+    }
+    taskProgress.end(taskId);
+    return undefined;
+  }, [loading, syncEngineState.isSyncing]);
 
   const dismissItem = useCallback((itemId: string) => {
     const item = items.find((i) => i.id === itemId);

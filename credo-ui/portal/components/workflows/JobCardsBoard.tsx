@@ -2,7 +2,11 @@ import React, { useState, useEffect, useCallback, useContext, useRef } from 'rea
 import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import axios from 'axios'
 import { notifications } from '@mantine/notifications'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/router'
+import { portalQueryKeys, PORTAL_STALE_TIME, portalSessionScope } from '@/lib/queries/keys'
+import { currentAccountId } from '@/lib/savedAccounts'
+import { taskProgress } from '../../../shared/state/taskStore'
 import {
   Title,
   Text,
@@ -259,6 +263,7 @@ function isWaitingOverWeek(job: JobCard, now = Date.now()): boolean {
 
 export default function JobCardsBoard() {
   const env = useContext(EnvContext)
+  const queryClient = useQueryClient()
   const [jobs, setJobs] = useState<JobCard[]>([])
   const [loading, setLoading] = useState(true)
   const [jobsLoadError, setJobsLoadError] = useState<string | null>(null)
@@ -372,10 +377,17 @@ export default function JobCardsBoard() {
     if (quiet && loadingRef.current) return
     const seq = ++fetchSeq.current
     const stale = () => seq !== fetchSeq.current
+    const listTaskId = quiet ? '' : 'jobs-list-load'
     if (!quiet) {
       loadingRef.current = true
       setLoading(true)
       setJobsLoadError(null)
+      taskProgress.start({
+        id: listTaskId,
+        kind: 'generic',
+        title: 'Loading jobs…',
+        blocking: false,
+      })
     }
         try {
       const credoBackend = env.NEXT_PUBLIC_VC_REPO
@@ -386,91 +398,107 @@ export default function JobCardsBoard() {
       const orgToken = localStorage.getItem('credoOrgToken')
       const task = getPortalTask()
       const taskRunId = task ? new URL(window.location.href).searchParams.get('runId') : null
+      const scope = portalSessionScope(
+        currentAccountId(),
+        contextMode,
+        readActiveOrganization()?.orgTenantId || null,
+      )
 
-            const orderedCandidates = taskRunId
-                ? [{ token: orgToken, context: 'org' as const }]
-                : contextMode === 'org'
-                ? [
-                    { token: orgToken, context: 'org' as const },
-                    { token: preferredToken, context: 'org' as const },
-                    { token: walletToken, context: 'personal' as const },
-                ]
-                : [
-                    { token: walletToken, context: 'personal' as const },
-                    { token: preferredToken, context: 'personal' as const },
-                    { token: orgToken, context: 'org' as const },
-            ]
+      const loadRows = async (): Promise<{ feJobs: any[]; hasMore: boolean }> => {
+        const orderedCandidates = taskRunId
+          ? [{ token: orgToken, context: 'org' as const }]
+          : contextMode === 'org'
+            ? [
+                { token: orgToken, context: 'org' as const },
+                { token: preferredToken, context: 'org' as const },
+                { token: walletToken, context: 'personal' as const },
+              ]
+            : [
+                { token: walletToken, context: 'personal' as const },
+                { token: preferredToken, context: 'personal' as const },
+                { token: orgToken, context: 'org' as const },
+              ]
 
-            const candidates = orderedCandidates.filter((entry, index, list) => {
-        if (!entry.token) return false
-        return list.findIndex((candidate) => candidate.token === entry.token) === index
-      })
+        const candidates = orderedCandidates.filter((entry, index, list) => {
+          if (!entry.token) return false
+          return list.findIndex((candidate) => candidate.token === entry.token) === index
+        })
 
-            if (candidates.length === 0) {
-        if (!stale()) setJobs([])
-        return
+        if (candidates.length === 0) return { feJobs: [], hasMore: false }
+
+        // One list request. The next sign-in is tried only when the first one is refused or fails,
+        // so a refresh no longer sends the heaviest request twice.
+        const responses: Array<{ rows: any[]; context: 'org' | 'personal'; error: unknown }> = []
+        // The inbox's job opens light (no photos or files) and reads its files straight after.
+        const requestUrl = taskRunId
+          ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}?view=light`
+          : `${credoBackend}/workflows/runs?limit=${limit}`
+        for (const { token, context } of candidates) {
+          try {
+            const res = await axios.get(requestUrl, { headers: { Authorization: `Bearer ${token}` }, timeout: 45_000 })
+            const rows = taskRunId ? [res.data] : Array.isArray(res.data) ? res.data : []
+            responses.push({
+              rows: rows.map((row: any) => ({ ...row, authToken: token, authContext: context })),
+              context,
+              error: undefined,
+            })
+            break
+          } catch (error) {
+            if (taskRunId && context === 'org' && axios.isAxiosError(error) && error.response?.status === 401) {
+              const refreshedToken = await refreshPortalJobTaskPass(credoBackend, taskRunId)
+              if (refreshedToken) {
+                const res = await axios.get(requestUrl, {
+                  headers: { Authorization: `Bearer ${refreshedToken}` },
+                  timeout: 45_000,
+                })
+                responses.push({
+                  rows: [{ ...res.data, authToken: refreshedToken, authContext: 'org' }],
+                  context: 'org',
+                  error: undefined,
+                })
+                break
+              }
             }
-
-      // One list request. The next sign-in is tried only when the first one is refused or fails,
-      // so a refresh no longer sends the heaviest request twice.
-      const responses: Array<{ rows: any[]; context: 'org' | 'personal'; error: unknown }> = []
-      // The inbox's job opens light (no photos or files) and reads its files straight after.
-      const requestUrl = taskRunId
-        ? `${credoBackend}/workflows/runs/${encodeURIComponent(taskRunId)}?view=light`
-        : `${credoBackend}/workflows/runs?limit=${limit}`
-      for (const { token, context } of candidates) {
-        try {
-          const res = await axios.get(requestUrl, { headers: { Authorization: `Bearer ${token}` }, timeout: 45_000 })
-          const rows = taskRunId ? [res.data] : Array.isArray(res.data) ? res.data : []
-          responses.push({
-            rows: rows.map((row: any) => ({ ...row, authToken: token, authContext: context })),
-            context,
-            error: undefined,
-          })
-          break
-        } catch (error) {
-          if (taskRunId && context === 'org' && axios.isAxiosError(error) && error.response?.status === 401) {
-            const refreshedToken = await refreshPortalJobTaskPass(credoBackend, taskRunId)
-            if (refreshedToken) {
-              const res = await axios.get(requestUrl, {
-                headers: { Authorization: `Bearer ${refreshedToken}` },
-                timeout: 45_000,
-              })
-              responses.push({
-                rows: [{ ...res.data, authToken: refreshedToken, authContext: 'org' }],
-                context: 'org',
-                error: undefined,
-              })
-              break
-            }
+            if (taskRunId) throw error
+            responses.push({ rows: [], context, error })
           }
-          if (taskRunId) throw error
-          responses.push({ rows: [], context, error })
+        }
+
+        const contextFailed = responses.find((response) => response.context === contextMode && response.error)
+        if (contextFailed && !responses.some((response) => response.context === contextMode && !response.error)) {
+          throw contextFailed.error
+        }
+        const mergedRows = responses.flatMap((response) => response.rows)
+        const byRunId = new Map<string, any>()
+        for (const row of mergedRows) {
+          const runId = String(row.id || '').trim()
+          if (!runId || byRunId.has(runId)) continue
+          byRunId.set(runId, row)
+        }
+
+        const dedupedRows = Array.from(byRunId.values())
+        const feJobs = taskRunId ? dedupedRows : dedupedRows.filter((job: any) => isFieldJobRun(job))
+        return {
+          feJobs,
+          hasMore: !taskRunId && responses.some(({ rows }) => rows.length >= limit),
         }
       }
 
-      const contextFailed = responses.find((response) => response.context === contextMode && response.error)
-      if (contextFailed && !responses.some((response) => response.context === contextMode && !response.error)) {
-        throw contextFailed.error
-      }
-      const mergedRows = responses.flatMap((response) => response.rows)
-      const byRunId = new Map<string, any>()
-            for (const row of mergedRows) {
-        const runId = String(row.id || '').trim()
-        if (!runId || byRunId.has(runId)) continue
-        byRunId.set(runId, row)
-            }
+      const loaded = quiet
+        ? await loadRows()
+        : await queryClient.fetchQuery({
+            queryKey: portalQueryKeys.jobs(scope, limit, taskRunId),
+            staleTime: PORTAL_STALE_TIME.jobs,
+            queryFn: loadRows,
+          })
 
       if (stale()) return
-      const dedupedRows = Array.from(byRunId.values())
-      setHasMore(!taskRunId && responses.some(({ rows }) => rows.length >= limit))
-      const feJobs = taskRunId ? dedupedRows : dedupedRows.filter((job: any) => isFieldJobRun(job))
-
-      setJobs(feJobs)
+      setHasMore(loaded.hasMore)
+      setJobs(loaded.feJobs)
             // Keep the open drawer in step with the refreshed list so actions show their result immediately.
             setSelectedJob((current) => {
         if (!current) return current
-        const fresh = feJobs.find((job: any) => String(job.id) === String(current.id))
+        const fresh = loaded.feJobs.find((job: any) => String(job.id) === String(current.id))
         return fresh ? keepLoadedStageFiles(fresh, current) : current
       })
         } catch (err) {
@@ -486,10 +514,11 @@ export default function JobCardsBoard() {
         color: 'red',
       })
         } finally {
+      if (listTaskId) taskProgress.end(listTaskId)
       if (!quiet) loadingRef.current = false
       if (!stale() && !quiet) setLoading(false)
         }
-  }, [env.NEXT_PUBLIC_VC_REPO, limit])
+  }, [env.NEXT_PUBLIC_VC_REPO, limit, queryClient])
 
     useEffect(() => {
     fetchJobs()
@@ -542,6 +571,14 @@ export default function JobCardsBoard() {
         notify('Open this job again from your inbox to restore access.', 'error')
         return
       }
+      const openTaskId = `job-open:${runId}`
+      taskProgress.start({
+        id: openTaskId,
+        kind: 'job_open',
+        title: 'Opening the job…',
+        detail: 'Loading the job and its steps.',
+        blocking: true,
+      })
       try {
         const request = (authToken: string) =>
           axios.get(`${credoBackend}/workflows/runs/${encodeURIComponent(runId)}`, {
@@ -568,6 +605,8 @@ export default function JobCardsBoard() {
             ? error.message
             : 'That job could not be opened. Refresh the list and try again.'
         notify(message, 'error')
+      } finally {
+        taskProgress.end(openTaskId)
       }
     }
 
@@ -579,7 +618,15 @@ export default function JobCardsBoard() {
     const token = (selectedJob as any)?.authToken || localStorage.getItem('credoOrgToken') || getPreferredTenantToken()
     if (!token) return
     let cancelled = false
+    const filesTaskId = `job-files:${selectedNeedsFiles}`
     setFilesLoading(true)
+    taskProgress.start({
+      id: filesTaskId,
+      kind: 'generic',
+      title: "Loading this job's steps…",
+      detail: 'Fetching photos and files.',
+      blocking: false,
+    })
     axios
       .get(`${env.NEXT_PUBLIC_VC_REPO}/workflows/runs/${encodeURIComponent(selectedNeedsFiles)}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -602,10 +649,12 @@ export default function JobCardsBoard() {
         })
       })
       .finally(() => {
+        taskProgress.end(filesTaskId)
         if (!cancelled) setFilesLoading(false)
       })
     return () => {
       cancelled = true
+      taskProgress.end(filesTaskId)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNeedsFiles, env.NEXT_PUBLIC_VC_REPO])

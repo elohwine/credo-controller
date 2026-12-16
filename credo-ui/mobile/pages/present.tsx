@@ -36,6 +36,8 @@ import { LottiePlayer } from '@/components/feedback/LottiePlayer';
 import { JOB_SIGNOFF_REDIRECT_DELAY_MS, jobActivityPath, orgRoleOfToken, signOffStaysOnJob } from '../../shared/jobActivity';
 import { SignOffSuccess } from '../../shared/SignOffSuccess';
 import { stepConsentLabel } from '../../shared/stepConsent';
+import { SHARE_STEP_PHASES, SHARE_STEP_PERCENT, type ShareStepPhase } from '../../shared/state/sharePhases';
+import { taskProgress } from '../../shared/state/taskStore';
 
 
 function formatType(type: unknown): string {
@@ -427,6 +429,7 @@ export default function PresentPage() {
     const router = useRouter();
     const [initStage, setInitStage] = useState<'loading' | 'ready' | 'error'>('loading');
     const [submitStage, setSubmitStage] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
+    const [sharePhase, setSharePhase] = useState<ShareStepPhase>('sharing');
     const [errorText, setErrorText] = useState<string | null>(null);
     const [signOffStays, setSignOffStays] = useState(false);
 
@@ -621,11 +624,30 @@ export default function PresentPage() {
     }, [initializeRequest]);
 
     const handleSubmit = async () => {
+        const shareTaskId = `share-finish:${queryValue(router.query.requestId) || queryValue(router.query.workflowRunId) || Date.now()}`;
+        setSharePhase('sharing');
         setSubmitStage('processing');
         setErrorText(null);
+        taskProgress.start({
+            id: shareTaskId,
+            kind: 'share_finish',
+            title: SHARE_STEP_PHASES.sharing,
+            phase: 'sharing',
+            percent: SHARE_STEP_PERCENT.sharing,
+            blocking: false,
+        });
+        const setPhase = (phase: ShareStepPhase) => {
+            setSharePhase(phase);
+            taskProgress.update(shareTaskId, {
+                title: SHARE_STEP_PHASES[phase],
+                phase,
+                percent: SHARE_STEP_PERCENT[phase],
+            });
+        };
         if (isFieldSignoff && !currentWorkflowRunId) {
             setErrorText('The job reference is missing. Return to the job and open the staff-card sign-off again.');
             setSubmitStage('error');
+            taskProgress.end(shareTaskId);
             return;
         }
         try {
@@ -652,6 +674,7 @@ export default function PresentPage() {
                 throw new Error('Personal wallet session is required to share proof.');
             }
 
+            setPhase('sharing');
             const shareOrgTenantId = queryValue(router.query.orgTenantId);
             const shareStage = queryValue(router.query.stage) || queryValue(router.query.mode);
             const shareRunId = queryValue(router.query.workflowRunId);
@@ -726,6 +749,7 @@ export default function PresentPage() {
                 throw new Error('Wallet submission is missing vp_token/id_token or request state.');
             }
 
+            setPhase('checking');
             const verifierToken = isOrgProofMode
                 ? (getOrgToken() ?? walletToken)
                 : mode === 'ar-collection-consent'
@@ -752,6 +776,7 @@ export default function PresentPage() {
 
             // The step this proof finishes (a requisition, a job, a payment). One guard for all of
             // them: a resumed attempt whose request has ended drops its resume entry and says so.
+            setPhase('finishing');
             const finishRef = requisitionId || platformRequestId || workflowRunId || transactionId || '';
             const resumedAfterShare = Boolean(submissionData?.resumedAfterShare);
             const finishStep = async (run: () => Promise<void>) => {
@@ -1073,6 +1098,8 @@ export default function PresentPage() {
                 : String(rawMessage);
             setErrorText(message);
             setSubmitStage('error');
+        } finally {
+            taskProgress.end(shareTaskId);
         }
     };
 
@@ -1494,9 +1521,10 @@ export default function PresentPage() {
 
                     {submitStage === 'processing' && (
                         <Center py="xl">
-                            <Stack align="center">
+                            <Stack align="center" gap="sm" role="status" aria-live="polite">
                                 <Loader color="violet" />
-                                <Text size="sm" c="dimmed">Sharing the selected details...</Text>
+                                <Text size="sm">{SHARE_STEP_PHASES[sharePhase]}</Text>
+                                <Text size="xs" c="dimmed">Keep this screen open.</Text>
                             </Stack>
                         </Center>
                     )}

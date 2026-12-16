@@ -12,22 +12,21 @@ import {
   Button,
   Group,
   ThemeIcon,
-  Progress,
   rem,
   Box,
   List,
+  Loader,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   IconCloudDownload,
   IconCheck,
   IconRefresh,
-  IconWallet,
   IconShieldCheck,
-  IconReceipt,
 } from '@tabler/icons-react';
 import api from '@/lib/api';
 import { getPreferredToken } from '@/lib/auth';
+import { taskProgress } from '../../../shared/state/taskStore';
 
 interface SyncDialogProps {
   opened: boolean;
@@ -37,23 +36,24 @@ interface SyncDialogProps {
 
 export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncComplete }) => {
   const [status, setStatus] = useState<'prompt' | 'syncing' | 'complete' | 'error'>('prompt');
-  const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleSync = async () => {
+    const taskId = 'wallet-backup-sync';
     setStatus('syncing');
-    setProgress(10);
+    setErrorMsg('');
+    taskProgress.start({
+      id: taskId,
+      kind: 'ota',
+      title: 'Backing up your wallet…',
+      phase: 'syncing',
+      blocking: false,
+    });
     const token = getPreferredToken();
     try {
       await api.post('/api/ssi/auth/sync', {}, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
-      // Animate progress for premium feel
-      for (let i = 20; i <= 100; i += 15) {
-        setProgress(i);
-        await new Promise(r => setTimeout(r, 120));
-      }
-      setProgress(100);
       setStatus('complete');
       notifications.show({
         title: 'Wallet synced',
@@ -65,19 +65,19 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
         onSyncComplete?.();
         onClose();
         setStatus('prompt');
-        setProgress(0);
       }, 1400);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Sync failed';
       setErrorMsg(msg);
       setStatus('error');
+    } finally {
+      taskProgress.end(taskId);
     }
   };
 
   const handleClose = () => {
     if (status === 'syncing') return;
     setStatus('prompt');
-    setProgress(0);
     setErrorMsg('');
     onClose();
   };
@@ -97,13 +97,13 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
         <ThemeIcon
           size={72}
           radius={100}
-          variant="gradient"
-          gradient={
+          variant="light"
+          color={
             status === 'complete'
-              ? { from: 'teal', to: 'green' }
+              ? 'teal'
               : status === 'error'
-              ? { from: 'red', to: 'orange' }
-              : { from: 'blue', to: 'cyan' }
+              ? 'red'
+              : 'credentis'
           }
         >
           {status === 'complete' ? (
@@ -116,14 +116,14 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
         </ThemeIcon>
 
         <Stack gap="xs" align="center">
-          <Text fw={700} size="xl" ta="center">
+          <Text fw={500} size="xl" ta="center">
             {status === 'complete'
-              ? 'Wallet Backed Up'
+              ? 'Wallet backed up'
               : status === 'syncing'
-              ? 'Syncing Wallet…'
+              ? 'Backing up…'
               : status === 'error'
-              ? 'Sync Failed'
-              : 'Backup & Recovery'}
+              ? 'Backup failed'
+              : 'Backup & recovery'}
           </Text>
           <Text size="sm" c="dimmed" ta="center" maw={320}>
             {status === 'complete'
@@ -138,7 +138,7 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
 
         {status === 'prompt' && (
           <Box w="100%">
-            <List spacing="xs" size="sm" icon={<ThemeIcon size={18} radius="xl" color="blue" variant="light"><IconShieldCheck size={12} /></ThemeIcon>}>
+            <List spacing="xs" size="sm" icon={<ThemeIcon size={18} radius="xl" color="credentis" variant="light"><IconShieldCheck size={12} /></ThemeIcon>}>
               <List.Item>Encrypted backup using your account keys</List.Item>
               <List.Item>Recover credentials on any device</List.Item>
               <List.Item>Web wallet (portal) stays in sync</List.Item>
@@ -148,9 +148,9 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
         )}
 
         {status === 'syncing' && (
-          <Stack w="100%" gap="xs">
-            <Progress value={progress} color="blue" size="sm" radius="xl" striped animated />
-            <Text size="xs" c="dimmed" ta="center">Securely re-issuing credentials…</Text>
+          <Stack w="100%" gap="xs" align="center" role="status" aria-live="polite">
+            <Loader size="sm" />
+            <Text size="xs" c="dimmed" ta="center">Keep this screen open…</Text>
           </Stack>
         )}
 
@@ -159,8 +159,7 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
             <>
               <Button variant="subtle" color="gray" onClick={handleClose}>Later</Button>
               <Button
-                variant="gradient"
-                gradient={{ from: 'blue', to: 'cyan' }}
+                color="credentis"
                 leftSection={<IconCloudDownload size={16} />}
                 onClick={handleSync}
               >
@@ -171,7 +170,7 @@ export const SyncDialog: React.FC<SyncDialogProps> = ({ opened, onClose, onSyncC
           {status === 'error' && (
             <>
               <Button variant="subtle" color="gray" onClick={handleClose}>Close</Button>
-              <Button color="blue" onClick={handleSync}>Retry</Button>
+              <Button color="credentis" onClick={handleSync}>Retry</Button>
             </>
           )}
         </Group>

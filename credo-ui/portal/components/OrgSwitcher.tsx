@@ -13,6 +13,7 @@ import { captureOrganizationSwitchContext } from '../../shared/taskContext'
 import { decodeJwtPayload } from '../../shared/jwt'
 import { persistMemberships, readMemberships, refreshMemberships, rememberOpenedOrganization } from '../../shared/organizationMemberships'
 import { EnvContext } from '@/pages/_app'
+import { taskProgress } from '../../shared/state/taskStore'
 
 export interface OrgInfo {
   orgTenantId: string
@@ -278,7 +279,15 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
 
   const switchToOrg = useCallback(async (org: OrgInfo) => {
     const assertContextUnchanged = captureOrganizationSwitchContext(localStorage)
+    const switchTaskId = `org-switch:${org.orgTenantId}`
     setSwitching(true)
+    taskProgress.start({
+      id: switchTaskId,
+      kind: 'org_switch',
+      title: 'Opening the organisation…',
+      detail: `Signing in to ${org.name}.`,
+      blocking: true,
+    })
     try {
       const personalToken = getPersonalToken()
       if (!personalToken) {
@@ -355,6 +364,7 @@ export default function OrgSwitcher({ compact }: OrgSwitcherProps) {
         feedback.error(message, { title: 'Switch failed' })
       }
     } finally {
+      taskProgress.end(switchTaskId)
       setSwitching(false)
     }
   }, [holderBackend, organizations, router])
