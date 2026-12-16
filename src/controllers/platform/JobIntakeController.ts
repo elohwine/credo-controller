@@ -108,7 +108,11 @@ export class JobIntakeController {
     if (status && !['pending', 'assigning', 'assigned'].includes(status)) {
       throw new StatusException('Invalid job intake status', 400)
     }
-    return { items: jobIntakeRepository.listForTenant(principal.tenantId, status) }
+    const items = jobIntakeRepository.listForTenant(principal.tenantId, status).map((item) => {
+      const duplicateTarget = operationsRegisterService.resolveDuplicateTarget(principal.tenantId, item.duplicateOf)
+      return duplicateTarget ? { ...item, duplicateTarget } : item
+    })
+    return { items }
   }
 
   @Post('/')

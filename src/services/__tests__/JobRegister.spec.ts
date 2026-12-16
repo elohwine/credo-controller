@@ -164,6 +164,54 @@ describe('Jobs list, export, reports and what is filled in on site', () => {
     ])
   })
 
+  it('marks an assigned job as not moving when the assignment is old, and carries assignedAt', () => {
+    restores.push(jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T12:00:00Z')))
+    addJob(
+      'RUN-STALL',
+      { storeNumber: '100', description: 'Stuck assign', assigneeId: FARAI },
+      'paused',
+      {
+        workflowStage: 'ASSIGNED',
+        assignment: { assigneeId: FARAI, assignedAt: '2026-11-27T12:00:00Z' },
+      },
+    )
+    addJob(
+      'RUN-FRESH',
+      { storeNumber: '101', description: 'Just assigned', assigneeId: FARAI },
+      'paused',
+      {
+        workflowStage: 'ASSIGNED',
+        assignment: { assigneeId: FARAI, assignedAt: '2026-11-30T10:00:00Z' },
+      },
+    )
+    const rows = new Map(register.rows(ORG).map((row) => [row.id, row]))
+    expect(rows.get('RUN-STALL')).toMatchObject({
+      assignedAt: '2026-11-27T12:00:00Z',
+      marks: expect.arrayContaining(['not_moving']),
+    })
+    expect(rows.get('RUN-FRESH')?.marks || []).not.toContain('not_moving')
+    expect(rows.get('RUN-FRESH')?.assignedAt).toBe('2026-11-30T10:00:00Z')
+  })
+
+  it('exposes duplicateOf on a waiting intake so the office can open the other booking', () => {
+    addJob('RUN-PO', { storeNumber: '1042', poNumber: 'PO-77', description: 'Fix tap', reference: 'PO-77' })
+    const repeat = jobIntakeRepository.create(ORG, 'mail:jobs@sgk.test', {
+      storeNumber: '1042',
+      poNumber: 'po-77',
+      description: 'Same job, forwarded',
+      amount: 0,
+      currency: 'USD',
+      sourceType: 'email',
+    })
+    const row = register.rows(ORG).find((item) => item.id === repeat.id)
+    expect(row).toMatchObject({
+      kind: 'intake',
+      possibleRepeat: true,
+      duplicateOf: { kind: 'job', id: 'RUN-PO', reference: 'PO-77' },
+    })
+    expect(register.rows(ORG).find((item) => item.id === 'RUN-PO')?.duplicateOf).toBeUndefined()
+  })
+
   it('lists booked jobs and jobs waiting in intake together, and filters them by source, status, store, worker and date', () => {
     addJob(
       'RUN-MAIL',

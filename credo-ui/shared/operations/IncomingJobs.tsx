@@ -5,6 +5,7 @@ import { IconBriefcase, IconFileText, IconMail, IconRefresh } from '@tabler/icon
 import { AssigneePicker } from './AssigneeSuggestions'
 import { materialsNotConfirmed } from './JobBrief'
 import { JobScheduleFields } from './JobScheduleFields'
+import { RelatedOpenLink } from './RelatedOpenLink'
 import { fetchFileForOpen, reserveFileTab, showFileInTab } from '../fileData'
 import { enrolledJobMembers } from '../jobPeople'
 import { readableDate, readableDateTime, type IntakeItem, type MailStatus, type OperationsApi } from './operationsApi'
@@ -33,6 +34,7 @@ export function IncomingJobs({
   members,
   notify,
   onStarted,
+  onOpenJob,
   onMailRead,
   refreshKey,
   /** Mailbox status only: the jobs themselves are listed with the other jobs. */
@@ -45,6 +47,8 @@ export function IncomingJobs({
   members: IncomingJobsMember[]
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onStarted?: (runId: string) => void
+  /** Open a related booked job (possible repeat) without booking this one. */
+  onOpenJob?: (runId: string) => void
   /** Called when the server has read new mail, so the jobs list can reload. */
   onMailRead?: () => void
   refreshKey?: number
@@ -151,7 +155,7 @@ export function IncomingJobs({
     }
   }
 
-  const readMailbox = async () => {
+  const syncJobsMail = async () => {
     if (!api) return
     if (needsMailboxSignIn) {
       await signInToMailbox()
@@ -160,12 +164,26 @@ export function IncomingJobs({
     setSyncing(true)
     try {
       const result = await api.mailSync()
-      if (result.error) notify(result.error, 'error')
-      else notify(result.imported || result.repeats ? `${result.imported + result.repeats} new job email(s) saved` : 'No new job emails', 'success')
+      if (result.error) {
+        notify(result.error, 'error')
+      } else {
+        const parts: string[] = []
+        const newJobs = (result.imported || 0) + (result.repeats || 0)
+        if (newJobs) parts.push(`${newJobs} new job email(s)`)
+        if (result.completionEmails) {
+          parts.push(
+            result.completionEmails === 1
+              ? '1 completion email matched to a job'
+              : `${result.completionEmails} completion emails matched to jobs`,
+          )
+        }
+        notify(parts.length ? `${parts.join('; ')}. Jobs list refreshed.` : 'Mailbox read. No new jobs or completion emails.', 'success')
+      }
       await load()
-      if (result.imported || result.repeats) onMailRead?.()
+      // Always refresh the board: catch-up may have cleared a pause with no new intake rows.
+      onMailRead?.()
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Could not read the mailbox', 'error')
+      notify(error instanceof Error ? error.message : 'Could not sync jobs mail', 'error')
     } finally {
       setSyncing(false)
     }
@@ -219,7 +237,7 @@ export function IncomingJobs({
             {needsMailboxSignIn
               ? `Sign in as ${mail?.mailbox || 'the jobs mailbox'} so jobs sent by email come in.`
               : mail?.connected
-                ? `Jobs mailbox ${mail.mailbox}`
+                ? `Jobs mailbox ${mail.mailbox}. Sync jobs reads new emails and matches completion reports to open jobs.`
                 : mailUnknown
                   ? 'Could not check the jobs mailbox just now. Tap Refresh to try again.'
                   : 'The jobs mailbox is not connected yet. Jobs added by hand go straight onto the Jobs list.'}
@@ -230,8 +248,8 @@ export function IncomingJobs({
         </Stack>
         <Group gap="xs" wrap="wrap">
           {mail?.connected && (
-            <Button size={size} variant={needsMailboxSignIn ? 'filled' : 'light'} leftSection={<IconMail size={18} />} loading={syncing} onClick={() => void (needsMailboxSignIn ? signInToMailbox() : readMailbox())}>
-              {needsMailboxSignIn ? 'Sign in' : 'Read mailbox'}
+            <Button size={size} variant={needsMailboxSignIn ? 'filled' : 'light'} leftSection={<IconMail size={18} />} loading={syncing} onClick={() => void (needsMailboxSignIn ? signInToMailbox() : syncJobsMail())}>
+              {needsMailboxSignIn ? 'Sign in' : 'Sync jobs'}
             </Button>
           )}
           <Button size={size} variant="subtle" leftSection={<IconRefresh size={18} />} loading={loading} onClick={() => void load()}>
@@ -325,14 +343,32 @@ export function IncomingJobs({
               <Stack gap="sm" mt="sm">
                 {item.duplicateOf && (
                   <Alert color="red" variant="light" title="This may already be booked">
-                    Store {payload.storeNumber} already has job {payload.poNumber}. Open the store to compare before booking it again.
-                    <Checkbox
-                      mt="xs"
-                      size={size}
-                      label="I checked: this is a separate job"
-                      checked={draft.confirmRepeat}
-                      onChange={(event) => setDraft({ ...draft, confirmRepeat: event.currentTarget.checked })}
-                    />
+                    <Stack gap="xs">
+                      <Text size="sm">
+                        Store {payload.storeNumber} already has job {payload.poNumber}. Open the other booking to compare before booking it again.
+                      </Text>
+                      {item.duplicateTarget && (
+                        <RelatedOpenLink
+                          label={`Open ${item.duplicateTarget.reference}`}
+                          surface={surface}
+                          onOpen={() => {
+                            const target = item.duplicateTarget!
+                            if (target.kind === 'job') {
+                              if (onOpenJob) onOpenJob(target.id)
+                              else onStarted?.(target.id)
+                              return
+                            }
+                            setOpen(target.id)
+                          }}
+                        />
+                      )}
+                      <Checkbox
+                        size={size}
+                        label="I checked: this is a separate job"
+                        checked={draft.confirmRepeat}
+                        onChange={(event) => setDraft({ ...draft, confirmRepeat: event.currentTarget.checked })}
+                      />
+                    </Stack>
                   </Alert>
                 )}
                 <AssigneePicker

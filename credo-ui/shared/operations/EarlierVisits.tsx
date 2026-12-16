@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Paper, Stack, Text } from '@mantine/core'
+import { Group, Paper, Stack, Text } from '@mantine/core'
 import { IconHistory } from '@tabler/icons-react'
 
 import {
@@ -10,6 +10,7 @@ import {
   type EarlierVisit,
 } from '../../../src/config/failedVisit'
 import type { JobRegisterRow, OperationsApi } from './operationsApi'
+import { RelatedOpenLink } from './RelatedOpenLink'
 
 export { lastFailedVisitLine }
 
@@ -18,7 +19,7 @@ const dayWord = (iso?: string) =>
     ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     : ''
 
-function useEarlierVisits(
+export function useEarlierVisits(
   api: OperationsApi | null,
   job: { id: string; output?: any; input?: any },
 ): EarlierVisit[] {
@@ -55,10 +56,13 @@ export function EarlierVisits({
   api,
   job,
   surface,
+  onOpenJob,
 }: {
   api: OperationsApi | null
   job: { id: string; output?: any; input?: any }
   surface: 'portal' | 'phone'
+  /** Office (and Brief): open an earlier booking of the same job. */
+  onOpenJob?: (runId: string) => void
 }) {
   const visits = useEarlierVisits(api, job)
   if (!visits.length) return null
@@ -72,18 +76,27 @@ export function EarlierVisits({
       </Text>
       {visits.map((visit) => (
         <Paper key={visit.key} withBorder radius="md" p="sm" style={phone ? { minHeight: 56 } : undefined}>
-          <Stack gap={2}>
-            <Text size="sm" fw={500}>
-              <IconHistory size={14} aria-hidden style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-              {visit.title}
-              {dayWord(visit.at) ? ` · ${dayWord(visit.at)}` : ''}
-            </Text>
-            {visit.detail && (
-              <Text size="sm" c="dimmed">
-                {visit.detail}
+          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+            <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
+              <Text size="sm" fw={500}>
+                <IconHistory size={14} aria-hidden style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                {visit.title}
+                {dayWord(visit.at) ? ` · ${dayWord(visit.at)}` : ''}
               </Text>
+              {visit.detail && (
+                <Text size="sm" c="dimmed">
+                  {visit.detail}
+                </Text>
+              )}
+            </Stack>
+            {visit.jobId && onOpenJob && (
+              <RelatedOpenLink
+                label={visit.reference ? `Open ${visit.reference}` : 'Open job'}
+                surface={surface}
+                onOpen={() => onOpenJob(visit.jobId!)}
+              />
             )}
-          </Stack>
+          </Group>
         </Paper>
       ))}
     </Stack>

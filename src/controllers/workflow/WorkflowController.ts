@@ -1113,6 +1113,35 @@ export class WorkflowController extends Controller {
   }
 
   /**
+   * Pin or flag a field job on the working board. Office roles only. Never deletes the job.
+   */
+  @Post('runs/{runId}/board-flags')
+  @Security('jwt', ['tenant'])
+  public setBoardFlags(
+    @Path() runId: string,
+    @Body() body: { pinned?: boolean; followUp?: boolean },
+    @Request() request: ExRequest,
+  ): { runId: string; pinnedAt?: string; followUpAt?: string } | { error: string } {
+    try {
+      const user = (request as any).user || {}
+      const tenantId = String(user.tenantId || '').trim()
+      const callerUserId = String(user.id || '').trim()
+      if (!tenantId) throw new StatusException('Select an organization first.', 400)
+      const membership = membershipFor(tenantId, callerUserId)
+      if (callerUserId !== tenantId && !seesJobOffice(membership?.role)) {
+        throw new StatusException('Only the office can pin or flag a job.', 403)
+      }
+      if (body?.pinned === undefined && body?.followUp === undefined) {
+        throw new StatusException('Choose pin or follow-up.', 400)
+      }
+      return fieldJobSheetService.setBoardFlags(tenantId, runId, body || {}, callerUserId)
+    } catch (error: any) {
+      this.setStatus(this.statusOf(error))
+      return { error: error.message }
+    }
+  }
+
+  /**
    * The client billing section of this job: the client, the amount, and the invoice made outside (the provider,
    * the external invoice ref and, when chosen, the PDF). The office only, at any time before the job is cancelled.
    * With an amount, the job invoice is a client receivable under Money in; it does not move the job.

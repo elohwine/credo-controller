@@ -31,6 +31,9 @@ describe('redo references and earlier visits', () => {
     expect(visits[1].title).toBe('Store closed')
     expect(visits[1].detail).toContain('Booked again for 2026-12-03')
     expect(visits[0].detail).toBe('Could not be finished · Fit sign')
+    // Earlier bookings carry jobId so Related / Earlier visits can Open that job.
+    expect(visits.filter((v) => v.key.startsWith('job:')).map((v) => v.jobId)).toEqual(['run-1', 'run-2'])
+    expect(visits[1].jobId).toBeUndefined()
   })
 
   it('prefers the earlier job\'s failed-visit reason and note over the register category', () => {

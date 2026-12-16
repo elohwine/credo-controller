@@ -19,6 +19,8 @@ import {
   MicrosoftGraphMailIntakeService,
   attendanceReportOrder,
   attendanceReportOrderFromAttachments,
+  attendanceReportFieldsFromText,
+  attendanceReportOrderFromPdfBytes,
   emailIsNotAJob,
   isAttendanceReport,
   assertGraphUrl,
@@ -244,7 +246,7 @@ describe('Stores, attendants and vans', () => {
   })
 
   it('flags an intake for a store and PO that is already booked', () => {
-    addJob('RUN-PO', { storeNumber: '1042', poNumber: 'PO-77', description: 'Fix tap' })
+    addJob('RUN-PO', { storeNumber: '1042', poNumber: 'PO-77', description: 'Fix tap', reference: 'PO-77' })
     const repeat = jobIntakeRepository.create(ORG, 'mail:jobs', {
       storeNumber: '1042',
       poNumber: 'po-77',
@@ -253,10 +255,38 @@ describe('Stores, attendants and vans', () => {
       currency: 'USD',
     })
     expect(repeat.duplicateOf).toBe('RUN-PO')
-    const fresh = jobIntakeRepository.create(ORG, 'mail:jobs', { storeNumber: '1042', poNumber: 'PO-78', description: 'New job', amount: 0, currency: 'USD' })
+    expect(service.resolveDuplicateTarget(ORG, repeat.duplicateOf)).toEqual({
+      kind: 'job',
+      id: 'RUN-PO',
+      reference: 'PO-77',
+    })
+    expect(service.pendingIntakes(ORG).find((item) => item.id === repeat.id)?.duplicateTarget).toEqual({
+      kind: 'job',
+      id: 'RUN-PO',
+      reference: 'PO-77',
+    })
+    expect(service.storeFile(ORG, '1042')?.waitingToBook.find((item) => item.id === repeat.id)?.duplicateTarget).toEqual({
+      kind: 'job',
+      id: 'RUN-PO',
+      reference: 'PO-77',
+    })
+    expect(service.resolveDuplicateTarget(ORG, 'gone-id')).toBeUndefined()
+    const fresh = jobIntakeRepository.create(ORG, 'mail:jobs', {
+      storeNumber: '1042',
+      poNumber: 'PO-78',
+      description: 'New job',
+      amount: 0,
+      currency: 'USD',
+      reference: 'PO-78-new',
+    })
     expect(fresh.duplicateOf).toBeUndefined()
     const second = jobIntakeRepository.create(ORG, 'mail:jobs', { storeNumber: '1042', poNumber: 'PO-78', description: 'Again', amount: 0, currency: 'USD' })
     expect(second.duplicateOf).toBe(fresh.id)
+    expect(service.resolveDuplicateTarget(ORG, second.duplicateOf)).toEqual({
+      kind: 'intake',
+      id: fresh.id,
+      reference: 'PO-78-new',
+    })
   })
 
   it("matches an emailed job to a known store by subject number or postcode, with the store's address and usual branch", () => {
@@ -514,6 +544,14 @@ describe('Stores, attendants and vans', () => {
           { filename: '624941922_GB.pdf', mediaType: 'application/pdf' },
         ]),
       ).toBe('624941922')
+      // Real Lidl rapport layout (PO 625008815): Order No. + Store sit in the PDF body.
+      expect(
+        attendanceReportFieldsFromText(
+          'Rapport Sheet Fault (32689199)\n625008815Order No. Store: GB1516\nStreet: Mackadown Lane\nPostcode/City: B33 0NG',
+        ),
+      ).toEqual({ order: '625008815', store: 'GB1516', fault: '32689199' })
+      expect(attendanceReportFieldsFromText('')).toEqual({})
+      expect(await attendanceReportOrderFromPdfBytes([{ filename: 'scan.pdf', mediaType: 'application/pdf', contentBase64: '' }])).toBeUndefined()
       expect(emailIsNotAJob(report)).toBe(true)
 
       let inbox: unknown[] = [orderMail]
@@ -548,7 +586,7 @@ describe('Stores, attendants and vans', () => {
       expect(intake?.payload?.poNumber).toBe('624962772')
 
       inbox = [report]
-      expect(await service.syncNow()).toMatchObject({ replies: 1, skipped: 0, failed: 0 })
+      expect(await service.syncNow()).toMatchObject({ completionEmails: 1, skipped: 0, failed: 0 })
       expect(jobIntakeRepository.mailThread(ORG, intake.id).some((mail) => /contractor attendance report/i.test(String(mail.subject)))).toBe(true)
       expect(jobIntakeRepository.getForTenant(intake.id, ORG)?.attachments.some((file) => /Attendance-624962772\.pdf/i.test(file.filename))).toBe(true)
     })

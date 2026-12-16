@@ -58,7 +58,15 @@ export interface JobRegisterRow {
   currency?: string
   createdAt: string
   completedAt?: string
+  /** When the current worker was put on the job. */
+  assignedAt?: string
+  /** Office pinned this job to the top of the working list. */
+  pinnedAt?: string
+  /** Office flagged this job for follow-up. */
+  followUpAt?: string
   possibleRepeat?: boolean
+  /** The other booking this waiting intake may repeat (same store + PO). Missing when that row is gone. */
+  duplicateOf?: { kind: 'job' | 'intake'; id: string; reference: string }
   /** Who did the job, as the old system named them (imported jobs only; not a team member). */
   workerName?: string
   /** The job needed another visit: a failed visit here, or the old system said so. */
@@ -80,8 +88,10 @@ export interface JobRegisterRow {
  * system's repeat suffix (`1199_1`, `Painting_2`).
  * `waiting_week`: open, nobody on it, and it came in more than a week ago.
  * `out_of_hours`: the job is out of hours (its priority, or the email said "(OOH)"), so it goes first.
+ * `not_moving`: a worker has the job but has not started it for as long as the stuck-job check waits.
+ * `follow_up`: the office flagged the job for follow-up.
  */
-export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week'
+export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week' | 'not_moving' | 'follow_up'
 
 /** One open job named the way the office says it: number, store, site, worker and what is wrong. */
 export interface NamedJob {
@@ -241,7 +251,9 @@ const REPEAT_SUFFIX = /_(\d{1,2})(?=$|[\s)\].,])/
 /** Someone is on the job: booked to a person and not finished. */
 const WORKER_ON = new Set<JobRegisterCategory>(['assigned', 'active', 'arrived', 'on_hold'])
 const WEEK = 7 * 86_400_000
-const MARK_ORDER: JobMark[] = ['out_of_hours', 'repeat_visit', 'same_store', 'waiting_week']
+/** Same wait as JobAttentionService stalledHours: assigned with no start. */
+const ASSIGNMENT_STALL_MS = 48 * 3_600_000
+const MARK_ORDER: JobMark[] = ['out_of_hours', 'follow_up', 'not_moving', 'repeat_visit', 'same_store', 'waiting_week']
 
 /** The urgent marks on every open row, worked out over the whole list so a store's other jobs are seen. */
 export function markRows(rows: JobRegisterRow[], now = Date.now()): JobRegisterRow[] {
@@ -257,6 +269,7 @@ export function markRows(rows: JobRegisterRow[], now = Date.now()): JobRegisterR
     const marks: JobMark[] = []
     let sameStoreWith: JobRegisterRow['sameStoreWith']
     if (row.priority === 'out_of_hours') marks.push('out_of_hours')
+    if (row.followUpAt) marks.push('follow_up')
     if (
       row.category === 'failed' ||
       row.returnVisit ||
@@ -279,7 +292,15 @@ export function markRows(rows: JobRegisterRow[], now = Date.now()): JobRegisterR
       now - waitingFrom > WEEK
     )
       marks.push('waiting_week')
-    return marks.length ? { ...row, marks, ...(sameStoreWith ? { sameStoreWith } : {}) } : row
+    const assigned = Date.parse(String(row.assignedAt || ''))
+    if (
+      row.assigneeId &&
+      row.category === 'assigned' &&
+      Number.isFinite(assigned) &&
+      now - assigned >= ASSIGNMENT_STALL_MS
+    )
+      marks.push('not_moving')
+    return marks.length || sameStoreWith ? { ...row, ...(marks.length ? { marks } : {}), ...(sameStoreWith ? { sameStoreWith } : {}) } : row
   })
 }
 
@@ -385,32 +406,39 @@ export class JobRegisterService {
       createdAt: job.createdAt,
       completedAt: job.completedAt,
       workerName: job.workerName,
+      ...(job.assignedAt ? { assignedAt: job.assignedAt } : {}),
+      ...(job.pinnedAt ? { pinnedAt: job.pinnedAt } : {}),
+      ...(job.followUpAt ? { followUpAt: job.followUpAt } : {}),
       ...(job.returnVisit ? { returnVisit: true } : {}),
       ...(job.lastFailedVisit ? { lastFailedVisit: job.lastFailedVisit } : {}),
     }))
-    const waiting: JobRegisterRow[] = operationsRegisterService.pendingIntakes(orgTenantId).map((intake) => ({
-      kind: 'intake',
-      id: intake.id,
-      reference: intake.reference,
-      source: intake.source === 'email' ? 'email' : intake.source === 'import' ? 'import' : 'office',
-      category: 'not_booked',
-      storeNumber: intake.storeNumber,
-      poNumber: intake.poNumber,
-      clientName: intake.clientName,
-      description: intake.description,
-      location: intake.location,
-      scheduledDate: intake.scheduledDate,
-      scheduledTime: intake.scheduledTime,
-      emailSubject: intake.emailSubject,
-      callOut: fieldJobUrgent({ input: intake }),
-      // An imported job sorts by when the old system received it, not when the file was brought in.
-      createdAt: intake.details?.receivedAt || intake.createdAt,
-      possibleRepeat: Boolean(intake.duplicateOf),
-      workerName: intake.workerName,
-      details: intake.details,
-      branch: intake.branch || intake.details?.branch,
-      priority: intake.priority,
-    }))
+    const waiting: JobRegisterRow[] = operationsRegisterService.pendingIntakes(orgTenantId).map((intake) => {
+      const duplicateOf = operationsRegisterService.resolveDuplicateTarget(orgTenantId, intake.duplicateOf)
+      return {
+        kind: 'intake' as const,
+        id: intake.id,
+        reference: intake.reference,
+        source: (intake.source === 'email' ? 'email' : intake.source === 'import' ? 'import' : 'office') as JobRegisterRow['source'],
+        category: 'not_booked' as const,
+        storeNumber: intake.storeNumber,
+        poNumber: intake.poNumber,
+        clientName: intake.clientName,
+        description: intake.description,
+        location: intake.location,
+        scheduledDate: intake.scheduledDate,
+        scheduledTime: intake.scheduledTime,
+        emailSubject: intake.emailSubject,
+        callOut: fieldJobUrgent({ input: intake }),
+        // An imported job sorts by when the old system received it, not when the file was brought in.
+        createdAt: intake.details?.receivedAt || intake.createdAt,
+        possibleRepeat: Boolean(duplicateOf),
+        ...(duplicateOf ? { duplicateOf } : {}),
+        workerName: intake.workerName,
+        details: intake.details,
+        branch: intake.branch || intake.details?.branch,
+        priority: intake.priority,
+      }
+    })
     const q = String(filter.q || '')
       .trim()
       .toLowerCase()

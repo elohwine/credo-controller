@@ -24,13 +24,16 @@ import { enrolledJobMembers } from '../jobPeople'
 import { ListFilters } from '../ListFilters'
 
 import { IncomingJobs, type IncomingJobsMember } from './IncomingJobs'
+import { JobBoardRowActions } from './JobBoardRowActions'
 import { JobMarkBadges } from './JobMarkBadges'
+import { RelatedOpenLink } from './RelatedOpenLink'
 import {
   JOB_CATEGORY_WORDS,
   JOB_MARKS,
   JOB_WAITING_FLAG_DAYS,
   jobWaitingDays,
   readableDate,
+  readableDateTime,
   type JobRegisterCategory,
   type JobRegisterRow,
   type JobReport,
@@ -38,6 +41,10 @@ import {
   storeLabel,
   type OperationsApi,
 } from './operationsApi'
+
+function pinFirst(rows: JobRegisterRow[]): JobRegisterRow[] {
+  return [...rows].sort((a, b) => Number(Boolean(b.pinnedAt)) - Number(Boolean(a.pinnedAt)))
+}
 
 const STATUSES = [
   { value: 'all', label: 'All jobs' },
@@ -243,7 +250,7 @@ export function JobBoard({
         offset: String(list.offset),
       })
       const items = !category || category === 'all' ? page.items.filter((row) => row.category !== 'cancelled') : page.items
-      setRows(items)
+      setRows(pinFirst(items))
       setTotal(!category || category === 'all' ? page.total - (page.items.length - items.length) : page.total)
       setLoaded(true)
     } catch (error) {
@@ -379,52 +386,92 @@ export function JobBoard({
       )
     )
 
+  const openRelatedTarget = (target: { kind: 'job' | 'intake'; id: string }) => {
+    if (target.kind === 'job') {
+      onOpenJob(target.id)
+      return
+    }
+    const intake = rows.find((row) => row.kind === 'intake' && row.id === target.id)
+      || calendarRows.find((row) => row.kind === 'intake' && row.id === target.id)
+    if (intake) setViewing(intake)
+    else if (canBook) setBooking(target.id)
+  }
+
+  const relatedLinks = (row: JobRegisterRow) => {
+    const links: Array<{ key: string; label: string; onOpen: () => void }> = []
+    if (row.duplicateOf) {
+      links.push({
+        key: `dup:${row.duplicateOf.id}`,
+        label: `Open ${row.duplicateOf.reference}`,
+        onOpen: () => openRelatedTarget(row.duplicateOf!),
+      })
+    }
+    if (row.sameStoreWith && row.sameStoreWith.id !== row.duplicateOf?.id) {
+      links.push({
+        key: `same:${row.sameStoreWith.id}`,
+        label: `Open ${row.sameStoreWith.reference}`,
+        onOpen: () => onOpenJob(row.sameStoreWith!.id),
+      })
+    }
+    if (!links.length) return null
+    return (
+      <Group gap={4} wrap="wrap">
+        {links.map((link) => (
+          <RelatedOpenLink key={link.key} label={link.label} surface={surface} onOpen={link.onOpen} />
+        ))}
+      </Group>
+    )
+  }
+
   const badges = (row: JobRegisterRow) => {
     const status = statusWord(row)
     const waiting = jobWaitingDays(row)
     return (
-      <Group gap={6}>
-        <Badge variant="filled" color={status.color} c="black">
-          {status.label}
-        </Badge>
-        {waiting >= JOB_WAITING_FLAG_DAYS && (
-          <Badge variant="outline" color={JOB_MARKS.waiting_week.color}>
-            Waiting {waiting} days
+      <Stack gap={4}>
+        <Group gap={6}>
+          <Badge variant="filled" color={status.color} c="black">
+            {status.label}
           </Badge>
-        )}
-        <Badge variant="default" leftSection={row.source === 'email' ? <IconMail size={12} /> : undefined}>
-          {fieldJobSourceLabel(row.source)}
-        </Badge>
-        {row.orderType === 'ppm' && (
-          <Badge variant="light" color="credentis">
-            PPM
+          {waiting >= JOB_WAITING_FLAG_DAYS && (
+            <Badge variant="outline" color={JOB_MARKS.waiting_week.color}>
+              Waiting {waiting} days
+            </Badge>
+          )}
+          <Badge variant="default" leftSection={row.source === 'email' ? <IconMail size={12} /> : undefined}>
+            {fieldJobSourceLabel(row.source)}
           </Badge>
-        )}
-        {row.priority === 'urgent' && (
-          <Badge variant="light" color="red">
-            Urgent
-          </Badge>
-        )}
-        {row.priority === 'out_of_hours' && !row.marks?.includes('out_of_hours') && (
-          <Badge variant="light" color="indigo">
-            Out of hours
-          </Badge>
-        )}
-        {!row.priority && row.callOut && (
-          <Badge variant="light" color="orange">
-            Call-out
-          </Badge>
-        )}
-        {row.branch && <Badge variant="default">{row.branch}</Badge>}
-        {row.possibleRepeat && (
-          <Badge variant="light" color="red">
-            Possible repeat
-          </Badge>
-        )}
-        <JobMarkBadges
-          marks={row.marks?.filter((mark) => !(waiting >= JOB_WAITING_FLAG_DAYS && mark === 'waiting_week'))}
-        />
-      </Group>
+          {row.orderType === 'ppm' && (
+            <Badge variant="light" color="credentis">
+              PPM
+            </Badge>
+          )}
+          {row.priority === 'urgent' && (
+            <Badge variant="light" color="red">
+              Urgent
+            </Badge>
+          )}
+          {row.priority === 'out_of_hours' && !row.marks?.includes('out_of_hours') && (
+            <Badge variant="light" color="indigo">
+              Out of hours
+            </Badge>
+          )}
+          {!row.priority && row.callOut && (
+            <Badge variant="light" color="orange">
+              Call-out
+            </Badge>
+          )}
+          {row.branch && <Badge variant="default">{row.branch}</Badge>}
+          {row.possibleRepeat && (
+            <Badge variant="light" color="red">
+              Possible repeat
+            </Badge>
+          )}
+          <JobMarkBadges
+            marks={row.marks?.filter((mark) => !(waiting >= JOB_WAITING_FLAG_DAYS && mark === 'waiting_week'))}
+          />
+        </Group>
+        {relatedLinks(row)}
+      </Stack>
     )
   }
 
@@ -481,12 +528,35 @@ export function JobBoard({
     },
     { key: 'worker', title: 'Worker', nowrap: true, render: (row) => workerLine(row, names) || '—' },
     {
+      key: 'assigned',
+      title: 'Assigned',
+      nowrap: true,
+      render: (row) => (row.assignedAt ? readableDateTime(row.assignedAt) : '—'),
+    },
+    {
       key: 'received',
       title: 'Received',
       sortable: true,
       firstDir: 'desc',
       nowrap: true,
       render: (row) => readableDate(String(row.createdAt).slice(0, 10)),
+    },
+    {
+      key: 'board',
+      title: '',
+      align: 'right',
+      render: (row) =>
+        canBook && row.kind === 'job' ? (
+          <JobBoardRowActions
+            runId={row.id}
+            surface={surface}
+            api={api}
+            pinned={Boolean(row.pinnedAt)}
+            followUp={Boolean(row.followUpAt)}
+            notify={notify}
+            onChanged={() => void load()}
+          />
+        ) : null,
     },
     { key: 'action', title: '', align: 'right', render: action },
   ]
@@ -510,10 +580,22 @@ export function JobBoard({
               row.location,
               row.scheduledDate ? `${readableDate(row.scheduledDate)}${row.scheduledTime ? ` ${row.scheduledTime}` : ''}` : 'No date',
               workerLine(row, names),
+              row.assignedAt ? `Assigned ${readableDateTime(row.assignedAt)}` : '',
             ]
               .filter(Boolean)
               .join(' · ')}
           </Text>
+          {canBook && row.kind === 'job' && (
+            <JobBoardRowActions
+              runId={row.id}
+              surface={surface}
+              api={api}
+              pinned={Boolean(row.pinnedAt)}
+              followUp={Boolean(row.followUpAt)}
+              notify={notify}
+              onChanged={() => void load()}
+            />
+          )}
         </Stack>
         {action(row)}
       </Group>
@@ -524,6 +606,7 @@ export function JobBoard({
           members={members}
           notify={notify}
           focusId={row.id}
+          onOpenJob={onOpenJob}
           onStarted={(runId) => {
             setBooking(null)
             void load()
@@ -675,6 +758,7 @@ export function JobBoard({
               members={members}
               notify={notify}
               focusId={booking}
+              onOpenJob={onOpenJob}
               onStarted={(runId) => {
                 setBooking(null)
                 void load()
@@ -893,6 +977,7 @@ export function JobBoard({
               members={members}
               notify={notify}
               focusId={booking}
+              onOpenJob={onOpenJob}
               onStarted={(runId) => {
                 setBooking(null)
                 void loadCalendar()

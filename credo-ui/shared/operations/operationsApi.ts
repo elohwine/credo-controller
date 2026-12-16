@@ -81,6 +81,7 @@ export interface PendingIntakeSummary {
   scheduledDate?: string
   source: 'manual' | 'email' | 'import'
   duplicateOf?: string
+  duplicateTarget?: { kind: 'job' | 'intake'; id: string; reference: string }
   createdAt: string
 }
 
@@ -194,7 +195,15 @@ export interface JobRegisterRow {
   currency?: string
   createdAt: string
   completedAt?: string
+  /** When the current worker was put on the job. */
+  assignedAt?: string
+  /** Office pinned this job to the top of the working list. */
+  pinnedAt?: string
+  /** Office flagged this job for follow-up. */
+  followUpAt?: string
   possibleRepeat?: boolean
+  /** The other booking this waiting intake may repeat (same store + PO). */
+  duplicateOf?: { kind: 'job' | 'intake'; id: string; reference: string }
   /** Who did the job, as the old system named them (imported jobs only). */
   workerName?: string
   /** What the old system said about an imported job: status, branch, times, notes and checks. */
@@ -206,7 +215,7 @@ export interface JobRegisterRow {
   lastFailedVisit?: { reason: string; label: string; note?: string; at: string }
 }
 
-export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week'
+export type JobMark = 'out_of_hours' | 'same_store' | 'repeat_visit' | 'waiting_week' | 'not_moving' | 'follow_up'
 
 /** One colour per mark, the same on Home and the Jobs list, on both apps. Drawn filled, unlike the status badge. */
 export const JOB_MARKS: Record<JobMark, { label: string; color: string; hint: string }> = {
@@ -214,6 +223,16 @@ export const JOB_MARKS: Record<JobMark, { label: string; color: string; hint: st
     label: 'Out of hours',
     color: 'indigo',
     hint: 'This job is out of hours. Put it first and book someone for it.',
+  },
+  follow_up: {
+    label: 'Follow up',
+    color: 'yellow',
+    hint: 'The office flagged this job to follow up.',
+  },
+  not_moving: {
+    label: 'Not moving',
+    color: 'orange',
+    hint: 'A worker has this job but has not started it. Check with them.',
   },
   repeat_visit: {
     label: 'Failed / repeat',
@@ -232,7 +251,7 @@ export const JOB_MARKS: Record<JobMark, { label: string; color: string; hint: st
   },
 }
 
-export const JOB_MARK_ORDER: JobMark[] = ['out_of_hours', 'repeat_visit', 'same_store', 'waiting_week']
+export const JOB_MARK_ORDER: JobMark[] = ['out_of_hours', 'follow_up', 'not_moving', 'repeat_visit', 'same_store', 'waiting_week']
 
 export interface NamedJob {
   id: string
@@ -570,7 +589,10 @@ export interface IntakeItem {
   }
   assignedTo?: string
   workflowRunId?: string
+  /** Raw id of the other booking (confirm-repeat gate). */
   duplicateOf?: string
+  /** Resolved other booking for Open job / compare. */
+  duplicateTarget?: { kind: 'job' | 'intake'; id: string; reference: string }
   createdAt: string
   attachments: IntakeAttachment[]
 }
@@ -1353,6 +1375,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
         method: 'POST',
         body: { runIds, archived },
       }),
+    /** Pin or flag a job on the working board. Office only. */
+    setBoardFlags: (runId: string, body: { pinned?: boolean; followUp?: boolean }) =>
+      call<{ runId: string; pinnedAt?: string; followUpAt?: string }>(
+        `/workflows/runs/${encodeURIComponent(runId)}/board-flags`,
+        { method: 'POST', body },
+      ),
     /** Who the invoicing email goes to, its subject and message, whether the jobs mailbox can send, and what was sent. */
     invoiceEmailDraft: (runId: string) =>
       call<InvoiceEmailDraft>(`/workflows/runs/${encodeURIComponent(runId)}/invoice-email`),
@@ -1422,9 +1450,12 @@ export function operationsApi(backend: string, token: string | null | undefined)
       call<{
         imported: number
         repeats: number
+        replies?: number
         alreadySaved: number
         skipped: number
         failed: number
+        /** Store orders whose Lidl completion (attendance) email was matched or filed. */
+        completionEmails?: number
         error?: string
       }>('/api/platform/job-intake/mail/sync', { method: 'POST' }),
   }

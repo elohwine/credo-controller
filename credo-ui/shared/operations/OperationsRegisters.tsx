@@ -22,6 +22,7 @@ import { IconBuildingStore, IconPlus, IconSearch, IconTool, IconTruck } from '@t
 
 import { ImportData } from './ImportData'
 import { OfficeRates } from './OfficeRates'
+import { RelatedOpenLink } from './RelatedOpenLink'
 import { VanDayCheck } from './VanDayCheck'
 
 import {
@@ -146,18 +147,34 @@ function BillRows({ bills, surface }: { bills: BillSummary[]; surface: Surface }
   )
 }
 
-function WaitingRows({ items, surface }: { items: PendingIntakeSummary[]; surface: Surface }) {
+function WaitingRows({
+  items,
+  surface,
+  onOpenJob,
+}: {
+  items: PendingIntakeSummary[]
+  surface: Surface
+  onOpenJob?: (runId: string) => void
+}) {
   if (!items.length) return <Text size="sm" c="dimmed">None.</Text>
   return (
     <Stack gap="xs">
       {items.map((item) => (
-        <Row
-          key={item.id}
-          surface={surface}
-          title={item.reference}
-          detail={`${item.description} — ${item.source === 'email' ? 'from email' : 'added by hand'}, ${readableDate(item.createdAt)}`}
-          trailing={item.duplicateOf ? <Badge variant="light" color="red">Possible repeat</Badge> : undefined}
-        />
+        <Stack key={item.id} gap={4}>
+          <Row
+            surface={surface}
+            title={item.reference}
+            detail={`${item.description} — ${item.source === 'email' ? 'from email' : 'added by hand'}, ${readableDate(item.createdAt)}`}
+            trailing={item.duplicateOf ? <Badge variant="light" color="red">Possible repeat</Badge> : undefined}
+          />
+          {item.duplicateTarget?.kind === 'job' && onOpenJob && (
+            <RelatedOpenLink
+              label={`Open ${item.duplicateTarget.reference}`}
+              surface={surface}
+              onOpen={() => onOpenJob(item.duplicateTarget!.id)}
+            />
+          )}
+        </Stack>
       ))}
     </Stack>
   )
@@ -533,7 +550,7 @@ function StoreFileView({
           )}
         </Section>
         <Section value="waiting" label="Possible repeats to check" count={file.waitingToBook.length}>
-          <WaitingRows items={file.waitingToBook} surface={surface} />
+          <WaitingRows items={file.waitingToBook} surface={surface} onOpenJob={onOpenJob} />
         </Section>
       </Accordion>
     </Stack>

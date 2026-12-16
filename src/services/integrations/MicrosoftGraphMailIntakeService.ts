@@ -122,6 +122,8 @@ export interface MailSyncResult {
   /** Drafts and no-reply or bounce mail: read, but not turned into jobs. */
   skipped: number
   failed: number
+  /** Store orders whose Lidl completion (attendance) email was filed or matched on this read. */
+  completionEmails: number
   error?: string
 }
 
@@ -254,6 +256,46 @@ export function attendanceReportOrderFromAttachments(
   for (const file of files) {
     const order = orderDigitsInText(String(file.filename || file.name || ''))
     if (order) return order
+  }
+  return undefined
+}
+
+/**
+ * Fields printed on a Lidl contractor attendance (rapport) PDF. Layout puts the order next to
+ * "Order No." and the store as `Store: GBnnnn` — used when subject and filename have no digits.
+ * Empty / unreadable PDFs return nothing; never throws.
+ */
+export function attendanceReportFieldsFromText(text: string): { order?: string; store?: string; fault?: string } {
+  const body = String(text || '')
+  if (!body.trim()) return {}
+  const order =
+    body.match(/Order\s*No\.?\s*[:\s]*(\d{6,})/i)?.[1] ||
+    body.match(/(\d{6,})\s*Order\s*No\.?/i)?.[1] ||
+    undefined
+  const store = body.match(/Store:\s*(GB\d{3,5})\b/i)?.[1]
+  const fault =
+    body.match(/Rapport\s*Sheet\s*Fault\s*\(?\s*(\d{5,})\s*\)?/i)?.[1] ||
+    body.match(/\((\d{6,})\)/)?.[1] ||
+    undefined
+  return { ...(order ? { order } : {}), ...(store ? { store } : {}), ...(fault ? { fault } : {}) }
+}
+
+/** Read Order No. from attendance PDF bytes when subject and filename failed. Never throws. */
+export async function attendanceReportOrderFromPdfBytes(
+  files: Array<{ filename?: string; mediaType?: string; contentBase64?: string }>,
+): Promise<string | undefined> {
+  for (const file of files) {
+    const label = String(file.filename || '')
+    if (!/pdf/i.test(`${file.mediaType || ''} ${label}`) && !/\.pdf$/i.test(label)) continue
+    const raw = String(file.contentBase64 || '').replace(/\s+/g, '')
+    if (!raw) continue
+    try {
+      const text = await pdfText(Buffer.from(raw, 'base64'))
+      const order = attendanceReportFieldsFromText(text).order
+      if (order) return order
+    } catch {
+      /* scan or bad PDF: try the next file */
+    }
   }
   return undefined
 }
@@ -431,7 +473,15 @@ export class MicrosoftGraphMailIntakeService {
 
   private async sync(): Promise<MailSyncResult> {
     const config = this.configOf()
-    const result: MailSyncResult = { imported: 0, repeats: 0, replies: 0, alreadySaved: 0, skipped: 0, failed: 0 }
+    const result: MailSyncResult = {
+      imported: 0,
+      repeats: 0,
+      replies: 0,
+      alreadySaved: 0,
+      skipped: 0,
+      failed: 0,
+      completionEmails: 0,
+    }
     if (!config) return { ...result, error: 'The jobs mailbox is not connected.' }
     // No saved sign-in: do not call Graph as the app. That answer is a 403, and the mailbox
     // has to open Microsoft itself the first time.
@@ -474,7 +524,7 @@ export class MicrosoftGraphMailIntakeService {
       /* the token or Graph was unreachable; the jobs stay unchecked for the next read */
     }
     try {
-      await this.catchUpAttendanceReports(config)
+      result.completionEmails += await this.catchUpAttendanceReports(config)
     } catch {
       /* a store order waiting on its completion email is tried again on the next read */
     }
@@ -672,7 +722,7 @@ export class MicrosoftGraphMailIntakeService {
   public async importMessage(
     config: MailIntakeConfig,
     message: GraphMessage,
-  ): Promise<'imported' | 'repeats' | 'replies' | 'alreadySaved' | 'skipped' | 'failed'> {
+  ): Promise<'imported' | 'repeats' | 'replies' | 'alreadySaved' | 'skipped' | 'failed' | 'completionEmails'> {
     // An HSS invoice is a purchase of materials for the job at that store, not a job of its own.
     if (isHssSender(message)) {
       await this.recordHssMaterials(config, message).catch(() => undefined)
@@ -822,7 +872,7 @@ export class MicrosoftGraphMailIntakeService {
   private async fileAttendanceReport(
     config: MailIntakeConfig,
     message: GraphMessage,
-  ): Promise<'replies' | 'alreadySaved' | 'skipped'> {
+  ): Promise<'completionEmails' | 'alreadySaved' | 'skipped'> {
     let order = attendanceReportOrder(String(message.subject || ''))
     let attachments: JobIntakeAttachmentInput[] = []
     if (message.id) {
@@ -834,11 +884,17 @@ export class MicrosoftGraphMailIntakeService {
       }
     }
     if (!order) order = attendanceReportOrderFromAttachments(attachments)
+    // Last: Order No. / Store printed inside the rapport PDF (subject often has none).
+    if (!order) order = await attendanceReportOrderFromPdfBytes(attachments)
     const existing = jobIntakeRepository.findJobForIncomingMail(config.orgTenantId, {
       conversationId: message.conversationId,
       poNumber: order,
     })
-    if (existing) return this.keepOnExisting(config, existing.id, message)
+    if (existing) {
+      const outcome = await this.keepOnExisting(config, existing.id, message)
+      if (outcome === 'alreadySaved') return 'alreadySaved'
+      return 'completionEmails'
+    }
     // Manual New job (no intake) or a store order whose intake link is missing: still clear the pause.
     if (!order) return 'skipped'
     const { FieldExecutionActions } = await import('../workflow/actions/FieldExecutionActions')
@@ -847,20 +903,22 @@ export class MicrosoftGraphMailIntakeService {
     const report = attachments.find((file) => /pdf/i.test(`${file.mediaType} ${file.filename}`)) || attachments[0]
     const filename = report?.filename || emailSubjectLine(String(message.subject || ''))
     await FieldExecutionActions.applyCompletionEmail(runId, { filename })
-    return 'replies'
+    return 'completionEmails'
   }
 
   /**
    * Store orders paused for the completion email: search again even after the first file pass.
    * Late noreply reports are skipped by the inbox filter unless filed above; this catch-up covers
    * reports already in the mailbox that keepJobMail missed at create time.
+   * Returns how many paused store orders had their completion email filed on this pass.
    */
-  private async catchUpAttendanceReports(config: MailIntakeConfig): Promise<void> {
+  private async catchUpAttendanceReports(config: MailIntakeConfig): Promise<number> {
     const rows = DatabaseManager.getDatabase()
       .prepare(
         `SELECT i.id AS id,
                 i.source_conversation_id AS conversationId,
-                json_extract(i.payload_json, '$.poNumber') AS poNumber
+                json_extract(i.payload_json, '$.poNumber') AS poNumber,
+                r.id AS runId
            FROM workflow_runs r
            JOIN job_intakes i
              ON i.tenant_id = r.tenant_id AND i.workflow_run_id = r.id
@@ -872,15 +930,30 @@ export class MicrosoftGraphMailIntakeService {
           ORDER BY r.created_at DESC
           LIMIT 20`,
       )
-      .all(config.orgTenantId) as Array<{ id: string; conversationId?: string; poNumber?: string }>
+      .all(config.orgTenantId) as Array<{ id: string; conversationId?: string; poNumber?: string; runId: string }>
+    let cleared = 0
     for (const row of rows) {
       if (!row.conversationId && !row.poNumber) continue
       try {
+        const before = DatabaseManager.getDatabase()
+          .prepare(
+            `SELECT json_extract(output, '$.attendanceReport.receivedAt') AS receivedAt
+               FROM workflow_runs WHERE id = ?`,
+          )
+          .get(row.runId) as { receivedAt?: string } | undefined
         await this.keepJobMail(config, row.id, { conversationId: row.conversationId, poNumber: row.poNumber }, true)
+        const after = DatabaseManager.getDatabase()
+          .prepare(
+            `SELECT json_extract(output, '$.attendanceReport.receivedAt') AS receivedAt
+               FROM workflow_runs WHERE id = ?`,
+          )
+          .get(row.runId) as { receivedAt?: string } | undefined
+        if (!before?.receivedAt && after?.receivedAt) cleared += 1
       } catch {
         // Leave it waiting. The next mailbox read tries again.
       }
     }
+    return cleared
   }
 
   /** A reply or the same order again: the email and its files go on the job, and no new job is opened. */
@@ -888,7 +961,7 @@ export class MicrosoftGraphMailIntakeService {
     config: MailIntakeConfig,
     intakeId: string,
     message: GraphMessage,
-  ): Promise<'replies' | 'alreadySaved'> {
+  ): Promise<'replies' | 'alreadySaved' | 'completionEmails'> {
     const sender = String(message.from?.emailAddress?.address || '').trim().toLowerCase()
     const direction = sender === config.mailbox.toLowerCase() ? 'out' : 'in'
     const added = jobIntakeRepository.addMailMessage(config.orgTenantId, intakeId, await this.threadEntry(config, message, direction))
@@ -912,6 +985,7 @@ export class MicrosoftGraphMailIntakeService {
           filename: report?.filename || emailSubjectLine(String(message.subject || '')),
           attachmentId: sha ? jobIntakeRepository.attachmentIdBySha(config.orgTenantId, intakeId, sha) : undefined,
         })
+        return 'completionEmails'
       } catch {
         // Thread + files are kept; the attendance catch-up tries again on the next read.
       }

@@ -1,10 +1,42 @@
+## 2026-12-16 — Jobs office menu, assigned time, follow-up / pin / archive nav
+
+Field jobs on portal and phone. Purchases, school fees, sales, collections and payroll unchanged.
+
+- Jobs primary row: **New job** + overflow (Sync jobs, Mailbox & repeats, Stores & vans, New quote → Money in create, Export, Archived / Cancelled). Same words both apps. Portal Operations nav adds **Archived jobs** and **Cancelled jobs**.
+- List row actions (office): Flag follow-up, Pin, Archive (never hard-delete) via `POST /workflows/runs/{id}/board-flags` and existing archive. Register exposes `assignedAt`, `pinnedAt`, `followUpAt`; Jobs table/cards/calendar show Assigned time; pinned rows sort first.
+- Mark **Not moving** when still `assigned` 48h after `assignedAt` (same wait as stuck-job stalled). Mark **Follow up** when flagged. Existing attention reminders unchanged.
+- Excluded: Inbox Archive/Delete chrome; hard-delete; second Brand editor.
+
+## 2026-12-16 — Office Related panel: possible repeat, same-store, failed links
+
+Field jobs (Jobs list, booking, Details). Workers' Brief earlier visits stay; purchases, school fees, sales, collections and payroll unchanged.
+
+- Waiting intakes expose `duplicateOf: { kind, id, reference }` on the Jobs register (and `duplicateTarget` on pending intake / store file), resolved from `duplicate_of`; gone targets drop the badge and link.
+- Office-only **Related at this store** on Details (`JobRelatedPanel`, `seesJobOffice`): possible repeat, also at this store, failed/earlier visits with Open links. `FailedVisitPanel` stays for report/rebook. Brief `EarlierVisits` keeps worker view and gains Open when `jobId` is set.
+- Jobs list, dashboard same-store rows, IncomingJobs booking, and store "Possible repeats to check" use `RelatedOpenLink` with `stopPropagation` so Open goes to the other job/intake, not only the current row.
+- Excluded: new Details tab; change to how duplicates / same-store are decided; worker Home marks chrome.
+
+## 2026-12-16 — Attendance report PDF fields (Order No. / Store)
+
+Field jobs waiting on the Lidl contractor attendance (rapport) email. Purchases and other flows unchanged.
+
+- A real rapport PDF (`625008815_GB1516_…_rapport.pdf`) prints **Order No.**, **Store: GBnnnn**, street/postcode, and a fault number even when the email subject is only "Contractor Attendance Report". Intake now reads those from PDF text (`attendanceReportFieldsFromText` / `attendanceReportOrderFromPdfBytes`) after subject and filename, and never fails the mailbox sync if the PDF is a scan or unreadable.
+- Same match path as filename PO: clear `await_attendance_report` / Sync jobs catch-up. Excluded: non-attendance mail.
+
+## 2026-12-16 — Jobs Sync jobs (manual mailbox + completion realign)
+
+Field jobs (emailed store orders). Purchases, school fees, sales, collections and payroll unchanged.
+
+- Jobs section button **Sync jobs** (was "Read mailbox") on portal and phone (`IncomingJobs`) and Integrations **Sync jobs**: `POST /api/platform/job-intake/mail/sync` still reads new job emails, and now the result includes `completionEmails` when a Lidl contractor attendance report was matched or catch-up cleared `await_attendance_report`. The snackbar says so, and the jobs board always refreshes after a sync (pause clear may leave no new intake row).
+- Same words on portal and phone. Excluded: purchases, payables, school fees, payroll.
+
 ## 2026-12-16 — Jobs busy chrome + Lidl attendance report match by PDF name
 
 Field jobs (emailed store orders). Purchases, school fees, sales, collections and payroll unchanged.
 
 - **Busy chrome:** portal Jobs list refresh, `openJobById`, and omitted-file hydrate register shared tasks (`taskProgress`); phone `openFieldRunDetails` and file hydrate do the same. Status filter stays client-side (no fake spinner). Inbox → task-access blocking overlay unchanged.
 - **Completion email:** after worker staff-card close, store POs pause at `await_attendance_report`. Lidl **Contractor Attendance Report** mail often puts the order digits only on the PDF name (`625008815_GB….pdf`), not the subject. Intake now reads PO digits from attachment names (`orderDigitsInText` / `attendanceReportOrderFromAttachments`), and mailbox catch-up no longer drops attendance reports whose subject lacks the PO when Graph search already matched the order.
-- Stuck check target: PO `625008815`. Local DB has no run; production needs a mailbox re-read after deploy (or office `CompletionEmailPanel` mark-received) to clear the pause.
+- Stuck check target: PO `625008815`. Local DB has no run; production needs **Sync jobs** after deploy (or office `CompletionEmailPanel` mark-received) to clear the pause.
 - Tests: `OperationsRegisterService.spec.ts` (late noreply + filename PO), existing `fept_chain` attendance cases.
 
 ## 2026-12-16 — Unified progress / loading (Zustand tasks + chrome)

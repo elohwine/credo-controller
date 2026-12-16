@@ -32,6 +32,8 @@ import {
   IconInbox,
   IconReceipt,
   IconBriefcase,
+  IconArchive,
+  IconBan,
   IconCoin,
   IconWallet,
   IconCreditCard,
@@ -308,6 +310,8 @@ const Layout = ({ children, title = `${PRODUCT_NAME} Portal` }: LayoutProps) => 
               ...(hasJobs
                 ? [
                     { label: 'Jobs', href: '/finance/job-cards', icon: <IconBriefcase size={18} /> },
+                    { label: 'Archived jobs', href: '/finance/job-cards?status=archived', icon: <IconArchive size={18} /> },
+                    { label: 'Cancelled jobs', href: '/finance/job-cards?status=cancelled', icon: <IconBan size={18} /> },
                     { label: 'Stores & vans', href: '/operations', icon: <IconTruck size={18} /> },
                   ]
                 : []),

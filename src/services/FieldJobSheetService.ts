@@ -895,6 +895,45 @@ export class FieldJobSheetService {
     return { updated: updatedIds.length, archived, runIds: updatedIds }
   }
 
+  /**
+   * Pin or flag one job on the working board (office only). Never deletes or changes the step.
+   */
+  public setBoardFlags(
+    orgTenantId: string,
+    runId: string,
+    flags: { pinned?: boolean; followUp?: boolean },
+    by: string,
+  ): { runId: string; pinnedAt?: string; followUpAt?: string } {
+    const id = String(runId || '').trim()
+    if (!id) throw Object.assign(new Error('Choose a job.'), { status: 400 })
+    const row = this.db
+      .prepare(`SELECT output FROM workflow_runs WHERE id = ? AND tenant_id = ? LIMIT 1`)
+      .get(id, orgTenantId) as { output?: string } | undefined
+    if (!row) throw Object.assign(new Error('That job was not found.'), { status: 404 })
+    const state = parseJson(row.output)
+    const at = new Date().toISOString()
+    if (flags.pinned === true) {
+      state.pinnedAt = at
+      state.pinnedBy = by
+    } else if (flags.pinned === false) {
+      delete state.pinnedAt
+      delete state.pinnedBy
+    }
+    if (flags.followUp === true) {
+      state.followUpAt = at
+      state.followUpBy = by
+    } else if (flags.followUp === false) {
+      delete state.followUpAt
+      delete state.followUpBy
+    }
+    this.db.prepare(`UPDATE workflow_runs SET output = ? WHERE id = ? AND tenant_id = ?`).run(JSON.stringify(state), id, orgTenantId)
+    return {
+      runId: id,
+      ...(state.pinnedAt ? { pinnedAt: String(state.pinnedAt) } : {}),
+      ...(state.followUpAt ? { followUpAt: String(state.followUpAt) } : {}),
+    }
+  }
+
   private saveClientInvoice(
     orgTenantId: string,
     runId: string,

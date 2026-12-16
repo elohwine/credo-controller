@@ -35,6 +35,7 @@ import {
 import { FIELD_ROLES } from '../guideRoles'
 import { StatTile, type StatTileIcon } from '../StatTile'
 import { JobMarkBadges } from './JobMarkBadges'
+import { RelatedOpenLink } from './RelatedOpenLink'
 import {
   ATTENTION_WORDS,
   type AttentionKind,
@@ -439,7 +440,13 @@ export function JobsDashboard({
         >
           <Stack gap={6}>
             {marked.slice(0, phone ? 5 : 8).map((job) => (
-              <NamedJobRow key={job.id} job={job} phone={phone} onOpen={() => openJob(job)} />
+              <NamedJobRow
+                key={job.id}
+                job={job}
+                phone={phone}
+                onOpen={() => openJob(job)}
+                onOpenRelated={(runId) => onOpen({ kind: 'job', runId })}
+              />
             ))}
             {marked.length > (phone ? 5 : 8) && (
               <Anchor component="button" type="button" size="sm" mih={48} onClick={() => onOpen({ kind: 'jobs', filter: 'attention' })}>
@@ -465,8 +472,14 @@ export function JobsDashboard({
             </Text>
           ) : (
             <Stack gap={6}>
-              {todayJobs.slice(0, phone ? 5 : 10).map((job) => (
-                <NamedJobRow key={job.id} job={job} phone={phone} onOpen={() => openJob(job)} />
+              {              todayJobs.slice(0, phone ? 5 : 10).map((job) => (
+                <NamedJobRow
+                  key={job.id}
+                  job={job}
+                  phone={phone}
+                  onOpen={() => openJob(job)}
+                  onOpenRelated={(runId) => onOpen({ kind: 'job', runId })}
+                />
               ))}
             </Stack>
           )}
@@ -1254,6 +1267,7 @@ function NamedJobRow({
   job,
   phone,
   onOpen,
+  onOpenRelated,
   showWorker = true,
   showDirections = false,
   surface = 'portal',
@@ -1263,6 +1277,8 @@ function NamedJobRow({
   job: NamedJob
   phone: boolean
   onOpen: () => void
+  /** Opens the other job at this store without opening this row. */
+  onOpenRelated?: (runId: string) => void
   showWorker?: boolean
   /** Worker Home Today: distance + maps from here to the site. */
   showDirections?: boolean
@@ -1328,6 +1344,13 @@ function NamedJobRow({
           </Stack>
         </Group>
       </UnstyledButton>
+      {job.sameStoreWith && onOpenRelated && (
+        <RelatedOpenLink
+          label={`Open ${job.sameStoreWith.reference}`}
+          surface={phone ? 'phone' : surface}
+          onOpen={() => onOpenRelated(job.sameStoreWith!.id)}
+        />
+      )}
       {showDirections && (
         <SiteGoingThere
           api={api}

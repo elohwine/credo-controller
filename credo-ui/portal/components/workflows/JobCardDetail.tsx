@@ -107,6 +107,7 @@ import { jobOrderTypeBadge } from '../../../shared/operations/jobOptions'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../../shared/operations/JobBrief'
 import { EarlierVisits, LastFailedVisitHint } from '../../../shared/operations/EarlierVisits'
+import { JobRelatedPanel } from '../../../shared/operations/JobRelatedPanel'
 import { SiteGoingThere } from '../../../shared/operations/SiteGoingThere'
 import { readClockLocation } from '../../../shared/location'
 import { friendlyRequestError } from '../../../shared/requestError'
@@ -179,9 +180,19 @@ interface JobCardDetailProps {
   initialTab?: 'details' | 'receipts'
   /** The list left photos and files out; the board is reading them now. */
   filesLoading?: boolean
+  /** Open another job from Related at this store / earlier visits. */
+  onOpenRelatedJob?: (runId: string) => void
 }
 
-export default function JobCardDetail({ job, opened, onClose, onRefresh, initialTab = 'details', filesLoading = false }: JobCardDetailProps) {
+export default function JobCardDetail({
+  job,
+  opened,
+  onClose,
+  onRefresh,
+  initialTab = 'details',
+  filesLoading = false,
+  onOpenRelatedJob,
+}: JobCardDetailProps) {
   const env = useContext(EnvContext)
   const backend = env.NEXT_PUBLIC_VC_REPO
   const { api: operations, notify } = usePortalOperations()
@@ -281,6 +292,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
   const [archiving, setArchiving] = useState(false)
   const [editStage, setEditStage] = useState<string | undefined>(undefined)
   const [goingFix, setGoingFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
+  const [sameStoreWith, setSameStoreWith] = useState<
+    { id: string; reference: string; workerName?: string; assigneeId?: string } | undefined
+  >(undefined)
   const photoSteps = PHOTO_FILE_STEPS.map((step) => step.value)
   const jobOffice = seesJobOffice(activeOrgRole)
   const isArchived = fieldJobArchived(job || {})
@@ -345,6 +359,37 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
       .map((person) => [person.userId, String(person.displayName || person.phone || '').trim()])
       .filter(([, name]) => name && !/^(organization owner|team member)$/i.test(name)),
   ) as Record<string, string>
+  useEffect(() => {
+    if (!opened || !jobOffice || !operations || !job?.id) {
+      setSameStoreWith(undefined)
+      return
+    }
+    const store = String(input.storeNumber || '').trim()
+    if (!store) {
+      setSameStoreWith(undefined)
+      return
+    }
+    let cancelled = false
+    operations
+      .jobs({ storeNumber: store })
+      .then((page) => {
+        if (cancelled) return
+        const row = (page.items || []).find((item) => item.id === String(job.id) && item.kind === 'job')
+        const peer = row?.sameStoreWith
+        setSameStoreWith(
+          peer
+            ? {
+                ...peer,
+                workerName: peer.assigneeId ? peopleNames[peer.assigneeId] : undefined,
+              }
+            : undefined,
+        )
+      })
+      .catch(() => !cancelled && setSameStoreWith(undefined))
+    return () => {
+      cancelled = true
+    }
+  }, [opened, jobOffice, operations, job?.id, input.storeNumber, peopleNames])
   const emailedJob = fieldJobSourceOf(input) === 'email'
   const emailFallback = {
     subject: input.sourceSubject,
@@ -1112,7 +1157,17 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
                 variant="default"
               />
             )}
-            <LastFailedVisitHint api={operations} job={job} />
+            {jobOffice ? (
+              <JobRelatedPanel
+                api={operations}
+                surface="portal"
+                job={job}
+                sameStoreWith={sameStoreWith}
+                onOpenJob={onOpenRelatedJob}
+              />
+            ) : (
+              <LastFailedVisitHint api={operations} job={job} />
+            )}
             {jobOffice && priceState.canSet && (
               <Card withBorder radius="md">
                 <Text fw={600}>Price and payment</Text>
@@ -1555,7 +1610,9 @@ export default function JobCardDetail({ job, opened, onClose, onRefresh, initial
             jobId={String(job.id)}
             canEdit={jobOffice}
             canRequest={seesWholeJob && !['completed', 'cancelled', 'failed'].includes(String(job?.status || '').toLowerCase())}
-            earlier={<EarlierVisits api={operations} job={job} surface="portal" />}
+            earlier={
+              <EarlierVisits api={operations} job={job} surface="portal" onOpenJob={jobOffice ? onOpenRelatedJob : undefined} />
+            }
             onChanged={onRefresh}
             onRequestMaterials={() => {
               setTab('details')

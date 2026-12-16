@@ -18858,6 +18858,11 @@
 						"type": "number",
 						"format": "double"
 					},
+					"completionEmails": {
+						"type": "number",
+						"format": "double",
+						"description": "Store orders whose Lidl completion (attendance) email was filed or matched on this read."
+					},
 					"error": {
 						"type": "string"
 					}
@@ -18868,7 +18873,8 @@
 					"replies",
 					"alreadySaved",
 					"skipped",
-					"failed"
+					"failed",
+					"completionEmails"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -19468,6 +19474,18 @@
 					"assigneeId": {
 						"type": "string"
 					},
+					"assignedAt": {
+						"type": "string",
+						"description": "When the current worker was put on the job."
+					},
+					"pinnedAt": {
+						"type": "string",
+						"description": "Office pinned this job to the top of the working list."
+					},
+					"followUpAt": {
+						"type": "string",
+						"description": "Office flagged this job for follow-up."
+					},
 					"vanId": {
 						"type": "string"
 					},
@@ -19618,6 +19636,30 @@
 					},
 					"duplicateOf": {
 						"type": "string"
+					},
+					"duplicateTarget": {
+						"properties": {
+							"reference": {
+								"type": "string"
+							},
+							"id": {
+								"type": "string"
+							},
+							"kind": {
+								"type": "string",
+								"enum": [
+									"job",
+									"intake"
+								]
+							}
+						},
+						"required": [
+							"reference",
+							"id",
+							"kind"
+						],
+						"type": "object",
+						"description": "Resolved other booking for Open job (same store + PO)."
 					},
 					"createdAt": {
 						"type": "string"
@@ -21172,9 +21214,11 @@
 					"out_of_hours",
 					"same_store",
 					"repeat_visit",
-					"waiting_week"
+					"waiting_week",
+					"not_moving",
+					"follow_up"
 				],
-				"description": "`same_store`: another open job at the store already has someone on it, so that person can cover\nthis one instead of a second worker going to the same site.\n`repeat_visit`: the visit failed, the job needed another visit, or the job number carries the old\nsystem's repeat suffix (`1199_1`, `Painting_2`).\n`waiting_week`: open, nobody on it, and it came in more than a week ago.\n`out_of_hours`: the job is out of hours (its priority, or the email said \"(OOH)\"), so it goes first."
+				"description": "`same_store`: another open job at the store already has someone on it, so that person can cover\nthis one instead of a second worker going to the same site.\n`repeat_visit`: the visit failed, the job needed another visit, or the job number carries the old\nsystem's repeat suffix (`1199_1`, `Painting_2`).\n`waiting_week`: open, nobody on it, and it came in more than a week ago.\n`out_of_hours`: the job is out of hours (its priority, or the email said \"(OOH)\"), so it goes first.\n`not_moving`: a worker has the job but has not started it for as long as the stuck-job check waits.\n`follow_up`: the office flagged the job for follow-up."
 			},
 			"JobRegisterRow": {
 				"properties": {
@@ -21269,8 +21313,44 @@
 					"completedAt": {
 						"type": "string"
 					},
+					"assignedAt": {
+						"type": "string",
+						"description": "When the current worker was put on the job."
+					},
+					"pinnedAt": {
+						"type": "string",
+						"description": "Office pinned this job to the top of the working list."
+					},
+					"followUpAt": {
+						"type": "string",
+						"description": "Office flagged this job for follow-up."
+					},
 					"possibleRepeat": {
 						"type": "boolean"
+					},
+					"duplicateOf": {
+						"properties": {
+							"reference": {
+								"type": "string"
+							},
+							"id": {
+								"type": "string"
+							},
+							"kind": {
+								"type": "string",
+								"enum": [
+									"job",
+									"intake"
+								]
+							}
+						},
+						"required": [
+							"reference",
+							"id",
+							"kind"
+						],
+						"type": "object",
+						"description": "The other booking this waiting intake may repeat (same store + PO). Missing when that row is gone."
 					},
 					"workerName": {
 						"type": "string",
@@ -39796,6 +39876,91 @@
 				}
 			}
 		},
+		"/workflows/runs/{runId}/board-flags": {
+			"post": {
+				"operationId": "SetBoardFlags",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"properties": {
+												"followUpAt": {
+													"type": "string"
+												},
+												"pinnedAt": {
+													"type": "string"
+												},
+												"runId": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"runId"
+											],
+											"type": "object"
+										},
+										{
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"error"
+											],
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"description": "Pin or flag a field job on the working board. Office roles only. Never deletes the job.",
+				"tags": [
+					"Workflow Engine"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "runId",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"followUp": {
+										"type": "boolean"
+									},
+									"pinned": {
+										"type": "boolean"
+									}
+								},
+								"type": "object"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/workflows/runs/{runId}/client-invoice": {
 			"post": {
 				"operationId": "RecordClientInvoice",
@@ -50458,7 +50623,123 @@
 									"properties": {
 										"items": {
 											"items": {
-												"$ref": "#/components/schemas/JobIntakeRecord"
+												"anyOf": [
+													{
+														"$ref": "#/components/schemas/JobIntakeRecord"
+													},
+													{
+														"properties": {
+															"attachments": {
+																"items": {
+																	"properties": {
+																		"qrText": {
+																			"type": "string"
+																		},
+																		"createdAt": {
+																			"type": "string"
+																		},
+																		"sha256": {
+																			"type": "string"
+																		},
+																		"sizeBytes": {
+																			"type": "number",
+																			"format": "double"
+																		},
+																		"mediaType": {
+																			"type": "string"
+																		},
+																		"filename": {
+																			"type": "string"
+																		},
+																		"id": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"createdAt",
+																		"sha256",
+																		"sizeBytes",
+																		"mediaType",
+																		"filename",
+																		"id"
+																	],
+																	"type": "object"
+																},
+																"type": "array"
+															},
+															"updatedAt": {
+																"type": "string"
+															},
+															"createdAt": {
+																"type": "string"
+															},
+															"duplicateOf": {
+																"type": "string"
+															},
+															"assignmentAttempt": {
+																"type": "number",
+																"format": "double"
+															},
+															"workflowRunId": {
+																"type": "string"
+															},
+															"assignedTo": {
+																"type": "string"
+															},
+															"payload": {
+																"$ref": "#/components/schemas/Omit_JobIntakeInput.attachments_"
+															},
+															"status": {
+																"$ref": "#/components/schemas/JobIntakeStatus"
+															},
+															"createdBy": {
+																"type": "string"
+															},
+															"tenantId": {
+																"type": "string"
+															},
+															"id": {
+																"type": "string"
+															},
+															"duplicateTarget": {
+																"properties": {
+																	"reference": {
+																		"type": "string"
+																	},
+																	"id": {
+																		"type": "string"
+																	},
+																	"kind": {
+																		"type": "string",
+																		"enum": [
+																			"job",
+																			"intake"
+																		]
+																	}
+																},
+																"required": [
+																	"reference",
+																	"id",
+																	"kind"
+																],
+																"type": "object"
+															}
+														},
+														"required": [
+															"attachments",
+															"updatedAt",
+															"createdAt",
+															"assignmentAttempt",
+															"payload",
+															"status",
+															"createdBy",
+															"tenantId",
+															"id",
+															"duplicateTarget"
+														],
+														"type": "object"
+													}
+												]
 											},
 											"type": "array"
 										}

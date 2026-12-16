@@ -6359,6 +6359,7 @@ const models: TsoaRoute.Models = {
             "alreadySaved": {"dataType":"double","required":true},
             "skipped": {"dataType":"double","required":true},
             "failed": {"dataType":"double","required":true},
+            "completionEmails": {"dataType":"double","required":true},
             "error": {"dataType":"string"},
         },
         "additionalProperties": false,
@@ -6507,6 +6508,9 @@ const models: TsoaRoute.Models = {
             "step": {"dataType":"string"},
             "callOut": {"dataType":"boolean","required":true},
             "assigneeId": {"dataType":"string"},
+            "assignedAt": {"dataType":"string"},
+            "pinnedAt": {"dataType":"string"},
+            "followUpAt": {"dataType":"string"},
             "vanId": {"dataType":"string"},
             "vehicle": {"dataType":"string"},
             "source": {"ref":"FieldJobSource","required":true},
@@ -6539,6 +6543,7 @@ const models: TsoaRoute.Models = {
             "priority": {"ref":"FieldJobPriority"},
             "source": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["manual"]},{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["import"]}],"required":true},
             "duplicateOf": {"dataType":"string"},
+            "duplicateTarget": {"dataType":"nestedObjectLiteral","nestedProperties":{"reference":{"dataType":"string","required":true},"id":{"dataType":"string","required":true},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["job"]},{"dataType":"enum","enums":["intake"]}],"required":true}}},
             "createdAt": {"dataType":"string","required":true},
             "clientName": {"dataType":"string"},
             "location": {"dataType":"string"},
@@ -7052,7 +7057,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "JobMark": {
         "dataType": "refAlias",
-        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["out_of_hours"]},{"dataType":"enum","enums":["same_store"]},{"dataType":"enum","enums":["repeat_visit"]},{"dataType":"enum","enums":["waiting_week"]}],"validators":{}},
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["out_of_hours"]},{"dataType":"enum","enums":["same_store"]},{"dataType":"enum","enums":["repeat_visit"]},{"dataType":"enum","enums":["waiting_week"]},{"dataType":"enum","enums":["not_moving"]},{"dataType":"enum","enums":["follow_up"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "JobRegisterRow": {
@@ -7083,7 +7088,11 @@ const models: TsoaRoute.Models = {
             "currency": {"dataType":"string"},
             "createdAt": {"dataType":"string","required":true},
             "completedAt": {"dataType":"string"},
+            "assignedAt": {"dataType":"string"},
+            "pinnedAt": {"dataType":"string"},
+            "followUpAt": {"dataType":"string"},
             "possibleRepeat": {"dataType":"boolean"},
+            "duplicateOf": {"dataType":"nestedObjectLiteral","nestedProperties":{"reference":{"dataType":"string","required":true},"id":{"dataType":"string","required":true},"kind":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["job"]},{"dataType":"enum","enums":["intake"]}],"required":true}}},
             "workerName": {"dataType":"string"},
             "returnVisit": {"dataType":"boolean"},
             "details": {"ref":"ImportedJobDetails"},
@@ -19893,6 +19902,44 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'archiveRuns',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWorkflowController_setBoardFlags: Record<string, TsoaRoute.ParameterSchema> = {
+                runId: {"in":"path","name":"runId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"followUp":{"dataType":"boolean"},"pinned":{"dataType":"boolean"}}},
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+        };
+        app.post('/workflows/runs/:runId/board-flags',
+            authenticateMiddleware([{"jwt":["tenant"]}]),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController)),
+            ...(fetchMiddlewares<RequestHandler>(WorkflowController.prototype.setBoardFlags)),
+
+            async function WorkflowController_setBoardFlags(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWorkflowController_setBoardFlags, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WorkflowController>(WorkflowController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setBoardFlags',
                 controller,
                 response,
                 next,

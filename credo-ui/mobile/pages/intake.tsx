@@ -258,6 +258,7 @@ export default function IntakePage() {
                 members={members}
                 notify={notify}
                 refreshKey={refreshKey}
+                onOpenJob={(runId) => void router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}`)}
                 onStarted={(runId) => void router.push(`/finance?tab=field&runId=${encodeURIComponent(runId)}`)}
               />
             </Box>

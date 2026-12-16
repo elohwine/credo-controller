@@ -78,6 +78,8 @@ import {
   type FieldJobCategory as JobCategory,
 } from '../../../../src/config/fieldJobCategory'
 import { IncomingJobs } from '../../../shared/operations/IncomingJobs'
+import { JobsOfficeMenu } from '../../../shared/operations/JobsOfficeMenu'
+import { JobBoardRowActions } from '../../../shared/operations/JobBoardRowActions'
 import { JOB_WAITING_FLAG_DAYS, jobWaitingDays } from '../../../shared/operations/operationsApi'
 import { JobMarkBadges } from '../../../shared/operations/JobMarkBadges'
 import {
@@ -285,6 +287,7 @@ export default function JobCardsBoard() {
   const [limit, setLimit] = useState(PAGE)
   const [hasMore, setHasMore] = useState(false)
   const [canCreate, setCanCreate] = useState(false)
+  const [mailSyncing, setMailSyncing] = useState(false)
   const [memberNames, setMemberNames] = useState<Record<string, string>>({})
   const [teamMembers, setTeamMembers] = useState<
     Array<{ userId: string; role: string; displayName?: string; phone?: string; status?: string; invitePending?: boolean }>
@@ -749,6 +752,10 @@ export default function JobCardsBoard() {
           .join(' ')
           .toLowerCase()
         return hay.includes(words)
+    }).sort((a, b) => {
+      const ap = String((a.output || {}).pinnedAt || '')
+      const bp = String((b.output || {}).pinnedAt || '')
+      return Number(Boolean(bp)) - Number(Boolean(ap)) || bp.localeCompare(ap)
     })
   const activeBoardJobs = jobs.filter((job) => !fieldJobArchived(job))
   const categoryCounts = activeBoardJobs.reduce<Record<BoardCategory, number>>(
@@ -893,6 +900,25 @@ export default function JobCardsBoard() {
         notify(error instanceof Error ? error.message : 'Could not update selected jobs.', 'error')
       } finally {
         setBulkBusy(false)
+      }
+    }
+    const syncJobsMailbox = async () => {
+      if (!operations) return
+      setMailSyncing(true)
+      try {
+        const result = await operations.mailSync()
+        const completions = Number(result.completionEmails || 0)
+        notify(
+          completions > 0
+            ? `Synced jobs. ${completions} attendance report${completions === 1 ? '' : 's'} matched.`
+            : 'Synced jobs.',
+          'success',
+        )
+        await fetchJobs({ quiet: true })
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not sync the jobs mailbox.', 'error')
+      } finally {
+        setMailSyncing(false)
       }
     }
     const jobColumns: Array<DataColumn<JobCard>> = [
@@ -1121,6 +1147,52 @@ export default function JobCardsBoard() {
                             New job
                         </Button>
                     )}
+                    <JobsOfficeMenu
+                      surface="portal"
+                      role={String(readActiveOrganization()?.role || '')}
+                      syncing={mailSyncing}
+                      onSync={() => void syncJobsMailbox()}
+                      onMailbox={() => {
+                        const el = document.querySelector('[data-tour="jobs-mailbox"]')
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }}
+                      onStores={() => void router.push('/operations')}
+                      onNewQuote={() => void router.push('/finance?tab=ar&create=1')}
+                      onExport={
+                        operations
+                          ? () => {
+                              void operations
+                                .exportJobs({})
+                                .then((csv) => {
+                                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+                                  const url = URL.createObjectURL(blob)
+                                  const link = document.createElement('a')
+                                  link.href = url
+                                  link.download = `jobs-${new Date().toISOString().slice(0, 10)}.csv`
+                                  link.click()
+                                  URL.revokeObjectURL(url)
+                                })
+                                .catch((error) =>
+                                  notify(error instanceof Error ? error.message : 'Could not export the jobs', 'error'),
+                                )
+                            }
+                          : undefined
+                      }
+                      onArchived={() => {
+                        setStatusFilter('archived')
+                        setLimit((current) => Math.max(current, 1000))
+                        void router.replace({ pathname: router.pathname, query: { ...router.query, status: 'archived' } }, undefined, {
+                          shallow: true,
+                        })
+                      }}
+                      onCancelled={() => {
+                        setStatusFilter('cancelled')
+                        setLimit((current) => Math.max(current, 1000))
+                        void router.replace({ pathname: router.pathname, query: { ...router.query, status: 'cancelled' } }, undefined, {
+                          shallow: true,
+                        })
+                      }}
+                    />
                 </Group>
             </Group>
 
@@ -1211,6 +1283,7 @@ export default function JobCardsBoard() {
                         surface="portal"
                         members={teamMembers}
                         notify={notify}
+                        onOpenJob={(runId) => void openJobById(runId)}
                         onStarted={() => setTimeout(fetchJobs, 800)}
                         onMailRead={() => void fetchJobs({ quiet: true })}
                     />
@@ -1423,6 +1496,20 @@ export default function JobCardsBoard() {
                                     </Group>
                                     {statusBadge(job)}
                                 </Group>
+                                {canCreate && operations && (
+                                  <Box mb="xs" onClick={(event) => event.stopPropagation()}>
+                                    <JobBoardRowActions
+                                      runId={String(job.id)}
+                                      surface="portal"
+                                      api={operations}
+                                      pinned={Boolean(state.pinnedAt)}
+                                      followUp={Boolean(state.followUpAt)}
+                                      archived={fieldJobArchived(job)}
+                                      notify={notify}
+                                      onChanged={() => void fetchJobs({ quiet: true })}
+                                    />
+                                  </Box>
+                                )}
                                 <Group gap={6} mb="xs" wrap="nowrap">
                                   <IconUser size={14} color="var(--mantine-color-dimmed)" />
                                   <Text size="sm" fw={500} lineClamp={1}>
@@ -1533,6 +1620,7 @@ export default function JobCardsBoard() {
                     onRefresh={fetchJobs}
                     filesLoading={filesLoading}
                     initialTab={String(router.query.stage || '') === 'receipts' ? 'receipts' : 'details'}
+                    onOpenRelatedJob={(runId) => void openJobById(runId)}
                 />
             )}
         </Box>

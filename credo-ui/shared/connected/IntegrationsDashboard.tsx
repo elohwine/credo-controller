@@ -491,13 +491,26 @@ export function IntegrationsDashboard({
                 ]
               : []),
             button(
-              'Read now',
+              'Sync jobs',
               () =>
                 void run(
                   'mail',
                   async () => {
                     const done = await ops.mailSync()
-                    notify(done.error ? done.error : `${done.imported} new from email.`, done.error ? 'error' : 'success')
+                    if (done.error) {
+                      notify(done.error, 'error')
+                    } else {
+                      const parts: string[] = []
+                      if (done.imported) parts.push(`${done.imported} new from email`)
+                      if (done.completionEmails) {
+                        parts.push(
+                          done.completionEmails === 1
+                            ? '1 completion email matched'
+                            : `${done.completionEmails} completion emails matched`,
+                        )
+                      }
+                      notify(parts.length ? `${parts.join('; ')}.` : 'Mailbox read. Nothing new to match.', 'success')
+                    }
                     await load()
                   },
                   'The mailbox could not be read.',

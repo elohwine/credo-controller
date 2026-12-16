@@ -281,9 +281,11 @@ import { FailedVisitPanel } from '../../shared/operations/FailedVisitPanel'
 import { JobAssignSection, UNASSIGN_JOB_WORKER } from '../../shared/operations/JobAssignSection'
 import { JobBrief, jobNeedOf, materialsNotConfirmed } from '../../shared/operations/JobBrief'
 import { EarlierVisits, LastFailedVisitHint } from '../../shared/operations/EarlierVisits'
+import { JobRelatedPanel } from '../../shared/operations/JobRelatedPanel'
 import { SiteGoingThere } from '../../shared/operations/SiteGoingThere'
 import { readClockLocation } from '../../shared/location'
 import { JobBoard } from '../../shared/operations/JobBoard'
+import { JobsOfficeMenu } from '../../shared/operations/JobsOfficeMenu'
 import { ImportedJobDetails } from '../../shared/operations/ImportedJobDetails'
 import { JobOnSite } from '../../shared/operations/JobOnSite'
 import { JobActivityLog } from '../../shared/operations/JobActivityLog'
@@ -663,6 +665,7 @@ function JobEvidenceTabs({
   emails,
   canNote,
   closeStep,
+  onOpenRelatedJob,
 }: {
   run: any
   /** The top close action and inline sign-off body; a function gets the PO PDF and presentation mode. */
@@ -679,6 +682,8 @@ function JobEvidenceTabs({
   detailsOnly?: boolean
   operations?: OperationsApi | null
   notify?: (message: string, tone: 'success' | 'error' | 'info') => void
+  /** Open another job from Related at this store / earlier visits (office). */
+  onOpenRelatedJob?: (runId: string) => void
   /** An emailed job: the original email under Details, the whole conversation under History. */
   emails?: {
     intakeId?: string
@@ -708,6 +713,9 @@ function JobEvidenceTabs({
   const [archiving, setArchiving] = useState(false)
   /** Soft device point for Going-there distance on the open job. */
   const [goingFix, setGoingFix] = useState<{ lat: number; lng: number } | null | undefined>(undefined)
+  const [sameStoreWith, setSameStoreWith] = useState<
+    { id: string; reference: string; workerName?: string; assigneeId?: string } | undefined
+  >(undefined)
   const jobSite = String(jobInput.location || '').trim()
   const jobOpen = !['completed', 'cancelled'].includes(String(run?.status || '').toLowerCase())
   useEffect(() => {
@@ -725,6 +733,42 @@ function JobEvidenceTabs({
       cancelled = true
     }
   }, [jobOpen, jobSite, run?.id])
+  useEffect(() => {
+    if (!canNote || !operations || !run?.id) {
+      setSameStoreWith(undefined)
+      return
+    }
+    const store = String(jobInput.storeNumber || '').trim()
+    if (!store) {
+      setSameStoreWith(undefined)
+      return
+    }
+    const names = Object.fromEntries(
+      orgMembers.map((member) => [
+        member.userId,
+        member.displayName && !/^(organization owner|team member)$/i.test(member.displayName)
+          ? member.displayName
+          : member.phone || 'Team member',
+      ]),
+    )
+    let cancelled = false
+    operations
+      .jobs({ storeNumber: store })
+      .then((page) => {
+        if (cancelled) return
+        const row = (page.items || []).find((item) => item.id === String(run.id) && item.kind === 'job')
+        const peer = row?.sameStoreWith
+        setSameStoreWith(
+          peer
+            ? { ...peer, workerName: peer.assigneeId ? names[peer.assigneeId] : undefined }
+            : undefined,
+        )
+      })
+      .catch(() => !cancelled && setSameStoreWith(undefined))
+    return () => {
+      cancelled = true
+    }
+  }, [canNote, operations, run?.id, jobInput.storeNumber, orgMembers])
   const isArchived = fieldJobArchived(run || {})
   const handleArchiveToggle = async () => {
     if (!run?.id || !operations || !notify) return
@@ -904,7 +948,17 @@ function JobEvidenceTabs({
                 fullWidth
               />
             )}
-            <LastFailedVisitHint api={operations || null} job={run} />
+            {canNote ? (
+              <JobRelatedPanel
+                api={operations || null}
+                surface="phone"
+                job={run}
+                sameStoreWith={sameStoreWith}
+                onOpenJob={onOpenRelatedJob}
+              />
+            ) : (
+              <LastFailedVisitHint api={operations || null} job={run} />
+            )}
             {canNote && operations && notify && run?.id && (
               <Group justify="space-between" align="center">
                 {isArchived ? (
@@ -1064,7 +1118,14 @@ function JobEvidenceTabs({
               jobId={String(run.id)}
               canEdit={Boolean(canNote)}
               canRequest={!detailsOnly && !['completed', 'cancelled', 'failed'].includes(String(run?.status || '').toLowerCase())}
-              earlier={<EarlierVisits api={operations || null} job={run} surface="phone" />}
+              earlier={
+                <EarlierVisits
+                  api={operations || null}
+                  job={run}
+                  surface="phone"
+                  onOpenJob={canNote ? onOpenRelatedJob : undefined}
+                />
+              }
               onChanged={() => void onRefresh()}
               onRequestMaterials={() => {
                 setTab('details')
@@ -2369,6 +2430,26 @@ export default function FinancePage() {
   const [fieldView, setFieldView] = useState<'jobs' | 'calendar' | 'reports'>('jobs')
   const [fieldRunsLimit, setFieldRunsLimit] = useState(50)
   const { api: phoneOperations, notify: phoneNotify } = usePhoneOperations()
+  const [jobsMailSyncing, setJobsMailSyncing] = useState(false)
+  const syncJobsMailboxPhone = async () => {
+    if (!phoneOperations) return
+    setJobsMailSyncing(true)
+    try {
+      const result = await phoneOperations.mailSync()
+      const completions = Number(result.completionEmails || 0)
+      phoneNotify(
+        completions > 0
+          ? `Synced jobs. ${completions} attendance report${completions === 1 ? '' : 's'} matched.`
+          : 'Synced jobs.',
+        'success',
+      )
+      await fetchFieldRuns()
+    } catch (error) {
+      phoneNotify(error instanceof Error ? error.message : 'Could not sync the jobs mailbox.', 'error')
+    } finally {
+      setJobsMailSyncing(false)
+    }
+  }
   const jobChoices = useJobChoices(getTaskPass() ? null : phoneOperations, {
     branches: FIELD_BRANCH_OPTIONS,
     problemTypes: FIELD_PROBLEM_TYPES,
@@ -6775,6 +6856,47 @@ export default function FinancePage() {
                     New job
                   </Button>
                 )}
+                <JobsOfficeMenu
+                  surface="phone"
+                  role={String(getOrgRoleClaim() || '')}
+                  syncing={jobsMailSyncing}
+                  onSync={() => void syncJobsMailboxPhone()}
+                  onMailbox={() => void router.push('/intake')}
+                  onStores={() => void router.push('/registers')}
+                  onNewQuote={() => {
+                    setArea('money')
+                    setTab('ar')
+                    setShowCreate(true)
+                  }}
+                  onExport={
+                    phoneOperations
+                      ? () => {
+                          void phoneOperations
+                            .exportJobs({})
+                            .then((csv) => {
+                              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+                              const url = URL.createObjectURL(blob)
+                              const link = document.createElement('a')
+                              link.href = url
+                              link.download = `jobs-${new Date().toISOString().slice(0, 10)}.csv`
+                              link.click()
+                              URL.revokeObjectURL(url)
+                            })
+                            .catch((error) =>
+                              phoneNotify(error instanceof Error ? error.message : 'Could not export the jobs', 'error'),
+                            )
+                        }
+                      : undefined
+                  }
+                  onArchived={() => {
+                    setFieldView('jobs')
+                    setFieldStatus('archived')
+                  }}
+                  onCancelled={() => {
+                    setFieldView('jobs')
+                    setFieldStatus('cancelled')
+                  }}
+                />
                 <StepHelp
                   title="Jobs"
                   points={[
@@ -10148,6 +10270,7 @@ export default function FinancePage() {
                         operations={phoneOperations}
                         notify={phoneNotify}
                         canNote={seesJobOffice(myRole)}
+                        onOpenRelatedJob={(runId) => void openFieldRunDetails(runId)}
                         emails={
                           fieldJobSourceOf(input) === 'email'
                             ? {

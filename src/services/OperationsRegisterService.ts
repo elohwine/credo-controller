@@ -84,6 +84,12 @@ export interface JobSummary {
   step?: string
   callOut: boolean
   assigneeId?: string
+  /** When the current worker was put on the job. */
+  assignedAt?: string
+  /** Office pinned this job to the top of the working list. */
+  pinnedAt?: string
+  /** Office flagged this job for follow-up. */
+  followUpAt?: string
   vanId?: string
   vehicle?: string
   /** Email, added by the office, or booked by the client. */
@@ -133,6 +139,8 @@ export interface PendingIntakeSummary {
   priority?: FieldJobPriority
   source: 'manual' | 'email' | 'import'
   duplicateOf?: string
+  /** Resolved other booking for Open job (same store + PO). */
+  duplicateTarget?: { kind: 'job' | 'intake'; id: string; reference: string }
   createdAt: string
   clientName?: string
   location?: string
@@ -427,6 +435,11 @@ export class OperationsRegisterService {
         ...(fieldJobStep(run) ? { step: fieldJobStep(run) } : {}),
         callOut: fieldJobUrgent(run),
         assigneeId: fieldJobAssigneeId(run) || undefined,
+        ...(clean(run.output?.assignment?.assignedAt, 40)
+          ? { assignedAt: clean(run.output.assignment.assignedAt, 40) }
+          : {}),
+        ...(clean(run.output?.pinnedAt, 40) ? { pinnedAt: clean(run.output.pinnedAt, 40) } : {}),
+        ...(clean(run.output?.followUpAt, 40) ? { followUpAt: clean(run.output.followUpAt, 40) } : {}),
         vanId: vanId || undefined,
         vehicle: (vanId && vans.get(vanId)?.registration) || clean(input.vehicleReference, 120) || undefined,
         source: fieldJobSourceOf(input),
@@ -536,6 +549,7 @@ export class OperationsRegisterService {
     }>
     return rows.map((row) => {
       const payload = parse(row.payloadJson) || {}
+      const duplicateTarget = this.resolveDuplicateTarget(orgTenantId, row.duplicateOf)
       return {
         id: row.id,
         reference: clean(payload.reference || row.id, 120),
@@ -545,6 +559,7 @@ export class OperationsRegisterService {
         emailSubject: payload.sourceType === 'email' ? emailSubjectLine(clean(payload.sourceSubject, 300)) || undefined : undefined,
         source: payload.sourceType === 'email' ? 'email' : payload.sourceType === 'import' ? 'import' : 'manual',
         duplicateOf: row.duplicateOf || undefined,
+        ...(duplicateTarget ? { duplicateTarget } : {}),
         createdAt: row.createdAt,
         storeNumber: normalizeStoreNumber(payload.storeNumber) || undefined,
         branch: clean(payload.branch || payload.importedDetails?.branch, 100) || undefined,
@@ -1678,6 +1693,27 @@ export class OperationsRegisterService {
       | { id: string; reference?: string }
       | undefined
     return intake ? { kind: 'intake', id: intake.id, reference: intake.reference || intake.id } : undefined
+  }
+
+  /**
+   * The job or waiting intake an intake was flagged against (`duplicate_of`). Gone rows
+   * return nothing so the UI drops the Possible repeat link.
+   */
+  public resolveDuplicateTarget(
+    orgTenantId: string,
+    duplicateOf?: string | null,
+  ): { kind: 'job' | 'intake'; id: string; reference: string } | undefined {
+    const id = String(duplicateOf || '').trim()
+    if (!id) return undefined
+    const job = this.listJobs(orgTenantId).find((item) => item.runId === id)
+    if (job) return { kind: 'job', id: job.runId, reference: job.reference }
+    const intake = this.db
+      .prepare(
+        `SELECT id, json_extract(payload_json, '$.reference') AS reference FROM job_intakes
+          WHERE tenant_id = ? AND id = ?`,
+      )
+      .get(orgTenantId, id) as { id: string; reference?: string } | undefined
+    return intake ? { kind: 'intake', id: intake.id, reference: String(intake.reference || intake.id) } : undefined
   }
 }
 
