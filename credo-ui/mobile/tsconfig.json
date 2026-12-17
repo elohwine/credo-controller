@@ -37,6 +37,9 @@
       "@mantine/core": [
         "./node_modules/@mantine/core"
       ],
+      "@mantine/notifications": [
+        "./node_modules/@mantine/notifications"
+      ],
       "@tabler/icons-react": [
         "./node_modules/@tabler/icons-react"
       ],

@@ -57,7 +57,7 @@ describe('Verified device protocol', () => {
     ;({ deviceTrustService: trust } = await import('../DeviceTrustService'))
     db = new Database(':memory:')
     db.exec(`
-      CREATE TABLE ssi_users (id TEXT PRIMARY KEY, tenant_id TEXT, did TEXT, pin_hash TEXT, updated_at TEXT);
+      CREATE TABLE ssi_users (id TEXT PRIMARY KEY, tenant_id TEXT, did TEXT, pin_hash TEXT, updated_at TEXT, merged_into TEXT);
       CREATE TABLE org_proof_vc_policies (id TEXT);
       CREATE TABLE ssi_login_challenges (nonce TEXT PRIMARY KEY, tenant_id TEXT, expires_at TEXT, created_at TEXT);
     `)
@@ -79,6 +79,10 @@ describe('Verified device protocol', () => {
         sessionForTrustedDevice,
         secondFactorWallet,
         completeLoginSecondFactor: completeSecondFactor,
+        noteLoginSecondFactorDevice: (id: string, tenantId: string) => {
+          completeSecondFactor(id, tenantId)
+          return { complete: true, mustChangePin: false, needsCard: false }
+        },
       } as never,
     )
   })
@@ -167,6 +171,40 @@ describe('Verified device protocol', () => {
         secondFactorChallengeToken: 'wrong',
       }),
     ).toThrow('This sign-in step is unavailable or has expired. Start again.')
+  })
+
+  it('accepts pin_second_factor_card as a device-login purpose for Card Guard', () => {
+    expect(() =>
+      service.start({
+        deviceKeyId: 'verified-key',
+        purpose: 'pin_second_factor_card',
+        secondFactorChallengeId: 'pin-factor',
+        secondFactorChallengeToken: 'factor-secret',
+      }),
+    ).not.toThrow()
+  })
+
+  it('returns needsCard for Card Guard after the device factor when the card is still required', async () => {
+    const noteDevice = jest.fn(() => ({ complete: false, mustChangePin: false, needsCard: true }))
+    const cardService = new (await import('../DeviceLoginService')).DeviceLoginService(
+      {} as never,
+      {
+        pinDigest: (pin: string) => `digest:${pin}`,
+        sessionForTrustedDevice,
+        secondFactorWallet,
+        noteLoginSecondFactorDevice: noteDevice,
+      } as never,
+    )
+    const challenge = cardService.start({
+      deviceKeyId: 'verified-key',
+      purpose: 'pin_second_factor',
+      secondFactorChallengeId: 'pin-factor',
+      secondFactorChallengeToken: 'factor-secret',
+    })
+    await expect(
+      cardService.finish(request, { challengeId: challenge.challengeId, signature: signature(challenge) }),
+    ).resolves.toMatchObject({ tenantId: 'wallet-a', needsCard: true, mustChangePin: false })
+    expect(noteDevice).toHaveBeenCalledWith('pin-factor', 'wallet-a')
   })
   it('gives unknown device selectors the same non-identifying challenge shape', async () => {
     const known = start()

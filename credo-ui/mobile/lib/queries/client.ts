@@ -7,8 +7,10 @@ import { createQueryCacheStorage } from './persister'
  * Bump when the shape of saved answers changes, so old saved copies are dropped. v2: Home gained
  * `completedItems` and `unreadInboxRows`; a copy saved before them crashed the Home screen on open.
  * Home also fills any missing field from its empty snapshot, so a later missing field cannot crash it.
+ * v3: drop caches written under the dual QueryClient build (1.0.110) after the single-copy fix.
+ * v4: field runs query is `{ rows, hasMore }` (Show more uses the raw API page length).
  */
-export const QUERY_CACHE_BUSTER = 'credentis-query-v2'
+export const QUERY_CACHE_BUSTER = 'credentis-query-v4'
 export const QUERY_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 
 function httpStatus(error: unknown): number {

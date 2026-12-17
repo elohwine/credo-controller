@@ -44,6 +44,8 @@ export type PartnerVerificationResult =
       subject: string
       claims: Record<string, unknown>
       verifiedAt: string
+      /** Credentis Guard assurance receipt for the partner. */
+      assurance?: { level: string; factors: string[]; deviceKeyHash?: string }
     }
   | { status: 'failed'; reasonCode: Exclude<PartnerVerificationReason, 'verified'> }
 
@@ -188,9 +190,14 @@ export class PartnerVerificationService {
     }
 
     let identity: Awaited<ReturnType<SSIAuthService['verifiedPlatformIdentity']>>
+    let deviceKeyId: string | undefined
     try {
       identity = await this.ssiAuthService.verifiedPlatformIdentity(presentation)
-      requireDeviceLoginApproval(verificationId, identity.tenantId, devicePolicyHash(client.policy))
+      deviceKeyId = requireDeviceLoginApproval(
+        verificationId,
+        identity.tenantId,
+        devicePolicyHash(client.policy),
+      ).deviceKeyId
     } catch (error) {
       const reasonCode = error instanceof PlatformIdentityError ? error.code : 'presenter_not_account_holder'
       return this.finish(client, verificationId, { status: 'failed', reasonCode })
@@ -212,12 +219,21 @@ export class PartnerVerificationService {
       claims.org_role = String(membership.role || 'member')
     }
 
+    const { credentisGuardService } = await import('../CredentisGuardService')
+    const required = credentisGuardService.requiredLevelForUser(identity.user.id)
+    const assurance = credentisGuardService.assurance({
+      level: required === 'G1' ? 'G2' : required,
+      factors: ['card', 'device'],
+      deviceKeyId,
+    })
+
     return this.finish(client, verificationId, {
       status: 'verified',
       reasonCode: 'verified',
       subject: PartnerVerificationService.pairwiseSubject(client.subjectSalt, identity.user.id),
       claims,
       verifiedAt: new Date().toISOString(),
+      assurance,
     })
   }
 

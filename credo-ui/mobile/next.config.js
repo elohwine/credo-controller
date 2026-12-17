@@ -16,7 +16,22 @@ const nextConfig = {
     const path = require('path')
     // Shared screens live outside this app, so their imports resolve here.
     config.resolve.modules = [path.resolve(__dirname, 'node_modules'), ...(config.resolve.modules || [])]
+    // One copy of React and TanStack Query for pages + shared screens. Two copies mean the
+    // PersistQueryClientProvider in _app and useQuery on Home/Jobs share no context, and the
+    // phone shows "Application error… loading localhost" after sign-in (Capgo 1.0.110).
     config.resolve.alias.react = path.dirname(require.resolve('react/package.json'))
+    config.resolve.alias['@tanstack/react-query'] = path.dirname(
+      require.resolve('@tanstack/react-query/package.json')
+    )
+    config.resolve.alias['@tanstack/query-core'] = path.dirname(
+      require.resolve('@tanstack/query-core/package.json')
+    )
+    config.resolve.alias['@tanstack/react-query-persist-client'] = path.dirname(
+      require.resolve('@tanstack/react-query-persist-client/package.json')
+    )
+    config.resolve.alias['@tanstack/query-async-storage-persister'] = path.dirname(
+      require.resolve('@tanstack/query-async-storage-persister/package.json')
+    )
     if (isServer) {
       // One Mantine for the page and the shared screens, or the theme provider is not found.
       config.externals = [

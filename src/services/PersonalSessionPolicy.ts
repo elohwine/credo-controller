@@ -37,9 +37,24 @@ export function assertPersonalSessionActive(claims: JwtPayload): void {
 }
 
 export const PIN_CHANGE_REQUIRED = 'pin_change_required'
+export const GUARD_REENROL_REQUIRED = 'guard_reenrol_required'
 
 /** The only routes a session may use while its temporary PIN still has to be replaced. */
 const PIN_CHANGE_ROUTES = ['/api/wallet/auth/pin/change', '/api/wallet/auth/security-status']
+
+/**
+ * After Credentis Guard lost-phone OTP: enrol Device Guard before the rest of the app opens.
+ * Cleared automatically once a login device is enrolled again.
+ */
+const GUARD_REENROL_ROUTES = [
+  '/api/wallet/auth/pin/change',
+  '/api/wallet/auth/security-status',
+  '/api/wallet/auth/device-enrollment',
+  '/api/wallet/device-keys',
+  '/api/wallet/device-keys/challenge',
+  '/api/ssi/auth/session',
+  '/api/wallet/auth/session',
+]
 
 /**
  * Someone else chose this account's PIN (a temporary PIN from an owner or admin). Until the
@@ -57,6 +72,33 @@ export function assertPinChangeNotPending(claims: JwtPayload, path: string): voi
     .replace(/\/+$/, '')
   if (PIN_CHANGE_ROUTES.includes(route)) return
   throw new StatusException('Choose your own PIN to continue.', 403, PIN_CHANGE_REQUIRED)
+}
+
+/**
+ * Lost-phone recovery session: only Sign-in and security (and device enrol) until Device Guard
+ * is on again. Matches the Credentis Guard recover-access playbook.
+ */
+export function assertGuardReenrolNotPending(claims: JwtPayload, path: string): void {
+  if (claims.guardReenrol !== true) return
+  const tenantId = typeof claims.tenantId === 'string' ? claims.tenantId : undefined
+  if (!tenantId) return
+  const enrolled = DatabaseManager.getDatabase()
+    .prepare(
+      `SELECT 1 AS ok FROM device_keys
+        WHERE wallet_tenant_id = ? AND key_usage = 'login' AND revoked_at IS NULL AND verified_at IS NOT NULL
+        LIMIT 1`,
+    )
+    .get(tenantId) as { ok: number } | undefined
+  if (enrolled) return
+  const route = String(path || '')
+    .split('?')[0]
+    .replace(/\/+$/, '')
+  if (GUARD_REENROL_ROUTES.includes(route) || route.startsWith('/api/wallet/device-keys/')) return
+  throw new StatusException(
+    'Turn on Device Guard in Sign-in and security before continuing.',
+    403,
+    GUARD_REENROL_REQUIRED,
+  )
 }
 
 export function devicePolicyHash(policy: { releaseClaims: string[]; audience: string }): string {

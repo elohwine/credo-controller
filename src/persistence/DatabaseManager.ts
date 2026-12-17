@@ -246,6 +246,7 @@ export class DatabaseManager {
       { version: 182, file: '182_file_offload_queue.sql', name: 'file_offload_queue' },
       { version: 183, file: '183_job_loading_indexes.sql', name: 'job_loading_indexes' },
       { version: 184, file: '184_intake_files_in_store.sql', name: 'intake_files_in_store' },
+      { version: 185, file: '185_credentis_guard.sql', name: 'credentis_guard' },
     ]
 
     for (const migration of migrationFiles) {

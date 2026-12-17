@@ -240,6 +240,57 @@ export function isFieldJobRun(job: FieldJobRunLike & { workflowId?: string; work
   return workflowId.includes('field') || workflowId.includes('fept') || FIELD_JOB_STAGES.has(stage)
 }
 
+/**
+ * Needs attention on the Jobs list: on the attention register, category failed, or disputed/failed stage.
+ * Portal Status "Needs attention", the phone chip, and Home `?status=failed` all use this.
+ */
+export function jobNeedsAttention(
+  job: FieldJobRunLike & { id?: string; status?: string },
+  attentionIds?: ReadonlySet<string> | ReadonlyMap<string, unknown> | null,
+): boolean {
+  const id = String(job?.id || '').trim()
+  if (id && attentionIds) {
+    if (attentionIds instanceof Map ? attentionIds.has(id) : attentionIds.has(id)) return true
+  }
+  if (fieldJobCategory(job) === 'failed') return true
+  const stage = String(job?.output?.workflowStage || job?.status || '').toLowerCase()
+  return stage === 'failed' || stage === 'disputed'
+}
+
+/** Text haystack for the Jobs list search box (portal and phone). */
+export function jobsListSearchHaystack(job: FieldJobRunLike, assigneeName?: string | null): string {
+  const input = fieldJobInput(job)
+  const jobNumber = String(input.reference || input.poNumber || '')
+    .trim()
+    .toUpperCase()
+  return [
+    jobNumber,
+    input.storeNumber,
+    input.clientName,
+    input.location,
+    input.description,
+    input.poNumber,
+    input.reference,
+    assigneeName,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+}
+
+/** True when the Jobs search box matches this job. */
+export function jobsListMatchesSearch(
+  job: FieldJobRunLike,
+  query: string,
+  assigneeName?: string | null,
+): boolean {
+  const words = String(query || '')
+    .trim()
+    .toLowerCase()
+  if (!words) return true
+  return jobsListSearchHaystack(job, assigneeName).includes(words)
+}
+
 /** Explicit priority takes precedence over the legacy call-out flag. */
 export function fieldJobUrgent(job: FieldJobRunLike): boolean {
   const input = fieldJobInput(job)

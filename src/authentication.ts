@@ -19,7 +19,11 @@ import {
   ORG_TASK_SCOPE_MESSAGE,
   taskRouteAllowed,
 } from './services/OrgContextPolicy'
-import { assertPersonalSessionActive, assertPinChangeNotPending } from './services/PersonalSessionPolicy'
+import {
+  assertGuardReenrolNotPending,
+  assertPersonalSessionActive,
+  assertPinChangeNotPending,
+} from './services/PersonalSessionPolicy'
 import { TsLogger } from './utils/logger'
 import { readsWithoutWallet } from './utils/walletlessReads'
 
@@ -127,6 +131,7 @@ export async function expressAuthentication(request: Request, securityName: stri
 
     try {
       assertPinChangeNotPending(decodedToken, request.originalUrl || request.url)
+      assertGuardReenrolNotPending(decodedToken, request.originalUrl || request.url)
     } catch (error) {
       return Promise.reject(error)
     }

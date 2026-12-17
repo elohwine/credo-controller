@@ -177,3 +177,14 @@ Delete the `-wal` and `-shm` files next to each restored database before startin
 2026-12-11 (later) — Phone screens 1.0.99 are published with `MIN_NATIVE_VERSION_CODE=56`, so phones on Android 1.0.55 (56), 1.0.58 (59) and 1.0.59 (60) take them by themselves on open. An earlier 1.0.97 publish used the default minimum (60) and was replaced the same day; do not leave that default when publishing screens. Commit `c13ad9e7` (practice job and tour name the on-site check once) is live on the API and the portal.
 
 2026-12-12 — Commit `cf833fb0` (soft clock-in, Free/near Who goes out, worker Going-there distance) is live on both services (API `dep-dcei79ojo6nc73c2r2ig`, portal `dep-dcei79ojo6nc73c2r2dg`). Phone screens 1.0.107 are published with `WEB_ONLY=1` and `MIN_NATIVE_VERSION_CODE=56`, so phones on Android 1.0.55 (56) and later take them on open with no install click. Native 1.0.59 (60) stays optional (`native.required` false).
+
+2026-12-17 — Phone screens **1.0.111** (`WEB_ONLY=1`, `MIN_NATIVE_VERSION_CODE=56`) fix the signed-in
+`Application error… loading localhost` crash from 1.0.110 (`No QueryClient set` from a dual
+`@tanstack/react-query` webpack copy). No new APK; phones on Android 56+ take 1.0.111 on the next open.
+
+2026-12-18 — Phone screens **1.0.117** (`WEB_ONLY=1`, `MIN_NATIVE_VERSION_CODE=56`): Credentis Guard login /
+Device Guard copy, lost-phone recover access, security re-enrol routing. No new APK. Capgo does not erase
+Keystore Device Guard keys. Org Guard policy API still needs an API deploy before Settings → Records Guard
+card works against production.
+
+2026-12-18 — Phone screens **1.0.116** (`WEB_ONLY=1`, `MIN_NATIVE_VERSION_CODE=56`): Credentis Guard login/recovery copy, Device Guard wording, security re-enrol routing. Device Guard enrol still uses existing wallet device-key APIs (no new APK). Org Guard policy API is local-only until the API is deployed.

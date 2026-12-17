@@ -71,7 +71,7 @@ export function deviceLoginWalletId(): string {
   if (devices.length > 1) {
     throw new Error('Sign in with your account PIN once to choose which enrolled account to use on this phone.')
   }
-  throw new Error('Sign-in with this phone is not on yet. Sign in with your PIN, then turn it on in Settings, Sign-in and security. Fingerprint for money alone does not sign you in.')
+  throw new Error('Device Guard is not on yet. Sign in with your PIN, then turn it on in Settings, Sign-in and security. Fingerprint for money alone does not sign you in.')
 }
 
 export function supportsDeviceLogin(): boolean {
@@ -121,7 +121,7 @@ async function registerDevice(walletId: string, pin: string, label: string, usag
 }
 
 interface DeviceAuthorizationInput {
-  purpose: 'device_login' | 'web_login' | 'change_pin' | 'pin_second_factor'
+  purpose: 'device_login' | 'web_login' | 'change_pin' | 'pin_second_factor' | 'pin_second_factor_card'
   walletId?: string
   authorizationRequest?: string
   newPin?: string
@@ -142,7 +142,7 @@ export async function prepareDeviceAuthorization(input: DeviceAuthorizationInput
   const walletId = input.walletId || rememberedWalletId()
   const native = bridge()
   const device = loginDevices().find((item) => item.walletId === walletId && native?.hasKey?.(item.alias))
-  if (!device) throw new Error('Sign in with your PIN, then turn on sign-in with this phone in Settings, Sign-in and security.')
+  if (!device) throw new Error('Sign in with your PIN, then turn on Device Guard in Settings, Sign-in and security.')
   const challenge = await api.post('/api/wallet/auth/device-login/start', {
     deviceKeyId: device.deviceKeyId,
     purpose: input.purpose,
@@ -155,7 +155,11 @@ export async function prepareDeviceAuthorization(input: DeviceAuthorizationInput
 }
 
 export async function completeDeviceAuthorization(challenge: PreparedDeviceAuthorization): Promise<{
-  token?: string; tenantId?: string; presented?: boolean
+  token?: string
+  tenantId?: string
+  presented?: boolean
+  mustChangePin?: boolean
+  needsCard?: boolean
 }> {
   if (Date.parse(challenge.expiresAt) <= Date.now()) throw new Error('This confirmation has expired. Start again.')
   const signature = await signPayload(challenge.payload, challenge.alias)

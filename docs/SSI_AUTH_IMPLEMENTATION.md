@@ -19,6 +19,12 @@ is listed but this app has no corresponding local login key, sign in with the
 account PIN and turn on sign-in with this phone under **Settings, Sign-in and security**. The app reports this
 condition rather than silently hiding the button.
 
+### Credentis Guard recovery playbook (2026-12-17)
+
+1. **Self-serve lost phone:** Sign in → “I lost my phone — recover access” (`recovery: true`) → OTP if the org allows → session with `guardReenrol` (scoped to Sign-in and security / device enrol only; API code `guard_reenrol_required`) → enrol Device Guard on this phone. Enrolment revokes other login keys and bumps `session_version` (old JWTs die). The app opens Security until then.
+2. **Admin-assisted:** Owner/admin temporary PIN (`pin_change_required`) and/or dual-admin Guard recovery (`POST …/credentis-guard/recovery` then confirm by a second admin) wipes login devices.
+3. **Do not** treat SMS OTP as everyday 2FA when a login phone is enrolled; Guard refuses that bypass unless recovery mode (or no device yet).
+
 ### Organisation and installation recovery
 
 Server memberships, not saved organisation cards, determine which organisations

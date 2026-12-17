@@ -23,19 +23,26 @@ import Layout from '@/components/Layout'
 import { clearCurrentSession } from '@/lib/savedAccounts'
 import { clearStoredOrganizationContext, hasSignedInSession } from '@/utils/organizationContext'
 import { CONTEXT_UPDATED_EVENT } from '@/lib/portalContext'
-import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 import { useKeyboardInset } from '../../shared/keyboardInset'
 
 const portalAxios = axios as typeof axios & { __pinChangeGuard?: boolean }
 if (typeof window !== 'undefined' && !portalAxios.__pinChangeGuard) {
   portalAxios.__pinChangeGuard = true
   // A temporary PIN from an organisation opens nothing but the change-PIN screen.
+  // Credentis Guard recovery opens only Sign-in and security until Device Guard is back on.
   axios.interceptors.response.use(undefined, (error) => {
     if (error?.response?.status === 403 && error?.response?.data?.code === 'pin_change_required') {
       localStorage.setItem(PIN_CHANGE_FLAG, '1')
       if (!window.location.pathname.startsWith('/auth/change-pin')) {
         const back = `${window.location.pathname}${window.location.search}`
         window.location.replace(`/auth/change-pin?returnUrl=${encodeURIComponent(back)}`)
+      }
+    }
+    if (error?.response?.status === 403 && error?.response?.data?.code === 'guard_reenrol_required') {
+      localStorage.setItem(GUARD_REENROL_FLAG, '1')
+      if (!window.location.pathname.startsWith('/account-security')) {
+        window.location.replace('/account-security')
       }
     }
     return Promise.reject(error)

@@ -259,6 +259,19 @@ This is the custodial end of the range other systems use:
 
 Credentis today is closer to a bank's card vault than to those three: the operator can restore the wallet because the operator holds it. Moving to the EUDI shape — keys on the device, recovery by re-issuance, a migration file with no attribute values — is a product change, not a configuration change. Until that change, the honest description is custodial, and the controls that matter are the single wallet key, who can read the database, and the PIN lock.
 
+## Credentis Guard (2026-12-17)
+
+Proprietary MFA product surface (not passkeys, not primary SMS/TOTP):
+
+| Level | Sign-in after contact + PIN |
+|---|---|
+| **G1 Baseline** | Session (default when no org raises the bar) |
+| **G2 Device Guard** | Enrolled phone confirms with a Keystore login key unlocked by OS biometrics locally |
+| **G3 Card Guard** | Device Guard **and** a live holder-bound staff or identity card presentation |
+| **Recovery** | Explicit “I lost my phone”: OTP only if `allowOtpRecovery`; then a **security-scoped** session (`guardReenrol`) until Device Guard is enrolled again. Dual-admin wipe when `dualAdminRecovery` |
+
+Org policy: `GET/PATCH /api/organizations/{id}/credentis-guard`. Enrolling a login device revokes other login keys and bumps `session_version`. Partner Sign in with Credentis returns an `assurance` receipt (`level`, `factors`, `deviceKeyHash`). Biometrics are never uploaded.
+
 ### A shared ledger, if one is added
 
 A future Hyperledger Fabric (or Fabric X) network is a shared log between organisations. It is not a second copy of the database. The rule, which matches both Indy and the European Data Protection Board's Guidelines 02/2025 on blockchain (paragraphs 50–52 and 102–104; https://www.edpb.europa.eu/system/files/2026-07/edpb_guidelines_202502_blockchain_v2_en.pdf):

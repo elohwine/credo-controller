@@ -78,6 +78,8 @@ import {
   fieldJobStep,
   fieldJobUrgent,
   isFieldJobRun,
+  jobNeedsAttention,
+  jobsListMatchesSearch,
   type FieldJobCategory as JobCategory,
 } from '../../../../src/config/fieldJobCategory'
 import { IncomingJobs } from '../../../shared/operations/IncomingJobs'
@@ -491,13 +493,14 @@ export default function JobCardsBoard() {
         }
       }
 
-      const loaded = quiet
-        ? await loadRows()
-        : await queryClient.fetchQuery({
-            queryKey: portalQueryKeys.jobs(scope, limit, taskRunId),
-            staleTime: PORTAL_STALE_TIME.jobs,
-            queryFn: loadRows,
-          })
+      const queryKey = portalQueryKeys.jobs(scope, limit, taskRunId)
+      const loaded = await queryClient.fetchQuery({
+        queryKey,
+        staleTime: quiet ? 0 : PORTAL_STALE_TIME.jobs,
+        queryFn: loadRows,
+      })
+      // Quiet refresh must write the cache so a later Refresh cannot roll back to a 15s-stale list.
+      if (quiet) queryClient.setQueryData(queryKey, loaded)
 
       if (stale()) return
       setHasMore(loaded.hasMore)
@@ -555,11 +558,13 @@ export default function JobCardsBoard() {
       // Legacy Home/Completed links use status=completed; the Done filter is status=done.
       setStatusFilter(status === 'completed' ? 'done' : status)
       setLimit((current) => Math.max(current, 1000))
+    } else {
+      setStatusFilter((current) => (current && current !== 'all' ? 'all' : current))
     }
     const from = String(router.query.from || '').trim()
     const to = String(router.query.to || '').trim()
-    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) setFromDay(from)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) setToDay(to)
+    setFromDay(/^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '')
+    setToDay(/^\d{4}-\d{2}-\d{2}$/.test(to) ? to : '')
         if (router.query.report === '1') {
       setBoardView('reports')
       setShowBoard(true)
@@ -716,7 +721,7 @@ export default function JobCardsBoard() {
   }, [operations, canCreate, jobs])
 
   const attentionOf = (job: JobCard) => attention.get(String(job.id))
-  const needsAttention = (job: JobCard) => Boolean(attentionOf(job)) || jobCategory(job) === 'failed'
+  const needsAttention = (job: JobCard) => jobNeedsAttention(job, attention)
   const archivedCount = jobs.filter((job) => fieldJobArchived(job)).length
     const filteredJobs = jobs.filter((job) => {
         if (statusFilter === 'archived') {
@@ -754,23 +759,8 @@ export default function JobCardsBoard() {
               ? booked
               : jobReceivedAt(job)
         if (!inDateRange(day, fromDay, toDay)) return false
-        const words = query.trim().toLowerCase()
-        if (!words) return true
         const who = jobAssigneeId(job)
-        const hay = [
-          jobNumberOf(input),
-          input.storeNumber,
-          input.clientName,
-          input.location,
-          input.description,
-          input.poNumber,
-          input.reference,
-          who ? memberNames[who] : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        return hay.includes(words)
+        return jobsListMatchesSearch(job, query, who ? memberNames[who] : '')
     }).sort((a, b) => {
       const ap = String((a.output || {}).pinnedAt || '')
       const bp = String((b.output || {}).pinnedAt || '')
@@ -796,10 +786,8 @@ export default function JobCardsBoard() {
             workload[assigneeId] = memberWorkload
             return workload
         }, {})
-  const attentionCount = new Set([
-    ...Array.from(attention.keys()).filter((id) => !fieldJobArchived(jobs.find((j) => String(j.id) === id) || {})),
-    ...activeBoardJobs.filter((job) => jobCategory(job) === 'failed').map((job) => String(job.id)),
-  ]).size
+  // Count only jobs on the loaded board so the tile matches the filtered table.
+  const attentionCount = activeBoardJobs.filter((job) => needsAttention(job)).length
     const tileCount = (category: BoardCategory) =>
         totals ? (category === 'active' ? totals.active + totals.arrived : totals[category]) : categoryCounts[category]
   const workloadRows = Object.entries(teamWorkload).sort(
@@ -1252,7 +1240,7 @@ export default function JobCardsBoard() {
             <Box data-tour="jobs-filters" mb="md">
               <ListFilters
                 surface="portal"
-                search={{ value: query, onChange: setQuery, placeholder: 'Job, store, client or place' }}
+                search={{ value: query, onChange: setQuery, placeholder: 'Job, store, client, place or worker' }}
                 selects={[
                   {
                     key: 'status',
@@ -1276,6 +1264,10 @@ export default function JobCardsBoard() {
                       setSelectedIds(new Set())
                       setLimit((current) => Math.max(current, 1000))
                       setStatusFilter(value)
+                      const next = { ...router.query }
+                      if (!value || value === 'all') delete next.status
+                      else next.status = value
+                      void router.replace({ pathname: router.pathname, query: next }, undefined, { shallow: true })
                     },
                   },
                   {
@@ -1317,7 +1309,28 @@ export default function JobCardsBoard() {
                   onChange: (nextFrom, nextTo) => {
                     setFromDay(nextFrom)
                     setToDay(nextTo)
+                    const next = { ...router.query }
+                    if (nextFrom) next.from = nextFrom
+                    else delete next.from
+                    if (nextTo) next.to = nextTo
+                    else delete next.to
+                    void router.replace({ pathname: router.pathname, query: next }, undefined, { shallow: true })
                   },
+                }}
+                onClear={() => {
+                  setQuery('')
+                  setStatusFilter('all')
+                  setSourceFilter('all')
+                  setStoreFilter('all')
+                  setWorkerFilter('all')
+                  setFromDay('')
+                  setToDay('')
+                  setSelectedIds(new Set())
+                  const next = { ...router.query }
+                  delete next.status
+                  delete next.from
+                  delete next.to
+                  void router.replace({ pathname: router.pathname, query: next }, undefined, { shallow: true })
                 }}
               />
             </Box>
@@ -1649,7 +1662,9 @@ export default function JobCardsBoard() {
                     <Text c="dimmed">
                       {statusFilter !== 'all' || query.trim() || sourceFilter !== 'all' || storeFilter !== 'all' || workerFilter !== 'all' || fromDay || toDay
                         ? hasMore
-                          ? `None of the newest ${jobs.length} jobs match these filters. The counts cover every job: choose Show more jobs to look further back, or clear the filters.`
+                          ? totals
+                            ? `None of the newest ${jobs.length} jobs match these filters. The counts cover every job: choose Show more jobs to look further back, or clear the filters.`
+                            : `None of the newest ${jobs.length} loaded jobs match. Choose Show more jobs to look further back, or clear the filters.`
                           : 'No jobs match these filters. Clear them to see more jobs.'
                         : `No jobs here yet.${canCreate ? ' Use “New job” to create one.' : ''}`}
                     </Text>

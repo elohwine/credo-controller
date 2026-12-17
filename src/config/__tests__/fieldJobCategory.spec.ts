@@ -1,4 +1,12 @@
-import { fieldJobArchived, fieldJobCategory, fieldJobOnWorkingList, fieldJobUrgent, isFieldJobRun } from '../fieldJobCategory'
+import {
+  fieldJobArchived,
+  fieldJobCategory,
+  fieldJobOnWorkingList,
+  fieldJobUrgent,
+  isFieldJobRun,
+  jobNeedsAttention,
+  jobsListMatchesSearch,
+} from '../fieldJobCategory'
 
 const assigned = { workflowInput: { assigneeId: 'worker-1' } }
 
@@ -85,6 +93,33 @@ describe('isFieldJobRun', () => {
     expect(isFieldJobRun({ workflowId: 'field-execution' })).toBe(true)
     expect(isFieldJobRun({ workflowId: 'custom', output: { workflowStage: 'COMPLETED' } })).toBe(true)
     expect(isFieldJobRun({ workflowId: 'purchase-request', output: { stage: 'SUBMITTED' } })).toBe(false)
+  })
+})
+
+describe('jobNeedsAttention', () => {
+  it('matches attention ids, failed category, and disputed stage', () => {
+    expect(jobNeedsAttention({ id: 'a', status: 'running', output: {} }, new Set(['a']))).toBe(true)
+    expect(jobNeedsAttention({ id: 'b', status: 'failed', output: {} })).toBe(true)
+    expect(jobNeedsAttention({ id: 'c', status: 'paused', output: { workflowStage: 'DISPUTED' } })).toBe(true)
+    expect(
+      jobNeedsAttention({
+        id: 'd',
+        status: 'running',
+        output: { workflowStage: 'IN_PROGRESS', assignment: { assigneeId: 'w' } },
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('jobsListMatchesSearch', () => {
+  it('matches store, client, place and assignee name', () => {
+    const job = {
+      input: { storeNumber: '42', clientName: 'Lidl', location: 'Harare', reference: 'PO-1' },
+    }
+    expect(jobsListMatchesSearch(job, 'lidl')).toBe(true)
+    expect(jobsListMatchesSearch(job, 'tendai', 'Tendai Moyo')).toBe(true)
+    expect(jobsListMatchesSearch(job, 'missing', 'Tendai')).toBe(false)
+    expect(jobsListMatchesSearch(job, '')).toBe(true)
   })
 })
 

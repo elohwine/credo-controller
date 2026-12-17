@@ -263,7 +263,7 @@ export function WelcomeScreen({
   flyToInbox?: boolean
   /** Runs when the card's check appears, e.g. a light vibration on the phone. */
   onCardLanded?: () => void
-  /** Where the person is: the phone offers fingerprint sign-in here, the website points to the phone. */
+  /** Where the person is: the phone offers Device Guard here, the website points to the phone. */
   surface?: 'phone' | 'web'
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -308,9 +308,9 @@ export function WelcomeScreen({
           <li className={styles.stage} style={{ ['--i' as string]: 7 }}>
             <span><PointIcon kind="fingerprint" /></span>
             {surface === 'phone' ? (
-              <span><strong>Lock it to this phone</strong><span>The checklist helps you turn on fingerprint sign-in, so only you can open your account here.</span></span>
+              <span><strong>Lock it to this phone</strong><span>The checklist helps you turn on Device Guard, so only you can open your account here.</span></span>
             ) : (
-              <span><strong>Sign in with your phone</strong><span>Turn on fingerprint sign-in in the {PRODUCT_NAME} phone app, then scan the code on this website instead of typing your PIN.</span></span>
+              <span><strong>Sign in with your phone</strong><span>Turn on Device Guard in the {PRODUCT_NAME} phone app, then scan the code on this website instead of typing your PIN.</span></span>
             )}
           </li>
         </ul>

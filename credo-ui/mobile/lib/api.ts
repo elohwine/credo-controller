@@ -14,7 +14,7 @@ import {
 import { isCapacitorNativeRuntime, resolveMobileApiBaseUrl } from './baseUrl'
 import { appHref, appRoute } from './appPath'
 import { useSyncStore } from './state/sync'
-import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 
 const API_BASE = resolveMobileApiBaseUrl()
 
@@ -281,6 +281,12 @@ api.interceptors.response.use(
         localStorage.setItem(PIN_CHANGE_FLAG, '1')
         if (!appRoute(window.location.pathname).startsWith('/login/change-pin')) {
           window.location.replace(appHref('/login/change-pin'))
+        }
+      }
+      if (code === 'guard_reenrol_required') {
+        localStorage.setItem(GUARD_REENROL_FLAG, '1')
+        if (!appRoute(window.location.pathname).startsWith('/settings/security')) {
+          window.location.replace(appHref('/settings/security/'))
         }
       }
       if (code === 'org_context_revoked' && sent && sent === org) {

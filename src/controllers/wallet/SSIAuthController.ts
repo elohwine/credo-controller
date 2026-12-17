@@ -94,6 +94,8 @@ interface PinLoginRequest {
   email?: string
   /** The account PIN or password */
   pin: string
+  /** Lost-phone recovery: enables OTP when Credentis Guard policy allows. */
+  recovery?: boolean
 }
 
 interface LoginResponse {
@@ -105,8 +107,17 @@ interface LoginResponse {
   displayName?: string
   /** A temporary PIN was used: only the change-PIN screen opens until the person picks their own */
   mustChangePin?: boolean
-  /** PIN passed, but this account also requires its enrolled phone or a one-time text code. */
-  secondFactor?: { challengeId: string; challengeToken: string; expiresAt: string }
+  /** PIN passed; Credentis Guard still requires device and/or card (or recovery OTP). */
+  secondFactor?: {
+    challengeId: string
+    challengeToken: string
+    expiresAt: string
+    mode?: string
+    requiredLevel?: string
+    requireDevice?: boolean
+    requireCard?: boolean
+    allowOtp?: boolean
+  }
 }
 
 interface SessionInfo {
@@ -324,6 +335,7 @@ export class SSIAuthController extends Controller {
         phone: body.phone,
         email: body.email,
         pin: body.pin,
+        recovery: body.recovery === true,
       })
 
       if (result.token) {

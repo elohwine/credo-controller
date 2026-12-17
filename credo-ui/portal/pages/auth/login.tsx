@@ -30,7 +30,7 @@ import QRCode from 'react-qr-code'
 import { applyPersonalLogin } from '@/lib/personalSession'
 import { fetchOrganizations, switchOrganizationContext } from '@/utils/organizationContext'
 import { organizationToOpenAtSignIn } from '../../../shared/organizationMemberships'
-import { PIN_CHANGE_FLAG } from '../../../shared/security/AccountSecurity'
+import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../../shared/security/AccountSecurity'
 import { SecretField, rememberSignInKind } from '../../../shared/security/SecretField'
 import { PRODUCT_NAME } from '@/utils/orgProfile'
 import { signInMissingCardMessage } from '../../../shared/guides'
@@ -59,6 +59,11 @@ export default function LoginPage() {
     challengeToken: string
     expiresAt: string
     identifier: string
+    mode?: 'step_up' | 'recovery'
+    requiredLevel?: string
+    requireDevice?: boolean
+    requireCard?: boolean
+    allowOtp?: boolean
   } | null>(null)
   const [otpPhone, setOtpPhone] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -122,9 +127,7 @@ export default function LoginPage() {
     return null
   }
 
-  // PIN-based login (Web2 fallback)
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const signInWithPin = async (recovery = false) => {
     setError(null)
     setLoading(true)
 
@@ -138,11 +141,11 @@ export default function LoginPage() {
     }
 
     try {
-      // Use SSI Auth PIN login - no PII stored, just hash lookup
-      const response = await axios.post(`${holderBackend}/api/ssi/auth/login/pin`, {
+      const response = await axios.post(`${holderBackend}/api/wallet/auth/login`, {
         phone,
         email,
         pin: form.pin,
+        recovery: recovery || undefined,
       })
       rememberSignInKind(form.pin)
 
@@ -152,18 +155,18 @@ export default function LoginPage() {
         setOtpPhone(identifier)
         setOtpCode('')
         setOtpSentTo('')
-        await beginSecondFactorDevice(secondFactor, identifier)
+        if (secondFactor.mode !== 'recovery' && secondFactor.requireDevice !== false) {
+          await beginSecondFactorDevice(secondFactor, identifier)
+        } else {
+          setSsiModalOpen(true)
+        }
         return
       }
 
-      console.log('[Login] Success:', response.data)
       setSuccess(true)
-
-      // Store auth token and wallet info
       applyPersonalLogin(response.data, identifier)
       if (!response.data?.mustChangePin) await landInOrganization(response.data.token)
 
-      // Redirect to shop or dashboard; a temporary PIN must be replaced first.
       const returnUrl = safeReturnUrl(router.query.returnUrl)
       if (response.data?.mustChangePin) {
         localStorage.setItem(PIN_CHANGE_FLAG, '1')
@@ -175,11 +178,15 @@ export default function LoginPage() {
         router.push(returnUrl)
       }, 1000)
     } catch (err: any) {
-      console.error('[Login] Error:', err)
       setError(signInMissingCardMessage(err.response?.data?.message || err.message || 'Login failed'))
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await signInWithPin(false)
   }
 
   const beginSecondFactorDevice = async (factor: NonNullable<typeof pendingSecondFactor>, identifier: string) => {
@@ -199,7 +206,10 @@ export default function LoginPage() {
     } catch (err: any) {
       if (attempt !== walletAttempt.current) return
       setError(
-        err.response?.data?.message || 'Could not start phone approval. You can use a text message code instead.',
+        err.response?.data?.message ||
+          (pendingSecondFactor?.allowOtp || factor.allowOtp
+            ? 'Could not start phone approval. You can use a one-time code instead.'
+            : 'Could not start phone approval. Turn on Device Guard in the phone app, or ask an owner for recovery help.'),
       )
       setSsiModalOpen(true)
     } finally {
@@ -250,7 +260,7 @@ export default function LoginPage() {
     walletAttempt.current++
     if (pollTimer.current) clearTimeout(pollTimer.current)
     applyPersonalLogin(data, identifier)
-    if (!data?.mustChangePin && data?.token) await landInOrganization(data.token)
+    if (!data?.mustChangePin && !data?.mustReenrolDevice && data?.token) await landInOrganization(data.token)
     setPendingSecondFactor(null)
     setSsiModalOpen(false)
     setSuccess(true)
@@ -261,6 +271,12 @@ export default function LoginPage() {
       return
     }
     localStorage.removeItem(PIN_CHANGE_FLAG)
+    if (data?.mustReenrolDevice) {
+      localStorage.setItem(GUARD_REENROL_FLAG, '1')
+      router.replace('/account-security')
+      return
+    }
+    localStorage.removeItem(GUARD_REENROL_FLAG)
     setTimeout(() => router.push(returnUrl), 1000)
   }
 
@@ -387,7 +403,6 @@ export default function LoginPage() {
 
                 <Divider label="or" labelPosition="center" my="md" />
 
-                {/* SSI Login - Present your Identity VC */}
                 <Button
                   variant="outline"
                   fullWidth
@@ -396,6 +411,13 @@ export default function LoginPage() {
                   onClick={handleWalletLogin}
                 >
                   Sign in with your phone
+                </Button>
+                <Text size="xs" c="dimmed" ta="center">
+                  Device Guard: fingerprint or face unlocks this phone&apos;s sign-in key.
+                </Text>
+
+                <Button variant="subtle" size="sm" disabled={loading} onClick={() => void signInWithPin(true)}>
+                  I lost my phone — recover access
                 </Button>
 
                 <Text ta="center" size="sm" c="dimmed">
@@ -426,7 +448,13 @@ export default function LoginPage() {
         title={
           <Group gap="xs">
             <IconWallet size={24} />
-            <Text fw={600}>{pendingSecondFactor ? "Confirm it's you" : 'Sign in with your phone'}</Text>
+            <Text fw={600}>
+              {pendingSecondFactor?.mode === 'recovery'
+                ? 'Recover access'
+                : pendingSecondFactor
+                  ? 'Credentis Guard'
+                  : 'Sign in with your phone'}
+            </Text>
           </Group>
         }
         centered
@@ -439,9 +467,13 @@ export default function LoginPage() {
             </Alert>
           )}
           <Text ta="center" size="sm" c="dimmed">
-            {pendingSecondFactor
-              ? 'Scan with your enrolled phone. It checks your account card and asks for fingerprint, face or screen lock.'
-              : `Scan this code with the ${PRODUCT_NAME} phone app to sign in.`}
+            {pendingSecondFactor?.mode === 'recovery'
+              ? 'Confirm with a one-time code. Then enrol this phone under Settings → Sign-in and security.'
+              : pendingSecondFactor?.requireCard
+                ? 'Scan with your enrolled phone. Confirm Device Guard, then your staff or identity card (Card Guard). Biometrics stay on the phone.'
+                : pendingSecondFactor
+                  ? 'Scan with your enrolled phone. Fingerprint or face unlocks the device key — it is never sent to the server.'
+                  : `Scan this code with the ${PRODUCT_NAME} phone app to sign in.`}
           </Text>
 
           {authRequest && (
@@ -487,9 +519,16 @@ export default function LoginPage() {
               Waiting for your phone...
             </Text>
           )}
-          {pendingSecondFactor && (
+          {pendingSecondFactor?.allowOtp ? (
             <Stack w="100%" gap="sm">
-              <Divider label="or use a one-time code" labelPosition="center" />
+              <Divider
+                label={
+                  pendingSecondFactor.mode === 'recovery'
+                    ? 'Recover with a one-time code'
+                    : 'or recover with a one-time code'
+                }
+                labelPosition="center"
+              />
               {!otpSentTo ? (
                 <Button variant="light" loading={otpLoading} onClick={() => void sendSecondFactorOtp()}>
                   {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
@@ -520,7 +559,12 @@ export default function LoginPage() {
                 </>
               )}
             </Stack>
-          )}
+          ) : pendingSecondFactor ? (
+            <Text size="sm" c="dimmed" ta="center">
+              A text or email code is not available for this organisation. Use your enrolled phone, or ask an owner for
+              Credentis Guard recovery help.
+            </Text>
+          ) : null}
         </Stack>
       </Modal>
     </Layout>

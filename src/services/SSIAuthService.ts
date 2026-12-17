@@ -158,6 +158,13 @@ interface LoginSecondFactorChallenge {
   otp_expires_at: string | null
   otp_sent_at: string | null
   otp_attempts: number
+  mode?: string
+  require_device?: number
+  require_card?: number
+  allow_otp?: number
+  device_ok_at?: string | null
+  card_ok_at?: string | null
+  required_level?: string
 }
 
 const LOGIN_SECOND_FACTOR_TTL_MS = 5 * 60 * 1000
@@ -542,7 +549,7 @@ export class SSIAuthService {
       device.deviceKeyId,
     )
     if (!secondFactor) return result
-    const completion = this.completeLoginSecondFactor(secondFactor.challengeId, identity.tenantId)
+    const completion = this.finishSecondFactorAfterWalletProof(secondFactor.challengeId, identity.tenantId)
     return { ...result, mustChangePin: completion.mustChangePin }
   }
 
@@ -587,8 +594,82 @@ export class SSIAuthService {
     } as unknown as PlatformIdentityClaims
     const result = { token, tenantId: user.tenant_id, claims }
     if (!secondFactor) return result
-    const completion = this.completeLoginSecondFactor(secondFactor.challengeId, user.tenant_id)
+    const completion = this.finishSecondFactorAfterWalletProof(secondFactor.challengeId, user.tenant_id)
     return { ...result, mustChangePin: completion.mustChangePin }
+  }
+
+  /** Device (+ card when Guard G3) after a wallet presentation already proved the card. */
+  private finishSecondFactorAfterWalletProof(
+    challengeId: string,
+    tenantId: string,
+  ): { mustChangePin: boolean } {
+    const afterDevice = this.noteLoginSecondFactorDevice(challengeId, tenantId)
+    if (afterDevice.complete) return { mustChangePin: afterDevice.mustChangePin }
+    if (afterDevice.needsCard) {
+      const afterCard = this.noteLoginSecondFactorCard(challengeId, tenantId)
+      if (!afterCard.complete) {
+        throw new StatusException('Confirm with your enrolled phone to finish Credentis Guard.', 401)
+      }
+      return { mustChangePin: afterCard.mustChangePin }
+    }
+    throw new StatusException('Confirm with your enrolled phone to finish Credentis Guard.', 401)
+  }
+
+  /**
+   * Finish a PIN Guard challenge with a verified staff or identity card (G3 Card Guard), after
+   * the enrolled phone has already confirmed the device factor when required.
+   */
+  public async completeSecondFactorWithCard(input: {
+    challengeId: string
+    challengeToken: string
+    verificationId: string
+  }): Promise<{ token: string; tenantId: string; mustChangePin: boolean }> {
+    const pending = this.pendingLoginSecondFactor(input.challengeId, input.challengeToken)
+    if (Number(pending.require_card) !== 1) {
+      throw new StatusException('This sign-in does not ask for a staff or identity card.', 400)
+    }
+    if (Number(pending.require_device) === 1 && !pending.device_ok_at) {
+      throw new StatusException('Confirm with your enrolled phone first, then share your staff card.', 401)
+    }
+    // verificationId must be a wallet login bound to this Guard challenge and device-approved.
+    const login = DatabaseManager.getDatabase()
+      .prepare(
+        `SELECT login_id, expected_tenant_id, second_factor_challenge_id, consumed_at
+           FROM wallet_login_sessions WHERE login_id = ?`,
+      )
+      .get(input.verificationId) as
+      | {
+          login_id: string
+          expected_tenant_id: string | null
+          second_factor_challenge_id: string | null
+          consumed_at: string | null
+        }
+      | undefined
+    if (
+      !login ||
+      login.second_factor_challenge_id !== input.challengeId ||
+      login.expected_tenant_id !== pending.tenant_id
+    ) {
+      throw new StatusException('Share your staff or identity card for this Credentis Guard sign-in.', 401)
+    }
+    const { requireDeviceLoginApproval } = await import('./PersonalSessionPolicy')
+    requireDeviceLoginApproval(input.verificationId, pending.tenant_id)
+    const completion = this.noteLoginSecondFactorCard(input.challengeId, pending.tenant_id)
+    if (!completion.complete) {
+      throw new StatusException('Credentis Guard could not finish this sign-in. Start again.', 401)
+    }
+    const user = DatabaseManager.getDatabase()
+      .prepare('SELECT id, tenant_id, did, pin_change_required FROM ssi_users WHERE id = ?')
+      .get(pending.user_id) as { id: string; tenant_id: string; did?: string; pin_change_required?: number } | undefined
+    if (!user || user.tenant_id !== pending.tenant_id) {
+      throw new StatusException('This account is unavailable. Start again.', 401)
+    }
+    const token = await this.generateSessionToken(user.id, user.tenant_id, user.did)
+    return {
+      token,
+      tenantId: user.tenant_id,
+      mustChangePin: Number(user.pin_change_required || 0) === 1,
+    }
   }
 
   public async sessionForTrustedDevice(
@@ -746,11 +827,26 @@ export class SSIAuthService {
    * Login via Phone/Email + PIN (Web2-friendly fallback)
    * For users who prefer traditional UX
    */
-  async loginWithPin(credentials: { phone?: string; email?: string; pin: string }): Promise<{
+  async loginWithPin(credentials: {
+    phone?: string
+    email?: string
+    pin: string
+    /** Explicit lost-phone recovery: allows OTP when org policy permits. */
+    recovery?: boolean
+  }): Promise<{
     token?: string
     tenantId: string
     mustChangePin: boolean
-    secondFactor?: { challengeId: string; challengeToken: string; expiresAt: string }
+    secondFactor?: {
+      challengeId: string
+      challengeToken: string
+      expiresAt: string
+      mode: 'step_up' | 'recovery'
+      requiredLevel: string
+      requireDevice: boolean
+      requireCard: boolean
+      allowOtp: boolean
+    }
   }> {
     const db = DatabaseManager.getDatabase()
 
@@ -831,11 +927,18 @@ export class SSIAuthService {
     // The other account's fingerprint is not on this sign-in. Asking for it would stop the email
     // (or the phone) they already use from opening the team.
     const phoneSignIn = openedTeamAccount ? false : this.securityStatus(sessionUser.id).phoneSignIn
-    if (phoneSignIn) {
+    const { credentisGuardService } = await import('./CredentisGuardService')
+    const guard = credentisGuardService.challengeAfterPin({
+      userId: sessionUser.id,
+      walletTenantId: sessionUser.tenant_id,
+      phoneSignIn,
+      recovery: credentials.recovery === true,
+    })
+    if (guard) {
       return {
         tenantId: sessionUser.tenant_id,
         mustChangePin,
-        secondFactor: this.createLoginSecondFactor(sessionUser.id, sessionUser.tenant_id),
+        secondFactor: this.createLoginSecondFactor(sessionUser.id, sessionUser.tenant_id, guard),
       }
     }
 
@@ -846,7 +949,23 @@ export class SSIAuthService {
   private createLoginSecondFactor(
     userId: string,
     tenantId: string,
-  ): { challengeId: string; challengeToken: string; expiresAt: string } {
+    guard: {
+      mode: 'step_up' | 'recovery'
+      requiredLevel: string
+      requireDevice: boolean
+      requireCard: boolean
+      allowOtp: boolean
+    },
+  ): {
+    challengeId: string
+    challengeToken: string
+    expiresAt: string
+    mode: 'step_up' | 'recovery'
+    requiredLevel: string
+    requireDevice: boolean
+    requireCard: boolean
+    allowOtp: boolean
+  } {
     const now = new Date().toISOString()
     DatabaseManager.getDatabase()
       .prepare(
@@ -860,11 +979,32 @@ export class SSIAuthService {
     const expiresAt = new Date(Date.now() + LOGIN_SECOND_FACTOR_TTL_MS).toISOString()
     DatabaseManager.getDatabase()
       .prepare(
-        `INSERT INTO login_second_factor_challenges (id, user_id, tenant_id, token_hash, expires_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO login_second_factor_challenges
+          (id, user_id, tenant_id, token_hash, expires_at, mode, require_device, require_card, allow_otp, required_level)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, userId, tenantId, crypto.createHash('sha256').update(challengeToken).digest('hex'), expiresAt)
-    return { challengeId: id, challengeToken, expiresAt }
+      .run(
+        id,
+        userId,
+        tenantId,
+        crypto.createHash('sha256').update(challengeToken).digest('hex'),
+        expiresAt,
+        guard.mode,
+        guard.requireDevice ? 1 : 0,
+        guard.requireCard ? 1 : 0,
+        guard.allowOtp ? 1 : 0,
+        guard.requiredLevel,
+      )
+    return {
+      challengeId: id,
+      challengeToken,
+      expiresAt,
+      mode: guard.mode,
+      requiredLevel: guard.requiredLevel,
+      requireDevice: guard.requireDevice,
+      requireCard: guard.requireCard,
+      allowOtp: guard.allowOtp,
+    }
   }
 
   private pendingLoginSecondFactor(id: string, token: string): LoginSecondFactorChallenge {
@@ -897,6 +1037,14 @@ export class SSIAuthService {
   public async sendLoginOtp(id: string, token: string, phone: string): Promise<{ expiresAt: string; sentTo: string }> {
     const db = DatabaseManager.getDatabase()
     const challenge = this.pendingLoginSecondFactor(id, token)
+    if (Number(challenge.allow_otp) !== 1) {
+      throw new StatusException(
+        challenge.mode === 'recovery'
+          ? 'A text or email code is not allowed for recovery on this account. Ask an owner or admin for help.'
+          : 'Use your enrolled phone to confirm. A text or email code is only for lost-phone recovery.',
+        403,
+      )
+    }
     const typed = String(phone || '').trim()
     const byEmail = typed.includes('@')
     const normalized = byEmail ? normalizeContactEmail(typed) : this.normalizePhone(typed)
@@ -970,9 +1118,15 @@ export class SSIAuthService {
     id: string,
     token: string,
     code: string,
-  ): Promise<{ token: string; tenantId: string; mustChangePin: boolean }> {
+  ): Promise<{ token: string; tenantId: string; mustChangePin: boolean; mustReenrolDevice?: boolean }> {
     const db = DatabaseManager.getDatabase()
     const challenge = this.pendingLoginSecondFactor(id, token)
+    if (Number(challenge.allow_otp) !== 1) {
+      throw new StatusException(
+        'Use your enrolled phone to confirm. A text or email code is only for lost-phone recovery.',
+        403,
+      )
+    }
     if (
       !challenge.otp_hash ||
       !challenge.otp_salt ||
@@ -1011,30 +1165,137 @@ export class SSIAuthService {
       | undefined
     if (!user || user.tenant_id !== challenge.tenant_id)
       throw new StatusException('This account is unavailable. Start again.', 401)
-    const sessionToken = await this.generateSessionToken(user.id, user.tenant_id, user.did)
+    const recovery = challenge.mode === 'recovery'
+    if (recovery) {
+      const { credentisGuardService } = await import('./CredentisGuardService')
+      credentisGuardService.revokeAllLoginDevices(user.tenant_id, 'otp_recovery')
+      void import('./AuditService').then(({ auditService }) =>
+        auditService.logAction({
+          tenantId: user.tenant_id,
+          actionType: 'credentis_guard_recovery_otp',
+          resourceId: user.id,
+          details: { challengeId: id },
+        }),
+      )
+    }
+    // Recovery sessions are scoped to Sign-in and security until Device Guard is enrolled again.
+    const sessionToken = await this.generateSessionToken(
+      user.id,
+      user.tenant_id,
+      user.did,
+      undefined,
+      recovery ? { guardReenrol: true } : undefined,
+    )
     return {
       token: sessionToken,
       tenantId: user.tenant_id,
       mustChangePin: Number(user.pin_change_required || 0) === 1,
+      ...(recovery ? { mustReenrolDevice: true } : {}),
     }
   }
 
-  public completeLoginSecondFactor(id: string, tenantId: string): { mustChangePin: boolean } {
+  /**
+   * Device factor for Credentis Guard (biometric unlock of the enrolled login key).
+   * Returns `complete: false` when Card Guard still needs a staff/identity presentation.
+   */
+  public noteLoginSecondFactorDevice(
+    id: string,
+    tenantId: string,
+  ): { complete: boolean; mustChangePin: boolean; needsCard: boolean } {
     const db = DatabaseManager.getDatabase()
-    const usedAt = new Date().toISOString()
-    const row = db
+    const now = new Date().toISOString()
+    const challenge = db
+      .prepare(
+        `SELECT * FROM login_second_factor_challenges
+          WHERE id = ? AND tenant_id = ? AND used_at IS NULL AND expires_at > ?`,
+      )
+      .get(id, tenantId, now) as LoginSecondFactorChallenge | undefined
+    if (!challenge) throw new StatusException('This sign-in step is unavailable or has expired. Start again.', 401)
+    db.prepare(
+      `UPDATE login_second_factor_challenges SET device_ok_at = COALESCE(device_ok_at, ?) WHERE id = ? AND used_at IS NULL`,
+    ).run(now, id)
+    return this.finishLoginSecondFactorIfReady(id, tenantId)
+  }
+
+  /** Card factor for Credentis Guard G3 (live holder-bound staff or identity presentation). */
+  public noteLoginSecondFactorCard(
+    id: string,
+    tenantId: string,
+  ): { complete: boolean; mustChangePin: boolean; needsCard: boolean } {
+    const db = DatabaseManager.getDatabase()
+    const now = new Date().toISOString()
+    const challenge = db
+      .prepare(
+        `SELECT * FROM login_second_factor_challenges
+          WHERE id = ? AND tenant_id = ? AND used_at IS NULL AND expires_at > ?`,
+      )
+      .get(id, tenantId, now) as LoginSecondFactorChallenge | undefined
+    if (!challenge) throw new StatusException('This sign-in step is unavailable or has expired. Start again.', 401)
+    if (Number(challenge.require_card) !== 1) {
+      throw new StatusException('This sign-in does not ask for a staff or identity card.', 400)
+    }
+    db.prepare(
+      `UPDATE login_second_factor_challenges SET card_ok_at = COALESCE(card_ok_at, ?) WHERE id = ? AND used_at IS NULL`,
+    ).run(now, id)
+    return this.finishLoginSecondFactorIfReady(id, tenantId)
+  }
+
+  /** @deprecated Prefer noteLoginSecondFactorDevice — kept for callers that treat device as full completion. */
+  public completeLoginSecondFactor(id: string, tenantId: string): { mustChangePin: boolean; complete?: boolean; needsCard?: boolean } {
+    const result = this.noteLoginSecondFactorDevice(id, tenantId)
+    if (!result.complete) {
+      throw new StatusException('Confirm with your staff card or identity card to finish Credentis Guard.', 401)
+    }
+    return result
+  }
+
+  private finishLoginSecondFactorIfReady(
+    id: string,
+    tenantId: string,
+  ): { complete: boolean; mustChangePin: boolean; needsCard: boolean } {
+    const db = DatabaseManager.getDatabase()
+    const now = new Date().toISOString()
+    const challenge = db
+      .prepare(`SELECT * FROM login_second_factor_challenges WHERE id = ? AND tenant_id = ?`)
+      .get(id, tenantId) as LoginSecondFactorChallenge | undefined
+    if (!challenge || challenge.used_at) {
+      throw new StatusException('This sign-in step is unavailable or has expired. Start again.', 401)
+    }
+    const needDevice = Number(challenge.require_device) === 1
+    const needCard = Number(challenge.require_card) === 1
+    const deviceOk = !needDevice || Boolean(challenge.device_ok_at)
+    const cardOk = !needCard || Boolean(challenge.card_ok_at)
+    // Re-read after updates in the same call
+    const fresh = db
+      .prepare(`SELECT device_ok_at, card_ok_at FROM login_second_factor_challenges WHERE id = ?`)
+      .get(id) as { device_ok_at: string | null; card_ok_at: string | null }
+    const deviceReady = !needDevice || Boolean(fresh.device_ok_at || challenge.device_ok_at)
+    const cardReady = !needCard || Boolean(fresh.card_ok_at || challenge.card_ok_at)
+    void deviceOk
+    void cardOk
+    if (!deviceReady || !cardReady) {
+      const user = db
+        .prepare('SELECT pin_change_required FROM ssi_users WHERE id = ? AND tenant_id = ?')
+        .get(challenge.user_id, tenantId) as { pin_change_required?: number } | undefined
+      return {
+        complete: false,
+        needsCard: needCard && !cardReady,
+        mustChangePin: Number(user?.pin_change_required || 0) === 1,
+      }
+    }
+    const claimed = db
       .prepare(
         `UPDATE login_second_factor_challenges SET used_at = ?
           WHERE id = ? AND tenant_id = ? AND used_at IS NULL AND expires_at > ?
           RETURNING user_id`,
       )
-      .get(usedAt, id, tenantId, usedAt) as { user_id: string } | undefined
-    if (!row) throw new StatusException('This sign-in step is unavailable or has expired. Start again.', 401)
+      .get(now, id, tenantId, now) as { user_id: string } | undefined
+    if (!claimed) throw new StatusException('This sign-in step is unavailable or has expired. Start again.', 401)
     const user = db
       .prepare('SELECT pin_change_required FROM ssi_users WHERE id = ? AND tenant_id = ?')
-      .get(row.user_id, tenantId) as { pin_change_required?: number } | undefined
+      .get(claimed.user_id, tenantId) as { pin_change_required?: number } | undefined
     if (!user) throw new StatusException('This account is unavailable. Start again.', 401)
-    return { mustChangePin: Number(user.pin_change_required || 0) === 1 }
+    return { complete: true, needsCard: false, mustChangePin: Number(user.pin_change_required || 0) === 1 }
   }
 
   /**
@@ -2581,6 +2842,7 @@ export class SSIAuthService {
     tenantId: string,
     did?: string,
     deviceKeyId?: string,
+    options?: { guardReenrol?: boolean },
   ): Promise<string> {
     const joined = DatabaseManager.getDatabase()
       .prepare('SELECT merged_into FROM ssi_users WHERE id = ?')
@@ -2605,6 +2867,7 @@ export class SSIAuthService {
         role: 'RestTenantAgent',
         sessionVersion: personalSessionVersion(userId),
         ...(deviceKeyId ? { deviceKeyId, amr: ['device_key'], auth_time: Math.floor(Date.now() / 1000) } : {}),
+        ...(options?.guardReenrol ? { guardReenrol: true } : {}),
         // NO PII in token - claims come from VC when needed
         iat: Math.floor(Date.now() / 1000),
         exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60, // 30 days

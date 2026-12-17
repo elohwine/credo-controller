@@ -242,6 +242,42 @@ describe('FEPT chain — org setup → evidence → acknowledgement → follow-o
         ]),
       )
     }
+
+    await workflowService.resumeWorkflow(runId, { phase: 'receipt', noReceipt: true, notes: 'No materials bought' }, workerUserId)
+    await workflowService.resumeWorkflow(
+      runId,
+      {
+        phase: 'after',
+        evidenceHash: 'combined-after-hash',
+        photoUri: 'data:image/jpeg;base64,CCC',
+        gps: { lat: -17.8, lng: 31.0, accuracy: 10 },
+        deviceCapturedAt: '2026-12-10T00:10:00.000Z',
+        workFinishedConfirmed: true,
+        attachments: [
+          {
+            photoUri: 'data:image/jpeg;base64,DDD',
+            evidenceHash: 'combined-after-extra-hash',
+            gps: { lat: -17.8, lng: 31.0, accuracy: 10 },
+            deviceCapturedAt: '2026-12-10T00:10:01.000Z',
+            kind: 'photo',
+          },
+        ],
+      },
+      workerUserId,
+    )
+    expect(runState(runId).evidenceAfter).toMatchObject({
+      evidenceHash: 'combined-after-hash',
+      attachments: [{ evidenceHash: 'combined-after-extra-hash' }],
+    })
+    const afterRun = workflowRunRepository.findRunById(runId)!
+    for (const trail of [buildPortalTrail(afterRun), buildMobileTrail(afterRun)]) {
+      expect(trail.steps.find((step) => step.id === 'after')?.photos).toEqual(
+        expect.arrayContaining([
+          'data:image/jpeg;base64,CCC',
+          'data:image/jpeg;base64,DDD',
+        ]),
+      )
+    }
   })
 
   test('runs the full checkpoint chain with VC issuance and a follow-on payment workflow', async () => {

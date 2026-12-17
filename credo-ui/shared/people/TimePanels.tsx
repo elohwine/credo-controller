@@ -27,7 +27,7 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-import { readClockLocation } from '../location'
+import { lastClockLocationError, readClockLocation } from '../location'
 
 /** Optional device point for clock-in / clock-out. Asks the system dialog; never throws. */
 async function optionalPosition(): Promise<{ lat?: number; lng?: number }> {
@@ -37,6 +37,15 @@ async function optionalPosition(): Promise<{ lat?: number; lng?: number }> {
 
 const LOCATION_LATER =
   'Turn on location when you can so nearby jobs can find you. You are not tracked afterwards.'
+
+/**
+ * After a soft ask that returned no point: always prefer the Cap/browser miss reason so we never
+ * hide a permission or GPS-off failure behind the vague later line.
+ */
+function locationMissWords(): string {
+  const reason = lastClockLocationError().trim()
+  return reason || LOCATION_LATER
+}
 
 const SOURCE_WORDS: Record<AttendanceEntry['source'], string> = {
   phone: 'Clocked on the phone',
@@ -142,7 +151,7 @@ function OneClock({
                     const point = await optionalPosition()
                     await api.clockIn(point, target.orgTenantId)
                     notify('Clocked in. Have a good day.', 'success')
-                    if (point.lat == null || point.lng == null) notify(LOCATION_LATER, 'info')
+                    if (point.lat == null || point.lng == null) notify(locationMissWords(), 'info')
                     load()
                   } catch (error) {
                     notify(message(error), 'error')
@@ -177,7 +186,7 @@ function OneClock({
                   try {
                     const point = await optionalPosition()
                     if (point.lat == null || point.lng == null) {
-                      notify(LOCATION_LATER, 'info')
+                      notify(locationMissWords(), 'info')
                       return
                     }
                     await api.clockIn(point, target.orgTenantId)

@@ -58,6 +58,8 @@ interface LoginRequest {
   email?: string
   phone?: string // Fastlane: Support phone-based login
   pin?: string // SSI: Optional PIN for Web2-friendly login
+  /** Lost-phone recovery: enables OTP when Credentis Guard policy allows. */
+  recovery?: boolean
   [key: string]: any // Allow additional properties from auth module
 }
 
@@ -188,6 +190,26 @@ export class WalletAuthController extends Controller {
     return result
   }
 
+  /**
+   * Credentis Guard G3: finish PIN step-up with a live staff/identity card after the phone
+   * device factor (when required).
+   */
+  @Post('/login/second-factor/card')
+  public async completeLoginSecondFactorCard(
+    @Body() body: SecondFactorBody & { verificationId: string },
+  ): Promise<{ token: string; tenantId: string; mustChangePin: boolean }> {
+    const result = await this.ssiAuthService.completeSecondFactorWithCard({
+      challengeId: body?.challengeId,
+      challengeToken: body?.challengeToken,
+      verificationId: body?.verificationId,
+    })
+    this.setHeader(
+      'Set-Cookie',
+      `auth.token=${result.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
+    )
+    return result
+  }
+
   @Post('/device-login/finish')
   public async finishDeviceLogin(
     @Request() request: ExRequest,
@@ -196,7 +218,13 @@ export class WalletAuthController extends Controller {
       challengeId: string
       signature: string
     },
-  ): Promise<{ token?: string; tenantId?: string; presented?: boolean; mustChangePin?: boolean }> {
+  ): Promise<{
+    token?: string
+    tenantId?: string
+    presented?: boolean
+    mustChangePin?: boolean
+    needsCard?: boolean
+  }> {
     return new DeviceLoginService(container.resolve(Agent), this.ssiAuthService).finish(request, body)
   }
 
@@ -372,7 +400,16 @@ export class WalletAuthController extends Controller {
     tenantId: string
     hasGenericId?: boolean
     mustChangePin?: boolean
-    secondFactor?: { challengeId: string; challengeToken: string; expiresAt: string }
+    secondFactor?: {
+      challengeId: string
+      challengeToken: string
+      expiresAt: string
+      mode?: string
+      requiredLevel?: string
+      requireDevice?: boolean
+      requireCard?: boolean
+      allowOtp?: boolean
+    }
   }> {
     console.log('[LOGIN] ===== START LOGIN FLOW (SSI) =====')
 
@@ -387,6 +424,7 @@ export class WalletAuthController extends Controller {
         phone: body.phone,
         email: body.email || (body.username?.includes('@') ? body.username : undefined),
         pin: body.pin,
+        recovery: body.recovery === true,
       })
 
       if (result.token) {

@@ -7,6 +7,7 @@ import { Notifications } from '@mantine/notifications'
 import { MilestoneHost } from '@/components/feedback/Milestone'
 import { FileViewerHost } from '../../shared/FileViewer'
 import { registerNativeFileOpener } from '@/lib/openWith'
+import { registerNativeClockLocation } from '@/lib/clockLocation'
 import { setNativeFileSaver } from '../../shared/fileData'
 import { shareFromPhone } from '@/lib/exportFile'
 import { credentisTheme } from '@/lib/theme/credentis-theme'
@@ -27,7 +28,7 @@ import {
 } from '@/lib/auth'
 import { membershipOpensOrganization, readMemberships } from '../../shared/organizationMemberships'
 import { TASK_CONTEXT_KEY } from '../../shared/taskContext'
-import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 import api from '@/lib/api'
 import { initializeOfflineStorage } from '@/lib/offline/storage'
 import { syncWalletSnapshot } from '@/lib/offline/walletSnapshotSync'
@@ -244,6 +245,7 @@ export default function App({ Component, pageProps, router }: AppProps) {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
   useEffect(() => registerNativeFileOpener(), [])
+  useEffect(() => registerNativeClockLocation(), [])
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined
     return setNativeFileSaver((file) => {
@@ -424,6 +426,15 @@ export default function App({ Component, pageProps, router }: AppProps) {
     }
     if (hasToken && localStorage.getItem(PIN_CHANGE_FLAG) === '1' && !router.pathname.startsWith('/login')) {
       router.replace(`/login/change-pin?returnTo=${encodeURIComponent(router.asPath)}`)
+      return
+    }
+    if (
+      hasToken &&
+      localStorage.getItem(GUARD_REENROL_FLAG) === '1' &&
+      !router.pathname.startsWith('/settings/security') &&
+      !router.pathname.startsWith('/login')
+    ) {
+      router.replace('/settings/security/')
       return
     }
 

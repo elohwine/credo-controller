@@ -1,7 +1,7 @@
 /**
- * SyncDialog — mobile wallet backup & recovery modal.
- * Mirrors portal's components/recovery/SyncDialog but uses Mantine only (no Tailwind).
- * Calls the same /api/ssi/auth/sync endpoint as the portal.
+ * SyncDialog — unused legacy backup modal (no screen mounts it).
+ * Do not call /api/ssi/auth/sync — that endpoint does not exist.
+ * Lost-phone access is Credentis Guard recovery (PIN → OTP or dual-admin), then Device Guard re-enrol.
  */
 import { PRODUCT_NAME } from '@/lib/orgProfile'
 import React, { useState } from 'react';

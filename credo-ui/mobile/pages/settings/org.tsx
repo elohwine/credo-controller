@@ -31,7 +31,8 @@ import ErrorAlert from '@/components/shared/ErrorAlert';
 import HandoffSettingsCard from '@/components/shared/HandoffSettingsCard';
 import RequestFlowSettingsCard from '@/components/shared/RequestFlowSettingsCard';
 import RecordSettingsCard from '@/components/shared/RecordSettingsCard';
-import DeviceTrustSettingsCard from '@/components/shared/DeviceTrustSettingsCard';
+import DeviceTrustSettingsCard from '@/components/shared/DeviceTrustSettingsCard'
+import CredentisGuardSettingsCard from '@/components/shared/CredentisGuardSettingsCard';
 import StaffCardStepsCard from '@/components/shared/StaffCardStepsCard';
 import WhatsAppAlertsCard from '@/components/shared/WhatsAppAlertsCard';
 import PublicOfferingsCard from '@/components/org/PublicOfferingsCard';
@@ -2575,6 +2576,7 @@ export default function OrgSettingsPage() {
             {section === 'records' && activeId && <RecordSettingsCard orgTenantId={activeId} canEdit={canManageOrgSetup} />}
 
             {section === 'records' && <StaffCardStepsCard orgTenantId={activeId} canEdit={canManageOrgSetup} />}
+            {section === 'records' && <CredentisGuardSettingsCard orgTenantId={activeId} canEdit={canManageOrgSetup} />}
             {section === 'records' && <DeviceTrustSettingsCard orgTenantId={activeId} canEdit={canManageOrgSetup} />}
             {section === 'alerts' && <WhatsAppAlertsCard orgTenantId={activeId} canEdit={canManageOrgSetup} />}
             {section === 'brand' && activeId && (canManageOrgSetup ? (

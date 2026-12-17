@@ -23,6 +23,7 @@ import { friendlyRequestError } from '@/lib/requestError'
 import { DeviceSecurityPanel, type AccountDevice } from '../../../shared/security/DeviceSecurityPanel'
 import {
   ChangePinForm,
+  GUARD_REENROL_FLAG,
   SignInMethods,
   secretProblem,
   type SignInMethodsApi,
@@ -183,8 +184,9 @@ export default function AccountSecurity() {
     setMessage(null)
     try {
       await enrollLoginDevice(pin, label.trim() || 'My Android phone')
+      localStorage.removeItem(GUARD_REENROL_FLAG)
       done(
-        'Sign-in with this phone is on',
+        'Device Guard is on',
         'Next time, tap "Sign in with this phone" and use your fingerprint, face or screen lock.',
       )
     } catch (failure) {
@@ -202,11 +204,11 @@ export default function AccountSecurity() {
     try {
       await enrollThisPhone(`${label.trim() || 'My Android phone'} — money`, pin)
       done(
-        'Fingerprint for money is on',
+        'Device Guard for money is on',
         'This phone will ask for your fingerprint or face before money is released, paid out or recorded.',
       )
     } catch (failure) {
-      setError(friendlyRequestError(failure, 'Could not turn on fingerprint for money'))
+      setError(friendlyRequestError(failure, 'Could not turn on Device Guard for money'))
       throw failure
     } finally {
       setBusy(null)

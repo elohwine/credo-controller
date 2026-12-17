@@ -199,7 +199,23 @@ export class DeviceTrustService {
         input.usage === 'login' ? 'strong_or_device_credential' : 'strong_biometric',
         id,
       )
-      return this.toDevice(this.requireKey(id))
+      const enrolled = this.toDevice(this.requireKey(id))
+      // Credentis Guard: a new login phone kills other login keys and sessions (lost-phone recovery).
+      if (input.usage === 'login') {
+        // Inline seal (same DB): revoke other login keys + bump session_version.
+        db.prepare(
+          `UPDATE device_keys SET revoked_at = ?
+            WHERE wallet_tenant_id = ? AND key_usage = 'login' AND id != ? AND revoked_at IS NULL`,
+        ).run(now, input.walletTenantId, id)
+        db.prepare(
+          `DELETE FROM device_login_approvals WHERE device_key_id IN (
+             SELECT id FROM device_keys WHERE wallet_tenant_id = ? AND revoked_at IS NOT NULL)`,
+        ).run(input.walletTenantId)
+        db.prepare(
+          `UPDATE ssi_users SET session_version = session_version + 1, updated_at = ? WHERE tenant_id = ?`,
+        ).run(now, input.walletTenantId)
+      }
+      return enrolled
     })()
   }
 

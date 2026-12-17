@@ -48,6 +48,25 @@ export function locationServicesDisabled(error: unknown): boolean {
   return /location services (are )?(not enabled|disabled|off)|location (is )?(disabled|off)|gps (is )?(disabled|off)|provider.*disabled/i.test(text)
 }
 
+/**
+ * Plain words for a failed location read. Capacitor often rejects with `{ message, code }` that is
+ * not an `Error`, so `instanceof Error` alone leaves the soft clock-in snackbar blank.
+ */
+export function locationErrorWords(error: unknown): string {
+  const code = String((error as { code?: unknown })?.code ?? '')
+  const message = String(
+    (error as { message?: unknown })?.message ?? (error instanceof Error ? error.message : '') ?? '',
+  ).trim()
+  const text = `${code} ${message}`.trim()
+  if (!text) return LOCATION_NOT_FOUND
+  if (locationRefused(error) || /OS-PLUG-GLOC-0003/i.test(text)) return LOCATION_DENIED
+  if (locationServicesDisabled(error) || /OS-PLUG-GLOC-0007|OS-PLUG-GLOC-0009|OS-PLUG-GLOC-0016/i.test(text)) {
+    return LOCATION_SERVICES_OFF
+  }
+  if (/OS-PLUG-GLOC-0010|timeout|could not obtain location/i.test(text)) return LOCATION_NOT_FOUND
+  return message || LOCATION_NOT_FOUND
+}
+
 function guarded<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(Object.assign(new Error('Timeout expired'), { code: 3 })), ms)
@@ -140,25 +159,66 @@ export async function readOptionalLocation(timeoutMs = 4_000): Promise<LocationF
   }
 }
 
+/** Soft clock-in / proximity reader registered by the phone app (Capacitor Geolocation). */
+export type NativeClockLocationReader = () => Promise<LocationFix | null>
+
+let nativeClockLocationReader: NativeClockLocationReader | null = null
+let lastClockLocationMiss = ''
+
+/**
+ * The phone app registers this so clock-in and soft proximity use Capacitor Geolocation (Android's
+ * own system dialog). The website never does; older installs without it keep the browser path.
+ * Returns a function that clears the registration.
+ */
+export function setNativeClockLocationReader(reader: NativeClockLocationReader): () => void {
+  nativeClockLocationReader = reader
+  return () => {
+    if (nativeClockLocationReader === reader) nativeClockLocationReader = null
+  }
+}
+
+/**
+ * Why the last soft clock-in / finish-location read had no point (permission refused, GPS off, or
+ * timed out). Cleared at the start of each `readClockLocation`. Empty when a fix was found.
+ */
+export function lastClockLocationError(): string {
+  return lastClockLocationMiss
+}
+
+/** Record why a soft location read failed, for finish-location copy. Phone Cap path and shared catch. */
+export function noteClockLocationError(message: string): void {
+  lastClockLocationMiss = String(message || '').trim()
+}
+
 /**
  * Where the person is for clock-in / clock-out. Uses the same attempt stack as job arrival and
- * photos (precise, then network). On a Capacitor phone it asks through Capacitor Geolocation
- * (system dialog, no explain sheet); on the website it uses the browser. Never throws: returns
+ * photos (precise, then network). On the phone app a registered Cap reader asks through Android's
+ * system dialog (no in-app sheet); on the website it uses the browser. Never throws: returns
  * null when refused or off so clock-in can proceed and finish location later.
  */
 export async function readClockLocation(): Promise<LocationFix | null> {
+  lastClockLocationMiss = ''
   try {
+    if (nativeClockLocationReader) {
+      const fix = await nativeClockLocationReader()
+      // Registered path already asked the system; do not fall through to browser geolocation.
+      return fix
+    }
     const native = await readNativeClockLocation()
     if (native) return native
     return await readLocationFix(browserLocationReader)
-  } catch {
+  } catch (error) {
+    if (!lastClockLocationMiss) noteClockLocationError(locationErrorWords(error))
     return null
   }
 }
 
 /**
- * Capacitor Geolocation on the phone app. Loaded by string so the website build does not need the
- * Capacitor packages. Returns null when Capacitor is not there or permission is refused.
+ * Fallback Cap path when the phone has not registered a reader (e.g. an older web bundle). Loaded
+ * by string so the website build does not need the Capacitor packages. Prefer
+ * `setNativeClockLocationReader` on the phone so webpack includes the plugin.
+ * Uses `getCurrentPosition` only (system Allow dialog); does not call Cap check/requestPermissions,
+ * which throw when device Location is off and never show the dialog.
  */
 async function readNativeClockLocation(): Promise<LocationFix | null> {
   try {
@@ -166,17 +226,12 @@ async function readNativeClockLocation(): Promise<LocationFix | null> {
     const core = await load('@capacitor/core')
     if (!core?.Capacitor?.isNativePlatform?.()) return null
     const { Geolocation } = await load('@capacitor/geolocation')
-    const current = await Geolocation.checkPermissions()
-    const granted = current.location === 'granted' || current.coarseLocation === 'granted'
-    if (!granted) {
-      const asked = await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] })
-      if (asked.location !== 'granted' && asked.coarseLocation !== 'granted') return null
-    }
     return await readLocationFix(async (request) => {
       const pos = await Geolocation.getCurrentPosition(request)
       return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
     })
-  } catch {
+  } catch (error) {
+    noteClockLocationError(locationErrorWords(error))
     return null
   }
 }

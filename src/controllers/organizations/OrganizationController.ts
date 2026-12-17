@@ -841,6 +841,104 @@ export class OrganizationController extends Controller {
   }
 
   /**
+   * Credentis Guard MFA policy for this organisation (G1/G2/G3, OTP recovery, dual-admin).
+   */
+  @Get('/{orgTenantId}/credentis-guard')
+  @Security('jwt')
+  public async getCredentisGuard(
+    @Request() request: ExRequest,
+    @Path() orgTenantId: string,
+  ): Promise<{
+    orgTenantId: string
+    minLevel: string
+    allowOtpRecovery: boolean
+    dualAdminRecovery: boolean
+    updatedAt: string
+  }> {
+    const user = (request as any).user
+    if (!user?.id) throw new StatusException('Unauthorized', 401)
+    if (user.tenantId !== orgTenantId || !user.orgRole) {
+      throw new StatusException('Organization-scoped token required', 403)
+    }
+    const { credentisGuardService } = await import('../../services/CredentisGuardService')
+    return credentisGuardService.getOrgPolicy(orgTenantId)
+  }
+
+  @Patch('/{orgTenantId}/credentis-guard')
+  @Security('jwt')
+  public async updateCredentisGuard(
+    @Request() request: ExRequest,
+    @Path() orgTenantId: string,
+    @Body()
+    body: {
+      minLevel?: 'G1' | 'G2' | 'G3'
+      allowOtpRecovery?: boolean
+      dualAdminRecovery?: boolean
+    },
+  ): Promise<{
+    orgTenantId: string
+    minLevel: string
+    allowOtpRecovery: boolean
+    dualAdminRecovery: boolean
+    updatedAt: string
+  }> {
+    const user = (request as any).user
+    if (!user?.id) throw new StatusException('Unauthorized', 401)
+    if (user.tenantId !== orgTenantId || !user.orgRole) {
+      throw new StatusException('Organization-scoped token required', 403)
+    }
+    const role = String(user.orgRole || '').toLowerCase()
+    if (role !== 'owner' && role !== 'admin') {
+      throw new StatusException('Only an owner or admin can change Credentis Guard.', 403)
+    }
+    const { credentisGuardService } = await import('../../services/CredentisGuardService')
+    return credentisGuardService.setOrgPolicy(orgTenantId, body || {})
+  }
+
+  /** Dual-admin Credentis Guard recovery: first owner/admin starts the wipe of a member's devices. */
+  @Post('/{orgTenantId}/credentis-guard/recovery')
+  @Security('jwt')
+  public async startGuardRecovery(
+    @Request() request: ExRequest,
+    @Path() orgTenantId: string,
+    @Body() body: { userId: string },
+  ): Promise<{ requestId: string; expiresAt: string }> {
+    const user = (request as any).user
+    if (!user?.id) throw new StatusException('Unauthorized', 401)
+    if (user.tenantId !== orgTenantId || !user.orgRole) {
+      throw new StatusException('Organization-scoped token required', 403)
+    }
+    const { credentisGuardService } = await import('../../services/CredentisGuardService')
+    return credentisGuardService.startDualAdminRecovery({
+      orgTenantId,
+      targetUserId: String(body?.userId || ''),
+      requestedBy: user.id,
+    })
+  }
+
+  /** Second owner/admin confirms; login devices for that member are revoked. */
+  @Post('/{orgTenantId}/credentis-guard/recovery/{requestId}/confirm')
+  @Security('jwt')
+  public async confirmGuardRecovery(
+    @Request() request: ExRequest,
+    @Path() orgTenantId: string,
+    @Path() requestId: string,
+  ): Promise<{ ok: true; userId: string }> {
+    const user = (request as any).user
+    if (!user?.id) throw new StatusException('Unauthorized', 401)
+    if (user.tenantId !== orgTenantId || !user.orgRole) {
+      throw new StatusException('Organization-scoped token required', 403)
+    }
+    const { credentisGuardService } = await import('../../services/CredentisGuardService')
+    const result = credentisGuardService.confirmDualAdminRecovery({
+      orgTenantId,
+      requestId,
+      confirmedBy: user.id,
+    })
+    return { ok: true, userId: result.userId }
+  }
+
+  /**
    * Get org proof VC policy used by VP request builders.
    *
    * Requires an org-scoped token.

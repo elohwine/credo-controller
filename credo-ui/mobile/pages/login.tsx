@@ -13,7 +13,7 @@ import { useForm } from '@mantine/form'
 import { IconLock, IconFingerprint } from '@tabler/icons-react'
 import api from '@/lib/api'
 import { applyPersonalWalletContext, getPersonalWalletTenantId, openOrganizationAfterSignIn, syncOrgContextFromServer } from '@/lib/auth'
-import { PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
+import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 import { SecretField, rememberSignInKind, secretProblem } from '../../shared/security/SecretField'
 import {
   authorizeDevice,
@@ -54,7 +54,13 @@ export default function LoginPage() {
     tenantId: string
     identifier: string
     mustChangePin: boolean
+    mode?: 'step_up' | 'recovery'
+    requiredLevel?: string
+    requireDevice?: boolean
+    requireCard?: boolean
+    allowOtp?: boolean
   } | null>(null)
+  const [needsGuardCard, setNeedsGuardCard] = useState(false)
   const [otpPhone, setOtpPhone] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpSentTo, setOtpSentTo] = useState('')
@@ -123,10 +129,10 @@ export default function LoginPage() {
   }, [router.query.phone])
 
   /** Signs in and restores this account's context. Shared by the sign-in form and new accounts. */
-  const signIn = async (identifier: string, pin: string) => {
+  const signIn = async (identifier: string, pin: string, recovery = false) => {
     const email = identifier.includes('@') ? identifier : undefined
     const phone = email ? undefined : identifier
-    const res = await api.post('/api/wallet/auth/login', { phone, email, pin })
+    const res = await api.post('/api/wallet/auth/login', { phone, email, pin, recovery: recovery || undefined })
     rememberSignInKind(pin)
     if (res.data?.secondFactor) {
       return {
@@ -162,15 +168,16 @@ export default function LoginPage() {
     return { mustChangePin }
   }
 
-  const handleLogin = async (values: typeof loginForm.values) => {
+  const handleLogin = async (values: typeof loginForm.values, recovery = false) => {
     // One tap signs in once, even if the keyboard closing fires a second submit.
     if (submitting.current) return
     submitting.current = true
     setLoading(true)
     setError(null)
+    setNeedsGuardCard(false)
     try {
       const identifier = values.identifier.trim()
-      const result = await signIn(identifier, values.pin)
+      const result = await signIn(identifier, values.pin, recovery)
       const mustChangePin = result.mustChangePin
       if (result.secondFactor) {
         setPendingSecondFactor({
@@ -198,7 +205,12 @@ export default function LoginPage() {
     }
   }
 
-  const finishSecondFactor = async (session: { token?: string; tenantId?: string; mustChangePin?: boolean }) => {
+  const finishSecondFactor = async (session: {
+    token?: string
+    tenantId?: string
+    mustChangePin?: boolean
+    mustReenrolDevice?: boolean
+  }) => {
     if (!session.token || !session.tenantId) throw new Error('The sign-in confirmation did not return a session.')
     applyPersonalWalletContext(session.token, session.tenantId)
     rememberPhoneWallet(session.tenantId)
@@ -211,6 +223,12 @@ export default function LoginPage() {
       return
     }
     localStorage.removeItem(PIN_CHANGE_FLAG)
+    if (session.mustReenrolDevice) {
+      localStorage.setItem(GUARD_REENROL_FLAG, '1')
+      router.replace('/settings/security/')
+      return
+    }
+    localStorage.removeItem(GUARD_REENROL_FLAG)
     await syncOrgContextFromServer()
     await openOrganizationAfterSignIn()
     void import('@/lib/offline/walletSnapshotSync')
@@ -231,9 +249,46 @@ export default function LoginPage() {
         secondFactorChallengeId: pendingSecondFactor.challengeId,
         secondFactorChallengeToken: pendingSecondFactor.challengeToken,
       })
+      if (result.needsCard) {
+        setNeedsGuardCard(true)
+        return
+      }
       await finishSecondFactor(result)
     } catch (err: any) {
-      setError(friendlyRequestError(err, 'Could not confirm with this phone. You can use a text message code instead.'))
+      setError(
+        friendlyRequestError(
+          err,
+          pendingSecondFactor.allowOtp
+            ? 'Could not confirm with this phone. You can use a one-time code instead.'
+            : 'Could not confirm with this phone. Turn on device Guard in Settings, or ask an owner for recovery help.',
+        ),
+      )
+    } finally {
+      submitting.current = false
+      setLoading(false)
+    }
+  }
+
+  const handleSecondFactorCard = async () => {
+    if (!pendingSecondFactor || submitting.current) return
+    submitting.current = true
+    setLoading(true)
+    setError(null)
+    try {
+      const result = await authorizeDevice({
+        purpose: 'pin_second_factor_card',
+        walletId: pendingSecondFactor.tenantId,
+        secondFactorChallengeId: pendingSecondFactor.challengeId,
+        secondFactorChallengeToken: pendingSecondFactor.challengeToken,
+      })
+      await finishSecondFactor(result)
+    } catch (err: any) {
+      setError(
+        friendlyRequestError(
+          err,
+          'Could not confirm with your staff or identity card. Accept the card in Inbox, then try again.',
+        ),
+      )
     } finally {
       submitting.current = false
       setLoading(false)
@@ -382,11 +437,16 @@ export default function LoginPage() {
 
           {pendingSecondFactor ? (
             <Stack gap="md">
-              <Alert color="blue" title="Confirm it's you">
-                That is right. Confirm with the phone that signs you in, or with a one-time code sent to your{' '}
-                {pendingSecondFactor.identifier.includes('@') ? 'email' : 'phone'}.
+              <Alert color="blue" title={pendingSecondFactor.mode === 'recovery' ? 'Recover access' : 'Credentis Guard'}>
+                {needsGuardCard
+                  ? 'Your phone is confirmed. Share your staff or identity card to finish Card Guard.'
+                  : pendingSecondFactor.mode === 'recovery'
+                    ? 'Confirm with a one-time code. Then enrol this phone under Settings → Sign-in and security.'
+                    : pendingSecondFactor.requireCard
+                      ? 'Confirm with this phone (device Guard), then your staff card (Card Guard). Biometrics stay on the phone.'
+                      : 'Confirm with this phone. Fingerprint or face unlocks the device key — it is never sent to the server.'}
               </Alert>
-              {hasSecondFactorDevice && (
+              {hasSecondFactorDevice && pendingSecondFactor.requireDevice !== false && !needsGuardCard && (
                 <Button
                   size="lg"
                   fullWidth
@@ -397,42 +457,66 @@ export default function LoginPage() {
                   Confirm with this phone
                 </Button>
               )}
-              <Divider label="or use a one-time code" />
-              {!otpSentTo ? (
-                <Button variant="light" h={48} loading={loading} onClick={() => void sendSecondFactorOtp()}>
-                  {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
+              {(needsGuardCard ||
+                (pendingSecondFactor.requireCard && pendingSecondFactor.requireDevice === false)) && (
+                <Button size="lg" fullWidth loading={loading} onClick={() => void handleSecondFactorCard()}>
+                  Confirm with staff card
                 </Button>
-              ) : (
-                <>
-                  <Text size="sm" c="dimmed">
-                    Code sent to {otpSentTo}.
-                  </Text>
-                  <TextInput
-                    label="6-digit code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(event) => setOtpCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))}
-                  />
-                  <Button
-                    loading={loading}
-                    disabled={otpCode.length !== 6}
-                    onClick={() => void verifySecondFactorOtp()}
-                  >
-                    Verify code
-                  </Button>
-                  <Button variant="subtle" loading={loading} onClick={() => void sendSecondFactorOtp()}>
-                    Send a new code
-                  </Button>
-                </>
               )}
-              <Button variant="subtle" disabled={loading} onClick={() => setPendingSecondFactor(null)}>
+              {pendingSecondFactor.allowOtp ? (
+                <>
+                  {hasSecondFactorDevice && pendingSecondFactor.mode !== 'recovery' ? (
+                    <Divider label="or recover with a one-time code" />
+                  ) : null}
+                  {!otpSentTo ? (
+                    <Button variant="light" h={48} loading={loading} onClick={() => void sendSecondFactorOtp()}>
+                      {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
+                    </Button>
+                  ) : (
+                    <>
+                      <Text size="sm" c="dimmed">
+                        Code sent to {otpSentTo}.
+                      </Text>
+                      <TextInput
+                        label="6-digit code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(event) => setOtpCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))}
+                      />
+                      <Button
+                        loading={loading}
+                        disabled={otpCode.length !== 6}
+                        onClick={() => void verifySecondFactorOtp()}
+                      >
+                        Verify code
+                      </Button>
+                      <Button variant="subtle" loading={loading} onClick={() => void sendSecondFactorOtp()}>
+                        Send a new code
+                      </Button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <Text size="sm" c="dimmed">
+                  A text or email code is not available for this organisation. Use your enrolled phone, or ask an owner
+                  for Credentis Guard recovery help.
+                </Text>
+              )}
+              <Button
+                variant="subtle"
+                disabled={loading}
+                onClick={() => {
+                  setPendingSecondFactor(null)
+                  setNeedsGuardCard(false)
+                }}
+              >
                 Cancel sign-in
               </Button>
             </Stack>
           ) : tab === 'login' ? (
-            <form onSubmit={loginForm.onSubmit(handleLogin)}>
+            <form onSubmit={loginForm.onSubmit((values) => void handleLogin(values, false))}>
               <Stack gap="md">
                 <PhoneField
                   surface="phone"
@@ -467,10 +551,18 @@ export default function LoginPage() {
                       Sign in with this phone
                     </Button>
                     <Text size="xs" c="dimmed" ta="center">
-                      Confirm with strong biometrics or your phone screen lock.
+                      Device Guard: fingerprint or face unlocks this phone&apos;s sign-in key.
                     </Text>
                   </>
                 )}
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  disabled={loading}
+                  onClick={() => void handleLogin(loginForm.values, true)}
+                >
+                  I lost my phone — recover access
+                </Button>
               </Stack>
             </form>
           ) : setupStep < 3 ? (

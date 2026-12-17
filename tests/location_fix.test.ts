@@ -6,6 +6,7 @@ import {
   LOCATION_DENIED,
   LOCATION_NOT_FOUND,
   LOCATION_SERVICES_OFF,
+  locationErrorWords,
   locationRefused,
   locationServicesDisabled,
   readLocationFix,
@@ -135,6 +136,29 @@ describe('location for a geotagged step photo', () => {
     expect(timePanels).not.toContain('Share my location')
     expect(timePanels).toContain('Allow location to finish clock-in')
     expect(timePanels).toContain('LOCATION_LATER')
+    expect(timePanels).toContain('locationMissWords')
+    expect(timePanels).toContain('lastClockLocationError')
+    // Phone clock-in registers Cap Geolocation via getCurrentPosition (system Allow dialog;
+    // no Cap check/requestPermissions — those skip the dialog when device Location is off).
+    const locationShared = read('credo-ui/shared/location.ts')
+    const clockLocation = read('credo-ui/mobile/lib/clockLocation.ts')
+    const phoneApp = read('credo-ui/mobile/pages/_app.tsx')
+    expect(locationShared).toContain('export function setNativeClockLocationReader')
+    expect(locationShared).toContain('export function lastClockLocationError')
+    expect(locationShared).toContain('export function locationErrorWords')
+    expect(clockLocation).toContain("import('@capacitor/geolocation')")
+    expect(clockLocation).toContain('getCurrentPosition')
+    expect(clockLocation).not.toMatch(/Geolocation\.(requestPermissions|checkPermissions)/)
+    expect(clockLocation).not.toContain('ensureLocationPermission')
+    expect(clockLocation).not.toContain('PermissionExplainHost')
+    expect(phoneApp).toContain('registerNativeClockLocation')
+    // Cap plain rejects map to permission / GPS-off words (not a blank snackbar).
+    expect(locationErrorWords({ code: 'OS-PLUG-GLOC-0003', message: 'Location permission request was denied.' })).toBe(
+      LOCATION_DENIED,
+    )
+    expect(locationErrorWords({ code: 'OS-PLUG-GLOC-0007', message: 'Location services are not enabled.' })).toBe(
+      LOCATION_SERVICES_OFF,
+    )
     // Mobile arrival uses readDeviceLocation (Capacitor on native, browser on web) and shows inline locating/error state.
     expect(phoneFinance).toContain('readDeviceLocation(')
     expect(phoneFinance).toContain('cpLocationError')

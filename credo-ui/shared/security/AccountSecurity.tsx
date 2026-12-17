@@ -70,15 +70,16 @@ const REMINDER_COPY: Record<SecurityStep, { done: string; open: string; phone: s
     action: 'Change PIN',
   },
   phoneSignIn: {
-    done: 'Sign-in with fingerprint',
-    open: 'Sign in with your fingerprint',
-    phone: 'Use fingerprint, face or screen lock instead of typing your PIN. It only works on this phone.',
-    web: `Turn it on in the ${PRODUCT_NAME} Android app under Settings, Security. Then scan the code here to sign in without your PIN.`,
+    done: 'Device Guard on this phone',
+    open: 'Turn on Device Guard',
+    phone:
+      'Fingerprint or face unlocks this phone’s sign-in key (Credentis Guard). The biometric never leaves the phone.',
+    web: `Turn on Device Guard in the ${PRODUCT_NAME} Android app under Settings, Security. Then scan the code here to sign in without your PIN.`,
     action: 'Turn on',
   },
   moneyConfirm: {
-    done: 'Fingerprint for money',
-    open: 'Confirm money with your fingerprint',
+    done: 'Device Guard for money',
+    open: 'Confirm money with Device Guard',
     phone: 'Someone who only knows your PIN cannot release, pay out or record money.',
     web: `Someone who only knows your PIN cannot release, pay out or record money. Turn it on in the ${PRODUCT_NAME} Android app.`,
     action: 'Turn on',
@@ -86,7 +87,7 @@ const REMINDER_COPY: Record<SecurityStep, { done: string; open: string; phone: s
 }
 
 /**
- * A short card on Home while the person has not set their own PIN or turned on fingerprint sign-in
+ * A short card on Home while the person has not set their own PIN or turned on Device Guard
  * (and fingerprint for money, when they handle money). Hidden once everything is on; "Not now"
  * hides it for a week on this device.
  */
@@ -179,6 +180,9 @@ export function SecurityReminder({
 
 /** Set while a temporary PIN from an organisation has not been replaced. Both apps read it. */
 export const PIN_CHANGE_FLAG = 'credoPinChangeRequired'
+
+/** Set after Credentis Guard lost-phone recovery until Device Guard is enrolled again. */
+export const GUARD_REENROL_FLAG = 'credoGuardReenrolRequired'
 
 export { pinProblem, secretProblem } from './SecretField'
 

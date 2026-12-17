@@ -15,7 +15,12 @@ import { WalletLoginService } from './WalletLoginService'
 import { stageProofService } from './ssi/StageProofService'
 import { PRODUCT_NAME } from '../config/productEdition'
 
-export type DeviceLoginPurpose = 'device_login' | 'web_login' | 'change_pin' | 'pin_second_factor'
+export type DeviceLoginPurpose =
+  | 'device_login'
+  | 'web_login'
+  | 'change_pin'
+  | 'pin_second_factor'
+  | 'pin_second_factor_card'
 export interface DeviceLoginStart {
   challengeId: string
   payload: string
@@ -58,7 +63,9 @@ export class DeviceLoginService {
   }): DeviceLoginStart {
     const db = DatabaseManager.getDatabase()
     if (
-      !['device_login', 'web_login', 'change_pin', 'pin_second_factor'].includes(input.purpose) ||
+      !['device_login', 'web_login', 'change_pin', 'pin_second_factor', 'pin_second_factor_card'].includes(
+        input.purpose,
+      ) ||
       !input.deviceKeyId ||
       input.deviceKeyId.length > 128
     ) {
@@ -138,7 +145,7 @@ export class DeviceLoginService {
       operation.newPinHash = this.auth.pinDigest(input.newPin!)
       operation.newSecretKind = secretKind(input.newPin!)
     }
-    if (input.purpose === 'pin_second_factor') {
+    if (input.purpose === 'pin_second_factor' || input.purpose === 'pin_second_factor_card') {
       const challengeId = String(input.secondFactorChallengeId || '')
       const challengeToken = String(input.secondFactorChallengeToken || '')
       const pending = this.auth.secondFactorWallet(challengeId, challengeToken)
@@ -181,6 +188,7 @@ export class DeviceLoginService {
     tenantId?: string
     presented?: boolean
     mustChangePin?: boolean
+    needsCard?: boolean
   }> {
     if (!input.signature || input.signature.length > 1024 || !/^[A-Za-z0-9_-]{40,100}$/.test(input.challengeId)) {
       throw new StatusException('This device sign-in could not be verified.', 401)
@@ -218,12 +226,32 @@ export class DeviceLoginService {
     if (row.purpose === 'pin_second_factor') {
       const challengeId = saved.operation.secondFactorChallengeId
       if (!challengeId) throw new StatusException('This sign-in step is unavailable.', 400)
+      const completion = this.auth.noteLoginSecondFactorDevice(challengeId, row.wallet_tenant_id)
+      if (!completion.complete) {
+        return {
+          tenantId: row.wallet_tenant_id,
+          mustChangePin: completion.mustChangePin,
+          needsCard: true,
+        }
+      }
       const session = await this.authenticateWallet(request, row.wallet_tenant_id, row.device_key_id)
       if (session.tenantId !== row.wallet_tenant_id) {
         throw new StatusException('The phone card belongs to a different account.', 401)
       }
-      const completion = this.auth.completeLoginSecondFactor(challengeId, row.wallet_tenant_id)
       return { ...session, mustChangePin: completion.mustChangePin }
+    }
+    if (row.purpose === 'pin_second_factor_card') {
+      const challengeId = saved.operation.secondFactorChallengeId
+      if (!challengeId) throw new StatusException('This sign-in step is unavailable.', 400)
+      // Device factor must already be noted (Confirm with this phone). Card presentation finishes G3.
+      const session = await this.authenticateWallet(request, row.wallet_tenant_id, row.device_key_id, {
+        tenantId: row.wallet_tenant_id,
+        challengeId,
+      })
+      if (session.tenantId !== row.wallet_tenant_id) {
+        throw new StatusException('The staff or identity card belongs to a different account.', 401)
+      }
+      return session
     }
     if (row.purpose === 'web_login') {
       const { authorizationRequest, verificationId } = saved.operation
@@ -266,9 +294,14 @@ export class DeviceLoginService {
     return this.authenticateWallet(request, row.wallet_tenant_id, row.device_key_id)
   }
 
-  private async authenticateWallet(request: Request, walletTenantId: string, deviceKeyId: string) {
+  private async authenticateWallet(
+    request: Request,
+    walletTenantId: string,
+    deviceKeyId: string,
+    secondFactor?: { tenantId: string; challengeId: string },
+  ) {
     const service = new WalletLoginService(this.agent, this.auth)
-    const start = await service.start()
+    const start = await service.start(secondFactor)
     DatabaseManager.getDatabase()
       .prepare(
         'INSERT INTO device_login_approvals (verification_id, wallet_tenant_id, device_key_id, approved_at) VALUES (?, ?, ?, ?)',
@@ -289,6 +322,10 @@ export class DeviceLoginService {
     if (!result) throw new StatusException('Your wallet did not complete the sign-in.', 503)
     if (result.status !== 'verified')
       throw new StatusException('Your wallet is still checking this sign-in. Please try again.', 503)
-    return { token: result.token, tenantId: result.tenantId }
+    return {
+      token: result.token,
+      tenantId: result.tenantId,
+      mustChangePin: result.mustChangePin,
+    }
   }
 }

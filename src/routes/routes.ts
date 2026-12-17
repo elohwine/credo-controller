@@ -3263,7 +3263,7 @@ const models: TsoaRoute.Models = {
             "tenantId": {"dataType":"string","required":true},
             "displayName": {"dataType":"string"},
             "mustChangePin": {"dataType":"boolean"},
-            "secondFactor": {"dataType":"nestedObjectLiteral","nestedProperties":{"expiresAt":{"dataType":"string","required":true},"challengeToken":{"dataType":"string","required":true},"challengeId":{"dataType":"string","required":true}}},
+            "secondFactor": {"dataType":"nestedObjectLiteral","nestedProperties":{"allowOtp":{"dataType":"boolean"},"requireCard":{"dataType":"boolean"},"requireDevice":{"dataType":"boolean"},"requiredLevel":{"dataType":"string"},"mode":{"dataType":"string"},"expiresAt":{"dataType":"string","required":true},"challengeToken":{"dataType":"string","required":true},"challengeId":{"dataType":"string","required":true}}},
         },
         "additionalProperties": false,
     },
@@ -3284,6 +3284,7 @@ const models: TsoaRoute.Models = {
             "phone": {"dataType":"string"},
             "email": {"dataType":"string"},
             "pin": {"dataType":"string","required":true},
+            "recovery": {"dataType":"boolean"},
         },
         "additionalProperties": false,
     },
@@ -3570,7 +3571,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "DeviceLoginPurpose": {
         "dataType": "refAlias",
-        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["device_login"]},{"dataType":"enum","enums":["web_login"]},{"dataType":"enum","enums":["change_pin"]},{"dataType":"enum","enums":["pin_second_factor"]}],"validators":{}},
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["device_login"]},{"dataType":"enum","enums":["web_login"]},{"dataType":"enum","enums":["change_pin"]},{"dataType":"enum","enums":["pin_second_factor"]},{"dataType":"enum","enums":["pin_second_factor_card"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "WalletLoginStart": {
@@ -3631,6 +3632,7 @@ const models: TsoaRoute.Models = {
             "email": {"dataType":"string"},
             "phone": {"dataType":"string"},
             "pin": {"dataType":"string"},
+            "recovery": {"dataType":"boolean"},
         },
         "additionalProperties": {"dataType":"any"},
     },
@@ -5916,7 +5918,7 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "PartnerVerificationResult": {
         "dataType": "refAlias",
-        "type": {"dataType":"union","subSchemas":[{"dataType":"nestedObjectLiteral","nestedProperties":{"expiresAt":{"dataType":"string","required":true},"status":{"dataType":"enum","enums":["pending"],"required":true}}},{"dataType":"nestedObjectLiteral","nestedProperties":{"verifiedAt":{"dataType":"string","required":true},"claims":{"ref":"Record_string.unknown_","required":true},"subject":{"dataType":"string","required":true},"reasonCode":{"dataType":"enum","enums":["verified"],"required":true},"status":{"dataType":"enum","enums":["verified"],"required":true}}},{"dataType":"nestedObjectLiteral","nestedProperties":{"reasonCode":{"ref":"Exclude_PartnerVerificationReason.verified_","required":true},"status":{"dataType":"enum","enums":["failed"],"required":true}}}],"validators":{}},
+        "type": {"dataType":"union","subSchemas":[{"dataType":"nestedObjectLiteral","nestedProperties":{"expiresAt":{"dataType":"string","required":true},"status":{"dataType":"enum","enums":["pending"],"required":true}}},{"dataType":"nestedObjectLiteral","nestedProperties":{"assurance":{"dataType":"nestedObjectLiteral","nestedProperties":{"deviceKeyHash":{"dataType":"string"},"factors":{"dataType":"array","array":{"dataType":"string"},"required":true},"level":{"dataType":"string","required":true}}},"verifiedAt":{"dataType":"string","required":true},"claims":{"ref":"Record_string.unknown_","required":true},"subject":{"dataType":"string","required":true},"reasonCode":{"dataType":"enum","enums":["verified"],"required":true},"status":{"dataType":"enum","enums":["verified"],"required":true}}},{"dataType":"nestedObjectLiteral","nestedProperties":{"reasonCode":{"ref":"Exclude_PartnerVerificationReason.verified_","required":true},"status":{"dataType":"enum","enums":["failed"],"required":true}}}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ReadPartnerVerificationRequest": {
@@ -11782,6 +11784,157 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'removeBrandLogo',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOrganizationController_getCredentisGuard: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"path","name":"orgTenantId","required":true,"dataType":"string"},
+        };
+        app.get('/api/organizations/:orgTenantId/credentis-guard',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController)),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController.prototype.getCredentisGuard)),
+
+            async function OrganizationController_getCredentisGuard(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOrganizationController_getCredentisGuard, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OrganizationController>(OrganizationController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'getCredentisGuard',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOrganizationController_updateCredentisGuard: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"path","name":"orgTenantId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"dualAdminRecovery":{"dataType":"boolean"},"allowOtpRecovery":{"dataType":"boolean"},"minLevel":{"dataType":"union","subSchemas":[{"dataType":"enum","enums":["G1"]},{"dataType":"enum","enums":["G2"]},{"dataType":"enum","enums":["G3"]}]}}},
+        };
+        app.patch('/api/organizations/:orgTenantId/credentis-guard',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController)),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController.prototype.updateCredentisGuard)),
+
+            async function OrganizationController_updateCredentisGuard(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOrganizationController_updateCredentisGuard, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OrganizationController>(OrganizationController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'updateCredentisGuard',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOrganizationController_startGuardRecovery: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"path","name":"orgTenantId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"userId":{"dataType":"string","required":true}}},
+        };
+        app.post('/api/organizations/:orgTenantId/credentis-guard/recovery',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController)),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController.prototype.startGuardRecovery)),
+
+            async function OrganizationController_startGuardRecovery(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOrganizationController_startGuardRecovery, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OrganizationController>(OrganizationController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'startGuardRecovery',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsOrganizationController_confirmGuardRecovery: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                orgTenantId: {"in":"path","name":"orgTenantId","required":true,"dataType":"string"},
+                requestId: {"in":"path","name":"requestId","required":true,"dataType":"string"},
+        };
+        app.post('/api/organizations/:orgTenantId/credentis-guard/recovery/:requestId/confirm',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController)),
+            ...(fetchMiddlewares<RequestHandler>(OrganizationController.prototype.confirmGuardRecovery)),
+
+            async function OrganizationController_confirmGuardRecovery(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsOrganizationController_confirmGuardRecovery, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<OrganizationController>(OrganizationController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'confirmGuardRecovery',
                 controller,
                 response,
                 next,
@@ -18031,6 +18184,41 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'verifyLoginSecondFactorOtp',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWalletAuthController_completeLoginSecondFactorCard: Record<string, TsoaRoute.ParameterSchema> = {
+                body: {"in":"body","name":"body","required":true,"dataType":"intersection","subSchemas":[{"ref":"SecondFactorBody"},{"dataType":"nestedObjectLiteral","nestedProperties":{"verificationId":{"dataType":"string","required":true}}}]},
+        };
+        app.post('/api/wallet/auth/login/second-factor/card',
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController)),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController.prototype.completeLoginSecondFactorCard)),
+
+            async function WalletAuthController_completeLoginSecondFactorCard(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWalletAuthController_completeLoginSecondFactorCard, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WalletAuthController>(WalletAuthController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'completeLoginSecondFactorCard',
                 controller,
                 response,
                 next,

@@ -112,6 +112,9 @@ import {
   fieldJobStatusIsDoneFilter,
   fieldJobStep,
   fieldJobUrgent,
+  isFieldJobRun,
+  jobNeedsAttention,
+  jobsListMatchesSearch,
 } from '../../../src/config/fieldJobCategory'
 import { FIELD_JOB_SOURCE_OPTIONS, fieldJobSourceOf } from '../../../src/config/fieldJobSource'
 import { inDateRange, ListFilters } from '../../shared/ListFilters'
@@ -3062,7 +3065,7 @@ export default function FinancePage() {
         : [...queryKeys.fieldRuns(sessionScope), fieldRunsLimit],
     [sessionScope, fieldTaskRunId, fieldRunsLimit],
   )
-  const fieldRunsQuery = useQuery<any[]>({
+  const fieldRunsQuery = useQuery<{ rows: any[]; hasMore: boolean }>({
     queryKey: fieldRunsKey,
     enabled: fieldRunsEnabled,
     staleTime: fieldTaskRunId ? STALE_TIME.fieldRun : STALE_TIME.fieldRuns,
@@ -3071,7 +3074,7 @@ export default function FinancePage() {
     meta: { persist: !fieldTaskRunId },
     queryFn: async () => {
       const token = getPreferredToken()
-      if (!token) return []
+      if (!token) return { rows: [], hasMore: false }
       try {
         const res = await api.get(
           fieldTaskRunId ? `/workflows/runs/${encodeURIComponent(fieldTaskRunId)}` : '/workflows/runs',
@@ -3084,24 +3087,11 @@ export default function FinancePage() {
           },
         )
         const raw = fieldTaskRunId ? [res.data] : safeArray(res.data)
-        return raw.filter((run: any) => {
-          const wfId = String(run.workflowId || run.workflow_id || '').toLowerCase()
-          const stage = String(run.output?.workflowStage || run.output?.stage || '').toUpperCase()
-          const FEPT_STAGES = new Set([
-            'REQUEST_CREATED',
-            'ASSIGNED',
-            'IN_PROGRESS',
-            'EVIDENCE_CAPTURED',
-            'ACKNOWLEDGED',
-            'PAYMENT_TRIGGERED',
-            'RECEIPT_ISSUED',
-            'RECONCILED',
-            'COMPLETED',
-            'DISPUTED',
-            'CANCELLED',
-          ])
-          return wfId.includes('field') || wfId.includes('fept') || FEPT_STAGES.has(stage)
-        })
+        // hasMore from the raw page length (before dropping non-field runs), same as the portal board.
+        return {
+          rows: fieldTaskRunId ? raw : raw.filter((run: any) => isFieldJobRun(run)),
+          hasMore: !fieldTaskRunId && raw.length >= fieldRunsLimit,
+        }
       } catch (err: any) {
         if (fieldTaskRunId) {
           feedback.fromError(err, { title: 'Could not load the job', reading: true })
@@ -3112,9 +3102,10 @@ export default function FinancePage() {
     },
   })
   const fieldRuns = useMemo<any[]>(
-    () => (fieldRunsEnabled ? (fieldRunsQuery.data ?? []) : []),
+    () => (fieldRunsEnabled ? (fieldRunsQuery.data?.rows ?? []) : []),
     [fieldRunsEnabled, fieldRunsQuery.data],
   )
+  const fieldRunsHasMore = Boolean(fieldRunsEnabled && fieldRunsQuery.data?.hasMore)
   // Stuck jobs are flagged in the jobs list itself, not listed a second time elsewhere.
   const [fieldAttention, setFieldAttention] = useState<Map<string, AttentionItem>>(new Map())
   const [fieldAttentionOnly, setFieldAttentionOnly] = useState(false)
@@ -3133,17 +3124,38 @@ export default function FinancePage() {
     if (!router.isReady) return
     // Home links straight to a filtered list, the same `status` values as `/finance/job-cards?status=`.
     const status = String(router.query.status || '').trim()
-    if (router.query.attention === '1' || status === 'failed') setFieldAttentionOnly(true)
-    if (router.query.urgent === '1' || status === 'urgent') setFieldUrgentOnly(true)
-    // Home Done uses status=done (completed + closed); status=completed kept for old links.
-    if (status === 'done' || (status && status in FIELD_JOB_CATEGORY_LABELS && status !== 'failed')) {
+    const bump = () => setFieldRunsLimit((current) => Math.max(current, 1000))
+    // Needs attention: chip and Status share status=failed (same predicate as the portal).
+    if (router.query.attention === '1' || status === 'failed') {
+      setFieldAttentionOnly(true)
+      setFieldStatus('failed')
+      setFieldUrgentOnly(false)
+      bump()
+    } else if (router.query.urgent === '1' || status === 'urgent') {
+      setFieldUrgentOnly(true)
+      setFieldAttentionOnly(false)
+      setFieldStatus('all')
+      bump()
+    } else if (
+      status === 'done' ||
+      status === 'completed' ||
+      status === 'archived' ||
+      status === 'cancelled' ||
+      (status && status in FIELD_JOB_CATEGORY_LABELS)
+    ) {
+      setFieldAttentionOnly(false)
+      setFieldUrgentOnly(false)
       setFieldStatus(status === 'completed' ? 'done' : status)
-      setFieldRunsLimit((current) => Math.max(current, 1000))
+      bump()
+    } else if (!status) {
+      setFieldAttentionOnly(false)
+      setFieldUrgentOnly(false)
+      setFieldStatus((current) => (current && current !== 'all' ? 'all' : current))
     }
     const from = String(router.query.from || '').trim()
     const to = String(router.query.to || '').trim()
-    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) setFieldFrom(from)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) setFieldTo(to)
+    setFieldFrom(/^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '')
+    setFieldTo(/^\d{4}-\d{2}-\d{2}$/.test(to) ? to : '')
     if (router.query.report === '1') setFieldView('reports')
   }, [
     router.isReady,
@@ -6203,16 +6215,24 @@ export default function FinancePage() {
     })),
   ]
 
-  const fieldRunNeedsAttention = (run: any) =>
-    fieldAttention.has(String(run?.id)) ||
-    fieldJobCategory(run) === 'failed' ||
-    ['failed', 'disputed'].includes(String(run?.output?.workflowStage || run?.status || '').toLowerCase())
+  const fieldRunNeedsAttention = (run: any) => jobNeedsAttention(run, fieldAttention)
   const fieldRunIsUrgent = (run: any) => {
     if (['completed', 'reconciled', 'cancelled'].includes(String(run?.status || '').toLowerCase())) return false
     const priority = fieldJobPriority(run)
     return priority === 'urgent' || (!priority && fieldJobUrgent(run))
   }
   const fieldUrgentCount = fieldRuns.filter(fieldRunIsUrgent).length
+  // Badge matches the rows the chip will show (loaded jobs that need attention), not the org-wide map alone.
+  const fieldAttentionChipCount = fieldRuns.filter(
+    (run: any) => !fieldJobArchived(run) && fieldRunNeedsAttention(run),
+  ).length
+  const fieldMemberNames = useMemo(
+    () =>
+      Object.fromEntries(
+        orgMembers.map((member) => [member.userId, member.displayName || member.phone || 'Team member']),
+      ) as Record<string, string>,
+    [orgMembers],
+  )
   const fieldStoreChoices = Array.from(
     fieldRuns.reduce((choices: Map<string, { value: string; label: string }>, run: any) => {
       const number = String((run.output?.workflowInput || run.input || {}).storeNumber || '').trim()
@@ -6232,6 +6252,30 @@ export default function FinancePage() {
       fieldAttentionOnly ||
       fieldUrgentOnly,
   )
+  const writeFieldJobsQuery = (patch: {
+    status?: string | null
+    from?: string
+    to?: string
+    clearAttention?: boolean
+    clearUrgent?: boolean
+  }) => {
+    const next = { ...router.query }
+    if ('status' in patch) {
+      if (!patch.status || patch.status === 'all') delete next.status
+      else next.status = patch.status
+    }
+    if ('from' in patch) {
+      if (patch.from) next.from = patch.from
+      else delete next.from
+    }
+    if ('to' in patch) {
+      if (patch.to) next.to = patch.to
+      else delete next.to
+    }
+    if (patch.clearAttention) delete next.attention
+    if (patch.clearUrgent) delete next.urgent
+    void router.replace({ pathname: router.pathname, query: next }, undefined, { shallow: true })
+  }
   const fieldArchivedCount = fieldRuns.filter((run: any) => fieldJobArchived(run)).length
   const fieldListRows: FinanceListRow[] = fieldRuns
     .filter((run: any) => !fieldAttentionOnly || fieldRunNeedsAttention(run))
@@ -6247,6 +6291,8 @@ export default function FinancePage() {
         const shownAs = fieldStatus === 'active' && category === 'arrived' ? 'active' : category
         if (fieldJobStatusIsDoneFilter(fieldStatus)) {
           if (!fieldJobIsDone(run)) return false
+        } else if (fieldStatus === 'failed') {
+          if (!fieldRunNeedsAttention(run)) return false
         } else if (fieldStatus && fieldStatus !== 'all' && shownAs !== fieldStatus) {
           return false
         }
@@ -6264,13 +6310,8 @@ export default function FinancePage() {
             ? booked
             : String(run.createdAt || run.created_at || '')
       if (!inDateRange(day, fieldFrom, fieldTo)) return false
-      const words = fieldQuery.trim().toLowerCase()
-      if (!words) return true
-      return [jobNumberOf(input), input.storeNumber, input.clientName, input.location, input.description, input.poNumber, input.reference]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(words)
+      const who = fieldJobAssigneeId(run)
+      return jobsListMatchesSearch(run, fieldQuery, who ? fieldMemberNames[who] : '')
     })
     .map((run: any) => {
     const stage = String(run.output?.workflowStage || run.output?.stage || run.status || '').toUpperCase()
@@ -6941,11 +6982,21 @@ export default function FinancePage() {
                   }
                   onArchived={() => {
                     setFieldView('jobs')
+                    setFieldSelectedIds(new Set())
+                    setFieldRunsLimit((current) => Math.max(current, 1000))
                     setFieldStatus('archived')
+                    setFieldAttentionOnly(false)
+                    setFieldUrgentOnly(false)
+                    writeFieldJobsQuery({ status: 'archived', clearAttention: true, clearUrgent: true })
                   }}
                   onCancelled={() => {
                     setFieldView('jobs')
+                    setFieldSelectedIds(new Set())
+                    setFieldRunsLimit((current) => Math.max(current, 1000))
                     setFieldStatus('cancelled')
+                    setFieldAttentionOnly(false)
+                    setFieldUrgentOnly(false)
+                    writeFieldJobsQuery({ status: 'cancelled', clearAttention: true, clearUrgent: true })
                   }}
                 />
                 <StepHelp
@@ -7016,7 +7067,7 @@ export default function FinancePage() {
               <Box mb="sm" data-tour="jobs-filters">
                 <ListFilters
                   surface="phone"
-                  search={{ value: fieldQuery, onChange: setFieldQuery, placeholder: 'Job, store, client or place' }}
+                  search={{ value: fieldQuery, onChange: setFieldQuery, placeholder: 'Job, store, client, place or worker' }}
                   selects={[
                     {
                       key: 'status',
@@ -7037,6 +7088,14 @@ export default function FinancePage() {
                           setFieldSelectedIds(new Set())
                           setFieldRunsLimit((current) => Math.max(current, 1000))
                           setFieldStatus(value)
+                          if (value === 'failed') {
+                            setFieldAttentionOnly(true)
+                            writeFieldJobsQuery({ status: 'failed', clearUrgent: true })
+                          } else {
+                            setFieldAttentionOnly(false)
+                            setFieldUrgentOnly(false)
+                            writeFieldJobsQuery({ status: value, clearAttention: true, clearUrgent: true })
+                          }
                         },
                     },
                     {
@@ -7078,21 +7137,46 @@ export default function FinancePage() {
                     onChange: (nextFrom, nextTo) => {
                       setFieldFrom(nextFrom)
                       setFieldTo(nextTo)
+                      writeFieldJobsQuery({ from: nextFrom, to: nextTo })
                     },
+                  }}
+                  onClear={() => {
+                    setFieldQuery('')
+                    setFieldSource('all')
+                    setFieldStatus('all')
+                    setFieldStore('all')
+                    setFieldWorker('all')
+                    setFieldFrom('')
+                    setFieldTo('')
+                    setFieldAttentionOnly(false)
+                    setFieldUrgentOnly(false)
+                    setFieldSelectedIds(new Set())
+                    writeFieldJobsQuery({ status: 'all', from: '', to: '', clearAttention: true, clearUrgent: true })
                   }}
                 />
               </Box>
-              {(fieldAttention.size > 0 || fieldUrgentCount > 0) && (
+              {(fieldAttentionChipCount > 0 || fieldUrgentCount > 0) && (
                 <Group mb="sm" gap="xs" data-tour="jobs-filters">
-                  {fieldAttention.size > 0 && (
+                  {fieldAttentionChipCount > 0 && (
                     <Button
                       size="sm"
                       radius="xl"
                       variant={fieldAttentionOnly ? 'filled' : 'light'}
                       color="red"
-                      onClick={() => setFieldAttentionOnly((value) => !value)}
+                      onClick={() => {
+                        const next = !fieldAttentionOnly
+                        setFieldAttentionOnly(next)
+                        setFieldRunsLimit((current) => Math.max(current, 1000))
+                        if (next) {
+                          setFieldStatus('all')
+                          setFieldUrgentOnly(false)
+                          writeFieldJobsQuery({ status: 'failed', clearUrgent: true })
+                        } else {
+                          writeFieldJobsQuery({ status: 'all', clearAttention: true })
+                        }
+                      }}
                     >
-                      Needs attention ({fieldAttention.size})
+                      Needs attention ({fieldAttentionChipCount})
                     </Button>
                   )}
                   {fieldUrgentCount > 0 && (
@@ -7101,7 +7185,18 @@ export default function FinancePage() {
                       radius="xl"
                       variant={fieldUrgentOnly ? 'filled' : 'light'}
                       color="orange"
-                      onClick={() => setFieldUrgentOnly((value) => !value)}
+                      onClick={() => {
+                        const next = !fieldUrgentOnly
+                        setFieldUrgentOnly(next)
+                        setFieldRunsLimit((current) => Math.max(current, 1000))
+                        if (next) {
+                          setFieldAttentionOnly(false)
+                          setFieldStatus('all')
+                          writeFieldJobsQuery({ status: 'urgent', clearAttention: true })
+                        } else {
+                          writeFieldJobsQuery({ status: 'all', clearUrgent: true })
+                        }
+                      }}
                     >
                       Urgent ({fieldUrgentCount})
                     </Button>
@@ -7114,6 +7209,7 @@ export default function FinancePage() {
                       onClick={() => {
                         setFieldAttentionOnly(false)
                         setFieldUrgentOnly(false)
+                        writeFieldJobsQuery({ status: 'all', clearAttention: true, clearUrgent: true })
                       }}
                     >
                       Show all jobs
@@ -7229,8 +7325,8 @@ export default function FinancePage() {
                       </Text>
                       <Text size="sm" c="dimmed" ta="center">
                         {fieldFiltersOn
-                          ? fieldRuns.length >= fieldRunsLimit
-                            ? `None of the newest ${fieldRuns.length} jobs match. The counts cover every job: choose Show more jobs to look further back, or clear the filters.`
+                          ? fieldRunsHasMore
+                            ? `None of the newest ${fieldRuns.length} loaded jobs match. Choose Show more jobs to look further back, or clear the filters.`
                             : 'Clear the filters to see the full list.'
                           : 'Jobs assigned to you, or created by your organization, will show up here.'}
                       </Text>
@@ -7238,7 +7334,7 @@ export default function FinancePage() {
                   </Center>
                 }
               />
-              {fieldRuns.length >= fieldRunsLimit && (
+              {fieldRunsHasMore && (
                 <Group justify="center" mt="md">
                   <Button
                     variant="default"

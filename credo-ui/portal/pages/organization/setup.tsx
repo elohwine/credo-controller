@@ -7,6 +7,7 @@ import { SHOW_REQUEST_MENUS } from '../../../shared/requestCatalog'
 import { StepHelp } from '@/components/help/StepHelp'
 import RecordSettingsCard from '@/components/organization/RecordSettingsCard'
 import DeviceTrustSettingsCard from '@/components/organization/DeviceTrustSettingsCard'
+import CredentisGuardSettingsCard from '@/components/organization/CredentisGuardSettingsCard'
 import StaffCardStepsCard from '@/components/organization/StaffCardStepsCard'
 import {
   getOrgScopedToken,
@@ -628,6 +629,7 @@ export default function OrganizationSetupPage() {
                             <Stack gap="md">
                               <RecordSettingsCard orgTenantId={orgTenantId} canEdit={canEditRecords} />
                               <StaffCardStepsCard orgTenantId={orgTenantId} canEdit={canEditRecords} />
+                              <CredentisGuardSettingsCard orgTenantId={orgTenantId} canEdit={canEditRecords} />
                               <DeviceTrustSettingsCard orgTenantId={orgTenantId} canEdit={canEditRecords} />
                             </Stack>
                           </Accordion.Panel>

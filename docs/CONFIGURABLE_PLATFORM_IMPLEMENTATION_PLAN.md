@@ -302,7 +302,9 @@ building SSI support:
   Each session is bound to a caller-supplied `bindingRef`, and its result can be
   read once. The partner receives a pairwise subject
   (`HMAC(client salt, account)`) and only the claims its policy allows. It never
-  receives the holder DID.
+  receives the holder DID. On success it also returns a **Credentis Guard assurance
+  receipt** (`assurance: { level, factors, deviceKeyHash? }`) so the partner can
+  enforce G2/G3 without learning the holder DID or raw device key.
 - **Partner clients** are owned by an organisation and managed by its owners and
   admins (`/api/organizations/partner-clients`, portal _Sign-in partners_). Each
   client has its redirect URIs, released claims, and an audience: `any` or
