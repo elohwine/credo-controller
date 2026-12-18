@@ -267,6 +267,8 @@ describe('member invite links', () => {
       hasEmail: false,
       phoneSignIn: false,
       moneyConfirm: false,
+      deviceGuardPersonal: false,
+      deviceGuardByOrg: false,
       handlesMoney: false,
     })
 

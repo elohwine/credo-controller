@@ -247,6 +247,7 @@ export class DatabaseManager {
       { version: 183, file: '183_job_loading_indexes.sql', name: 'job_loading_indexes' },
       { version: 184, file: '184_intake_files_in_store.sql', name: 'intake_files_in_store' },
       { version: 185, file: '185_credentis_guard.sql', name: 'credentis_guard' },
+      { version: 186, file: '186_guard_personal_switch.sql', name: 'guard_personal_switch' },
     ]
 
     for (const migration of migrationFiles) {

@@ -71,7 +71,7 @@ export function deviceLoginWalletId(): string {
   if (devices.length > 1) {
     throw new Error('Sign in with your account PIN once to choose which enrolled account to use on this phone.')
   }
-  throw new Error('Device Guard is not on yet. Sign in with your PIN, then turn it on in Settings, Sign-in and security. Fingerprint for money alone does not sign you in.')
+  throw new Error('Sign in with this phone is not on yet. Sign in with your PIN, then turn it on in Settings, Sign-in and security. Fingerprint for money alone does not sign you in.')
 }
 
 export function supportsDeviceLogin(): boolean {
@@ -142,7 +142,7 @@ export async function prepareDeviceAuthorization(input: DeviceAuthorizationInput
   const walletId = input.walletId || rememberedWalletId()
   const native = bridge()
   const device = loginDevices().find((item) => item.walletId === walletId && native?.hasKey?.(item.alias))
-  if (!device) throw new Error('Sign in with your PIN, then turn on Device Guard in Settings, Sign-in and security.')
+  if (!device) throw new Error('Sign in with your PIN, then turn on Sign in with this phone in Settings, Sign-in and security.')
   const challenge = await api.post('/api/wallet/auth/device-login/start', {
     deviceKeyId: device.deviceKeyId,
     purpose: input.purpose,

@@ -8,13 +8,13 @@ const SHOW_DELAY_MS = 400
 const MIN_VISIBLE_MS = 500
 
 export interface UseBackgroundBusyOptions {
-  /** Extra busy signal (e.g. TanStack Query fetching/mutating on the phone). */
+  /** Extra busy signal (TanStack Query fetching). Mutations are left out: their button spins. */
   extraBusy?: boolean
   /** When true, hide the bar (phone pull-to-refresh owns the chrome). */
   suppress?: boolean
 }
 
-/** True while anything is being fetched from or sent to the server, or a non-blocking task runs. */
+/** True while something is being read from the server, or a non-blocking task runs. */
 export function useBackgroundBusy(options: UseBackgroundBusyOptions = {}): boolean {
   const inflight = useSyncStore((state) => state.inflight)
   const tasksBusy = useBackgroundBusyFromTasks()

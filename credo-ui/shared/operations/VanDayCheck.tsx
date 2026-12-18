@@ -28,7 +28,8 @@ export function VanDayCheck({
   const [notes, setNotes] = useState('')
   const [accident, setAccident] = useState('')
   const [photos, setPhotos] = useState<Array<{ filename: string; mediaType: string; contentBase64: string }>>([])
-  const [saving, setSaving] = useState(false)
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+  const saving = savingKey !== null
 
   useEffect(() => {
     if (!api) return
@@ -40,7 +41,7 @@ export function VanDayCheck({
 
   const submitCheck = async () => {
     if (!api) return
-    setSaving(true)
+    setSavingKey('check')
     try {
       await api.dailyCheck(vanId, {
         checks: items.map((item) => ({ item, ok: checks[item]?.ok !== false, ...(checks[item]?.note ? { note: checks[item].note } : {}) })),
@@ -52,13 +53,13 @@ export function VanDayCheck({
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The van check was not saved.', 'error')
     } finally {
-      setSaving(false)
+      setSavingKey(null)
     }
   }
 
   const submitAccident = async () => {
     if (!api) return
-    setSaving(true)
+    setSavingKey('accident')
     try {
       await api.reportVanAccident(vanId, { notes: accident.trim(), ...(photos.length ? { photos } : {}) })
       setAccident('')
@@ -68,7 +69,7 @@ export function VanDayCheck({
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The accident report was not saved.', 'error')
     } finally {
-      setSaving(false)
+      setSavingKey(null)
     }
   }
 
@@ -104,7 +105,7 @@ export function VanDayCheck({
       ))}
       <NumberInput<number> size={size} label="Mileage" min={0} value={mileage} onChange={setMileage} />
       <Textarea size={size} label="Notes" value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
-      <Button size={size} radius="xl" loading={saving} onClick={() => void submitCheck()} style={{ minHeight: 48 }}>
+      <Button size={size} radius="xl" loading={savingKey === 'check'} disabled={saving && savingKey !== 'check'} onClick={() => void submitCheck()} style={{ minHeight: 48 }}>
         Save today's check
       </Button>
       <Text fw={500} mt="sm">
@@ -121,7 +122,7 @@ export function VanDayCheck({
           void Promise.all(files.map(readPhoto)).then(setPhotos).catch((error) => notify(error.message, 'error'))
         }}
       />
-      <Button size={size} radius="xl" color="red" variant="light" loading={saving} disabled={!accident.trim()} onClick={() => void submitAccident()} style={{ minHeight: 48 }}>
+      <Button size={size} radius="xl" color="red" variant="light" loading={savingKey === 'accident'} disabled={!accident.trim() || (saving && savingKey !== 'accident')} onClick={() => void submitAccident()} style={{ minHeight: 48 }}>
         Save accident report{photos.length ? ` (${photos.length} photo${photos.length === 1 ? '' : 's'})` : ''}
       </Button>
     </Stack>

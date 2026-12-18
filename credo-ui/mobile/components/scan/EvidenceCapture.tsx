@@ -113,6 +113,8 @@ export default function EvidenceCapture({
   const [workFinished, setWorkFinished] = useState(false);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
+  /** The button whose action is running; only that one spins. */
+  const [loadingKey, setLoadingKey] = useState<'capture' | 'attach' | 'purchase' | 'none' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [askingLocation, setAskingLocation] = useState(false);
   const [locating, setLocating] = useState('');
@@ -189,6 +191,7 @@ export default function EvidenceCapture({
   const capturePhoto = async () => {
     setError(null);
     setLoading(true);
+    setLoadingKey('capture');
     try {
       let gps: { lat: number; lng: number; accuracy?: number } | null = null;
       if (locationRequired) {
@@ -217,6 +220,7 @@ export default function EvidenceCapture({
       setError(err?.message ?? 'Camera failed');
     } finally {
       setLoading(false);
+      setLoadingKey(null);
     }
   };
 
@@ -236,6 +240,7 @@ export default function EvidenceCapture({
     if (shots.length === 0 && records.length === 0) return;
     const evidenceTaskId = `evidence-send:${evidenceStage}:${Date.now()}`;
     setLoading(true);
+    setLoadingKey('attach');
     taskProgress.start({
       id: evidenceTaskId,
       kind: 'evidence_send',
@@ -270,6 +275,7 @@ export default function EvidenceCapture({
     } finally {
       taskProgress.end(evidenceTaskId);
       setLoading(false);
+      setLoadingKey(null);
     }
   };
 
@@ -433,7 +439,8 @@ export default function EvidenceCapture({
             mih={48}
             fullWidth
             onClick={capturePhoto}
-            loading={loading}
+            loading={loadingKey === 'capture'}
+            disabled={loading && loadingKey !== 'capture'}
             leftSection={<IconPlus size={20} />}
           >
             {`Add another photo (${shots.length} taken)`}
@@ -476,9 +483,10 @@ export default function EvidenceCapture({
             size="lg"
             leftSection={<IconCheck size={18} />}
             onClick={handleAttach}
-            loading={loading}
+            loading={loadingKey === 'attach'}
+            disabled={loading && loadingKey !== 'attach'}
           >
-            {loading ? 'Sending to the job…' : currentStage.button}{!loading && shots.length + records.length > 1 ? ` (${shots.length + records.length})` : ''}
+            {loadingKey === 'attach' ? 'Sending to the job…' : currentStage.button}{!loading && shots.length + records.length > 1 ? ` (${shots.length + records.length})` : ''}
           </Button>
         )}
         {evidenceStage === 'receipt' && onUsePurchaseReceipts && purchaseReceipts.length > 0 && shots.length === 0 && records.length === 0 && (
@@ -498,9 +506,11 @@ export default function EvidenceCapture({
               <Button
                 fullWidth
                 color="teal"
-                disabled={loading}
+                loading={loadingKey === 'purchase'}
+                disabled={loading && loadingKey !== 'purchase'}
                 onClick={async () => {
                   setLoading(true);
+                  setLoadingKey('purchase');
                   setError(null);
                   try {
                     await onUsePurchaseReceipts();
@@ -508,6 +518,7 @@ export default function EvidenceCapture({
                     setError(err?.message || 'Could not use these receipts');
                   } finally {
                     setLoading(false);
+                    setLoadingKey(null);
                   }
                 }}
               >
@@ -521,9 +532,11 @@ export default function EvidenceCapture({
             variant="light"
             color="gray"
             fullWidth
-            disabled={loading}
+            loading={loadingKey === 'none'}
+            disabled={loading && loadingKey !== 'none'}
             onClick={async () => {
               setLoading(true);
+              setLoadingKey('none');
               setError(null);
               try {
                 await onNoReceipt();
@@ -531,6 +544,7 @@ export default function EvidenceCapture({
                 setError(err?.message || 'Could not carry on');
               } finally {
                 setLoading(false);
+                setLoadingKey(null);
               }
             }}
           >

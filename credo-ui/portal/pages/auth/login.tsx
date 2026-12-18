@@ -19,13 +19,9 @@ import {
   Divider,
   Group,
   Modal,
-  Code,
-  CopyButton,
-  ActionIcon,
-  Tooltip,
   TextInput,
 } from '@mantine/core'
-import { IconAlertCircle, IconCheck, IconWallet, IconCopy, IconQrcode } from '@tabler/icons-react'
+import { IconAlertCircle, IconCheck, IconWallet } from '@tabler/icons-react'
 import QRCode from 'react-qr-code'
 import { applyPersonalLogin } from '@/lib/personalSession'
 import { fetchOrganizations, switchOrganizationContext } from '@/utils/organizationContext'
@@ -35,6 +31,16 @@ import { SecretField, rememberSignInKind } from '../../../shared/security/Secret
 import { PRODUCT_NAME } from '@/utils/orgProfile'
 import { signInMissingCardMessage } from '../../../shared/guides'
 import { BrandMark } from '../../../shared/BrandMark'
+import { useBusyAction } from '../../../shared/state/useBusyAction'
+
+type LoginAction = 'pin' | 'recover' | 'phone' | 'otpSend' | 'otpVerify' | 'otpResend'
+
+/** A phone or tablet browser: the app opens on this device, so its button comes first. */
+function isPhoneBrowser(): boolean {
+  if (typeof window === 'undefined') return false
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches === true
+  return coarse && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '')
+}
 
 /** Only a path inside this site; anything else (another site, `//host`) opens Inbox, the same first screen as the phone. */
 function safeReturnUrl(value: unknown): string {
@@ -46,12 +52,13 @@ function safeReturnUrl(value: unknown): string {
 export default function LoginPage() {
   const router = useRouter()
   const env = useContext(EnvContext)
-  const [loading, setLoading] = useState(false)
+  const action = useBusyAction<LoginAction>()
+  const [phoneBrowser, setPhoneBrowser] = useState(false)
+  const [showQr, setShowQr] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
   // SSI Login state
-  const [ssiLoading, setSsiLoading] = useState(false)
   const [ssiModalOpen, setSsiModalOpen] = useState(false)
   const [authRequest, setAuthRequest] = useState<string | null>(null)
   const [pendingSecondFactor, setPendingSecondFactor] = useState<{
@@ -68,7 +75,6 @@ export default function LoginPage() {
   const [otpPhone, setOtpPhone] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpSentTo, setOtpSentTo] = useState('')
-  const [otpLoading, setOtpLoading] = useState(false)
   const walletAttempt = useRef(0)
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pollNow = useRef<(() => void) | null>(null)
@@ -81,6 +87,8 @@ export default function LoginPage() {
     },
     [],
   )
+
+  useEffect(() => setPhoneBrowser(isPhoneBrowser()), [])
 
   // On a phone the browser tab is frozen while the wallet app approves; check at once on return.
   useEffect(() => {
@@ -141,16 +149,14 @@ export default function LoginPage() {
     return null
   }
 
-  const signInWithPin = async (recovery = false) => {
+  const signInWithPin = (recovery = false) => action.run(recovery ? 'recover' : 'pin', async () => {
     setError(null)
-    setLoading(true)
 
     const identifier = form.identifier.trim()
     const email = identifier.includes('@') ? identifier : undefined
     const phone = email ? undefined : identifier
     if (!identifier) {
       setError('Please enter phone or email')
-      setLoading(false)
       return
     }
 
@@ -193,10 +199,8 @@ export default function LoginPage() {
       }, 1000)
     } catch (err: any) {
       setError(signInMissingCardMessage(err.response?.data?.message || err.message || 'Login failed'))
-    } finally {
-      setLoading(false)
     }
-  }
+  })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -206,7 +210,7 @@ export default function LoginPage() {
   const beginSecondFactorDevice = async (factor: NonNullable<typeof pendingSecondFactor>, identifier: string) => {
     const attempt = ++walletAttempt.current
     if (pollTimer.current) clearTimeout(pollTimer.current)
-    setSsiLoading(true)
+    setShowQr(false)
     setError(null)
     try {
       const start = await axios.post(`${holderBackend}/api/wallet/auth/login/second-factor/device/start`, {
@@ -223,20 +227,17 @@ export default function LoginPage() {
         err.response?.data?.message ||
           (pendingSecondFactor?.allowOtp || factor.allowOtp
             ? 'Could not start phone approval. You can use a one-time code instead.'
-            : 'Could not start phone approval. Turn on Device Guard in the phone app, or ask an owner for recovery help.'),
+            : 'Could not start phone approval. Use the phone that signs you in, or ask an owner for recovery help.'),
       )
       setSsiModalOpen(true)
-    } finally {
-      setSsiLoading(false)
     }
   }
 
-  const sendSecondFactorOtp = async () => {
+  const sendSecondFactorOtp = (key: 'otpSend' | 'otpResend' = 'otpSend') => action.run(key, async () => {
     if (!pendingSecondFactor) return
     walletAttempt.current++
     if (pollTimer.current) clearTimeout(pollTimer.current)
     setAuthRequest(null)
-    setOtpLoading(true)
     setError(null)
     try {
       const response = await axios.post(`${holderBackend}/api/wallet/auth/login/second-factor/otp/send`, {
@@ -247,14 +248,11 @@ export default function LoginPage() {
       setOtpSentTo(response.data.sentTo)
     } catch (err: any) {
       setError(err.response?.data?.message || 'Could not send a sign-in code.')
-    } finally {
-      setOtpLoading(false)
     }
-  }
+  })
 
-  const verifySecondFactorOtp = async () => {
+  const verifySecondFactorOtp = () => action.run('otpVerify', async () => {
     if (!pendingSecondFactor) return
-    setOtpLoading(true)
     setError(null)
     try {
       const response = await axios.post(`${holderBackend}/api/wallet/auth/login/second-factor/otp/verify`, {
@@ -265,10 +263,8 @@ export default function LoginPage() {
       completeLogin(response.data, pendingSecondFactor.identifier)
     } catch (err: any) {
       setError(err.response?.data?.message || 'That code could not be verified.')
-    } finally {
-      setOtpLoading(false)
     }
-  }
+  })
 
   const completeLogin = async (data: any, identifier?: string) => {
     walletAttempt.current++
@@ -295,10 +291,10 @@ export default function LoginPage() {
   }
 
   // SSI Login - Step 1: Get authorization request
-  const handleWalletLogin = async () => {
+  const handleWalletLogin = () => action.run('phone', async () => {
     const attempt = ++walletAttempt.current
     if (pollTimer.current) clearTimeout(pollTimer.current)
-    setSsiLoading(true)
+    setShowQr(false)
     setError(null)
     try {
       const response = await axios.post(`${holderBackend}/api/wallet/auth/login-wallet`)
@@ -312,10 +308,8 @@ export default function LoginPage() {
       if (attempt !== walletAttempt.current) return
       console.error('[SSI Login] Error:', err)
       setError(err.response?.data?.message || 'Could not start phone sign-in. Please try again.')
-    } finally {
-      setSsiLoading(false)
     }
-  }
+  })
 
   // Poll for SSI login verification
   const pollForVerification = async (loginId: string, pollToken: string, attempt: number, identifier?: string) => {
@@ -336,7 +330,7 @@ export default function LoginPage() {
       try {
         const response = await axios.get(
           `${holderBackend}/api/wallet/auth/login-wallet/${encodeURIComponent(loginId)}`,
-          { headers: { 'x-login-poll-token': pollToken } },
+          { headers: { 'x-login-poll-token': pollToken }, silentProgress: true } as any,
         )
         if (attempt !== walletAttempt.current) return
 
@@ -421,7 +415,7 @@ export default function LoginPage() {
                   onChange={(e) => setForm({ ...form, rememberMe: e.currentTarget.checked })}
                 />
 
-                <Button type="submit" fullWidth loading={loading} mt="md">
+                <Button type="submit" fullWidth loading={action.isBusy('pin')} disabled={action.isOtherBusy('pin')} mt="md">
                   Sign In
                 </Button>
 
@@ -431,16 +425,25 @@ export default function LoginPage() {
                   variant="outline"
                   fullWidth
                   leftSection={<IconWallet size={18} />}
-                  loading={ssiLoading}
-                  onClick={handleWalletLogin}
+                  loading={action.isBusy('phone')}
+                  disabled={action.isOtherBusy('phone')}
+                  onClick={() => void handleWalletLogin()}
                 >
                   Sign in with your phone
                 </Button>
                 <Text size="xs" c="dimmed" ta="center">
-                  Device Guard: fingerprint or face unlocks this phone&apos;s sign-in key.
+                  {phoneBrowser
+                    ? `Opens the ${PRODUCT_NAME} app on this phone. Your fingerprint or face stays on the phone.`
+                    : `Scan a code with the ${PRODUCT_NAME} app on your phone. Your fingerprint or face stays on the phone.`}
                 </Text>
 
-                <Button variant="subtle" size="sm" disabled={loading} onClick={() => void signInWithPin(true)}>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  loading={action.isBusy('recover')}
+                  disabled={action.isOtherBusy('recover')}
+                  onClick={() => void signInWithPin(true)}
+                >
                   I lost my phone — recover access
                 </Button>
 
@@ -476,7 +479,7 @@ export default function LoginPage() {
               {pendingSecondFactor?.mode === 'recovery'
                 ? 'Recover access'
                 : pendingSecondFactor
-                  ? 'Credentis Guard'
+                  ? 'Confirm with your phone'
                   : 'Sign in with your phone'}
             </Text>
           </Group>
@@ -492,51 +495,43 @@ export default function LoginPage() {
           )}
           <Text ta="center" size="sm" c="dimmed">
             {pendingSecondFactor?.mode === 'recovery'
-              ? 'Confirm with a one-time code. Then enrol this phone under Settings → Sign-in and security.'
+              ? 'Confirm with a one-time code. Then turn on sign-in with your phone again in Settings, Sign-in and security.'
               : pendingSecondFactor?.requireCard
-                ? 'Scan with your enrolled phone. Confirm Device Guard, then your staff or identity card (Card Guard). Biometrics stay on the phone.'
+                ? phoneBrowser
+                  ? 'Open the app on this phone. Confirm with your fingerprint or face, then share your staff or identity card.'
+                  : 'Scan with the phone that signs you in. Confirm with your fingerprint or face, then share your staff or identity card.'
                 : pendingSecondFactor
-                  ? 'Scan with your enrolled phone. Fingerprint or face unlocks the device key — it is never sent to the server.'
-                  : `Scan this code with the ${PRODUCT_NAME} phone app to sign in.`}
+                  ? phoneBrowser
+                    ? 'Open the app on this phone and confirm with your fingerprint or face. It never leaves the phone.'
+                    : 'Scan with the phone that signs you in, then confirm with your fingerprint or face. It never leaves the phone.'
+                  : phoneBrowser
+                    ? `Open the ${PRODUCT_NAME} app on this phone to sign in.`
+                    : `Scan this code with the ${PRODUCT_NAME} phone app to sign in.`}
           </Text>
 
-          {authRequest && (
-            <>
+          {authRequest && (() => {
+            const link = `credentis://device-login?request=${encodeURIComponent(authRequest)}`
+            const qr = (
               <Paper withBorder p="md" radius="md" bg="white">
-                <QRCode value={`credentis://device-login?request=${encodeURIComponent(authRequest)}`} size={200} />
+                <QRCode value={link} size={200} />
               </Paper>
-              <Button component="a" href={`credentis://device-login?request=${encodeURIComponent(authRequest)}`}>
-                Open {PRODUCT_NAME} on this device
-              </Button>
-
-              <Text ta="center" size="xs" c="dimmed">
-                Or copy the link and open it on your phone
-              </Text>
-
-              <Group gap="xs" wrap="nowrap" style={{ maxWidth: '100%' }}>
-                <Code
-                  block
-                  style={{
-                    fontSize: '10px',
-                    maxWidth: '280px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {authRequest.slice(0, 60)}...
-                </Code>
-                <CopyButton value={`credentis://device-login?request=${encodeURIComponent(authRequest)}`}>
-                  {({ copied, copy }) => (
-                    <Tooltip label={copied ? 'Copied!' : 'Copy'}>
-                      <ActionIcon color={copied ? 'teal' : 'gray'} onClick={copy}>
-                        <IconCopy size={16} />
-                      </ActionIcon>
-                    </Tooltip>
-                  )}
-                </CopyButton>
-              </Group>
-            </>
-          )}
+            )
+            if (!phoneBrowser) return qr
+            return (
+              <Stack w="100%" gap="sm" align="center">
+                <Button fullWidth component="a" href={link}>
+                  Open the {PRODUCT_NAME} app
+                </Button>
+                {showQr ? (
+                  qr
+                ) : (
+                  <Button variant="subtle" onClick={() => setShowQr(true)}>
+                    Show QR code instead
+                  </Button>
+                )}
+              </Stack>
+            )
+          })()}
 
           {authRequest && (
             <Text ta="center" size="sm" c="blue">
@@ -554,7 +549,7 @@ export default function LoginPage() {
                 labelPosition="center"
               />
               {!otpSentTo ? (
-                <Button variant="light" loading={otpLoading} onClick={() => void sendSecondFactorOtp()}>
+                <Button variant="light" loading={action.isBusy('otpSend')} disabled={action.isOtherBusy('otpSend')} onClick={() => void sendSecondFactorOtp('otpSend')}>
                   {otpPhone.includes('@') ? 'Send a code by email' : 'Send a code by text'}
                 </Button>
               ) : (
@@ -571,13 +566,13 @@ export default function LoginPage() {
                     onChange={(event) => setOtpCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))}
                   />
                   <Button
-                    loading={otpLoading}
-                    disabled={otpCode.length !== 6}
+                    loading={action.isBusy('otpVerify')}
+                    disabled={otpCode.length !== 6 || action.isOtherBusy('otpVerify')}
                     onClick={() => void verifySecondFactorOtp()}
                   >
                     Verify code
                   </Button>
-                  <Button variant="subtle" loading={otpLoading} onClick={() => void sendSecondFactorOtp()}>
+                  <Button variant="subtle" loading={action.isBusy('otpResend')} disabled={action.isOtherBusy('otpResend')} onClick={() => void sendSecondFactorOtp('otpResend')}>
                     Send a new code
                   </Button>
                 </>
@@ -585,8 +580,8 @@ export default function LoginPage() {
             </Stack>
           ) : pendingSecondFactor ? (
             <Text size="sm" c="dimmed" ta="center">
-              A text or email code is not available for this organisation. Use your enrolled phone, or ask an owner for
-              Credentis Guard recovery help.
+              A text or email code is not available for this organisation. Use the phone that signs you in, or ask an
+              owner for recovery help.
             </Text>
           ) : null}
         </Stack>

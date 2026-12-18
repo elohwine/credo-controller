@@ -19,7 +19,10 @@ describe('CredentisGuardService', () => {
         id TEXT PRIMARY KEY, wallet_tenant_id TEXT, key_usage TEXT, revoked_at TEXT, verified_at TEXT
       );
       CREATE TABLE device_login_approvals (device_key_id TEXT);
-      CREATE TABLE ssi_users (id TEXT PRIMARY KEY, tenant_id TEXT, session_version INTEGER DEFAULT 0, updated_at TEXT);
+      CREATE TABLE ssi_users (
+        id TEXT PRIMARY KEY, tenant_id TEXT, session_version INTEGER DEFAULT 0, updated_at TEXT,
+        require_device_signin INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE guard_recovery_requests (
         id TEXT PRIMARY KEY, user_id TEXT, org_tenant_id TEXT, requested_by TEXT, confirmed_by TEXT,
         status TEXT, created_at TEXT, confirmed_at TEXT, used_at TEXT, expires_at TEXT
@@ -58,7 +61,6 @@ describe('CredentisGuardService', () => {
     const challenge = credentisGuardService.challengeAfterPin({
       userId: 'u1',
       walletTenantId: 'w1',
-      phoneSignIn: false,
     })
     expect(challenge).toMatchObject({
       mode: 'step_up',
@@ -89,7 +91,6 @@ describe('CredentisGuardService', () => {
       credentisGuardService.challengeAfterPin({
         userId: 'u1',
         walletTenantId: 'w1',
-        phoneSignIn: false,
       }),
     ).toMatchObject({
       mode: 'step_up',
@@ -102,7 +103,6 @@ describe('CredentisGuardService', () => {
       credentisGuardService.challengeAfterPin({
         userId: 'u1',
         walletTenantId: 'w1',
-        phoneSignIn: true,
         recovery: true,
       }),
     ).toMatchObject({
@@ -119,10 +119,36 @@ describe('CredentisGuardService', () => {
       credentisGuardService.challengeAfterPin({
         userId: 'u1',
         walletTenantId: 'w1',
-        phoneSignIn: true,
         recovery: true,
       }),
     ).toThrow(/Credentis Guard recovery help/i)
+  })
+
+  it('at G1 an enrolled phone is optional until the person turns on Require my phone', () => {
+    db.prepare(
+      `INSERT INTO device_keys (id, wallet_tenant_id, key_usage, revoked_at, verified_at)
+       VALUES ('phone', 'w1', 'login', NULL, '2026-01-01')`,
+    ).run()
+    expect(credentisGuardService.challengeAfterPin({ userId: 'u1', walletTenantId: 'w1' })).toBeNull()
+    expect(credentisGuardService.deviceGuardRequiredForWallet('w1')).toBe(false)
+
+    credentisGuardService.setPersonalDeviceGuard('w1', true)
+    expect(credentisGuardService.challengeAfterPin({ userId: 'u1', walletTenantId: 'w1' })).toMatchObject({
+      mode: 'step_up',
+      requiredLevel: 'G2',
+      requireDevice: true,
+      allowOtp: false,
+    })
+    expect(credentisGuardService.deviceGuardRequiredForWallet('w1')).toBe(true)
+
+    db.prepare(`UPDATE device_keys SET revoked_at = '2026-02-01'`).run()
+    expect(credentisGuardService.personalDeviceGuard('w1')).toBe(false)
+    expect(credentisGuardService.challengeAfterPin({ userId: 'u1', walletTenantId: 'w1' })).toBeNull()
+  })
+
+  it('refuses the personal switch without a phone that signs in', () => {
+    expect(() => credentisGuardService.setPersonalDeviceGuard('w1', true)).toThrow(/Sign in with this phone/)
+    expect(credentisGuardService.setPersonalDeviceGuard('w1', false)).toBe(false)
   })
 
   it('dual-admin recovery needs two different admins then wipes devices', () => {

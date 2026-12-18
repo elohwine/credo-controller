@@ -70,7 +70,8 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [active, setActive] = useState<RequestKind | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState<'resend' | 'ask' | 'send' | null>(null);
+  const busy = busyKey !== null;
   const [form, setForm] = useState<Record<string, string>>({});
   const [askOrgFor, setAskOrgFor] = useState<RequestKind | null>(null);
   const [receipt, setReceipt] = useState<ReceiptProof | null>(null);
@@ -149,7 +150,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
   const resend = async (kind: RequestKind) => {
     const token = walletToken();
     if (!token || !kind.recordItem) return;
-    setBusy(true);
+    setBusyKey('resend');
     try {
       const res = await api.post(
         '/api/wallet/credentials/resend-mine',
@@ -170,13 +171,13 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
     } catch (error: any) {
       notifications.show({ title: 'Could not send', message: errorMessage(error, 'Try again in a moment.'), color: 'red' });
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const askOrgForRecord = async () => {
     if (!askOrgFor?.recordItem) return;
-    setBusy(true);
+    setBusyKey('ask');
     try {
       await raise(
         { ...askOrgFor, id: 'platform.general' },
@@ -190,13 +191,13 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
     } catch (error: any) {
       notifications.show({ title: 'Could not send', message: errorMessage(error, 'Try again in a moment.'), color: 'red' });
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const submitForm = async () => {
     if (!active) return;
-    setBusy(true);
+    setBusyKey('send');
     try {
       if (active.id === 'hr.leave') {
         if (!form.leaveType || !form.startDate || !form.endDate) throw new Error('Pick the kind of leave and the dates.');
@@ -293,7 +294,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
     } catch (error: any) {
       notifications.show({ title: 'Not sent', message: errorMessage(error, 'Try again in a moment.'), color: 'red' });
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
@@ -436,7 +437,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
       {active ? (
         <Stack gap="md">
           {renderForm()}
-          <Button onClick={() => void submitForm()} loading={busy} fullWidth>Send</Button>
+          <Button onClick={() => void submitForm()} loading={busyKey === 'send'} disabled={busy && busyKey !== 'send'} fullWidth>Send</Button>
         </Stack>
       ) : (
         <Stack gap="lg">
@@ -450,7 +451,7 @@ export default function RequestSheet({ opened, onClose, context, initialKindId }
             <Alert color="blue" variant="light" title="Ask the organisation" withCloseButton onClose={() => setAskOrgFor(null)}>
               <Stack gap="xs">
                 <Text size="sm">{askOrgFor.orgName || 'The organisation'} sends this record from its side. Send them a request now.</Text>
-                <Button size="xs" onClick={() => void askOrgForRecord()} loading={busy}>Ask {askOrgFor.orgName || 'them'}</Button>
+                <Button size="xs" onClick={() => void askOrgForRecord()} loading={busyKey === 'ask'} disabled={busy && busyKey !== 'ask'}>Ask {askOrgFor.orgName || 'them'}</Button>
               </Stack>
             </Alert>
           )}

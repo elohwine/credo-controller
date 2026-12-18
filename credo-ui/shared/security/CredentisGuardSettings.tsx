@@ -55,13 +55,14 @@ export function CredentisGuardSettings({
   const [targetUserId, setTargetUserId] = useState<string | null>(null)
   const [pendingRequestId, setPendingRequestId] = useState('')
   const [confirmId, setConfirmId] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const busy = busyKey !== null
 
   if (!policy) return null
 
   const startWipe = async () => {
     if (!onStartRecovery || !targetUserId) return
-    setBusy(true)
+    setBusyKey('start')
     try {
       const started = await onStartRecovery(targetUserId)
       setPendingRequestId(started.requestId)
@@ -74,13 +75,13 @@ export function CredentisGuardSettings({
         color: 'red',
       })
     } finally {
-      setBusy(false)
+      setBusyKey(null)
     }
   }
 
   const confirmWipe = async () => {
     if (!onConfirmRecovery || !confirmId.trim()) return
-    setBusy(true)
+    setBusyKey('confirm')
     try {
       await onConfirmRecovery(confirmId.trim())
       setPendingRequestId('')
@@ -94,7 +95,7 @@ export function CredentisGuardSettings({
         color: 'red',
       })
     } finally {
-      setBusy(false)
+      setBusyKey(null)
     }
   }
 
@@ -152,7 +153,7 @@ export function CredentisGuardSettings({
               variant="light"
               h={48}
               disabled={!targetUserId || busy}
-              loading={busy}
+              loading={busyKey === 'start'}
               onClick={() => void startWipe()}
             >
               Start recovery
@@ -173,7 +174,7 @@ export function CredentisGuardSettings({
               variant="light"
               h={48}
               disabled={!confirmId || busy}
-              loading={busy}
+              loading={busyKey === 'confirm'}
               onClick={() => void confirmWipe()}
             >
               Confirm wipe

@@ -308,9 +308,9 @@ export function WelcomeScreen({
           <li className={styles.stage} style={{ ['--i' as string]: 7 }}>
             <span><PointIcon kind="fingerprint" /></span>
             {surface === 'phone' ? (
-              <span><strong>Lock it to this phone</strong><span>The checklist helps you turn on Device Guard, so only you can open your account here.</span></span>
+              <span><strong>Sign in with this phone</strong><span>Optional: your fingerprint or face signs you in here instead of your PIN.</span></span>
             ) : (
-              <span><strong>Sign in with your phone</strong><span>Turn on Device Guard in the {PRODUCT_NAME} phone app, then scan the code on this website instead of typing your PIN.</span></span>
+              <span><strong>Sign in with your phone</strong><span>Optional: turn it on in the {PRODUCT_NAME} phone app, then scan the code on this website instead of typing your PIN.</span></span>
             )}
           </li>
         </ul>

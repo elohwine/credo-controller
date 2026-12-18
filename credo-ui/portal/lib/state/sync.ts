@@ -2,20 +2,20 @@
  * Portal network busy — shared syncStore + axios interceptors.
  */
 import axios from 'axios'
-import { bindOnlineSyncStore, useSyncStore, waitForIdle } from '../../../shared/state/syncStore'
+import { bindOnlineSyncStore, countsForProgress, useSyncStore, waitForIdle } from '../../../shared/state/syncStore'
 
 export { useSyncStore, waitForIdle }
 
 let interceptorsBound = false
 
-/** Count axios calls for the header progress bar (skip with silentProgress: true). */
+/** Count axios reads for the header progress bar (writes spin their own button; skip with silentProgress: true). */
 export function bindPortalSyncStore(): () => void {
   const unbindOnline = bindOnlineSyncStore()
   if (typeof window === 'undefined' || interceptorsBound) return unbindOnline
   interceptorsBound = true
 
   const started = axios.interceptors.request.use((config) => {
-    if (!(config as any).silentProgress) {
+    if (countsForProgress(config as any)) {
       useSyncStore.getState().requestStarted()
       ;(config as any).__credentisCounted = true
     }

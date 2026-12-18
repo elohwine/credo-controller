@@ -265,12 +265,14 @@ Proprietary MFA product surface (not passkeys, not primary SMS/TOTP):
 
 | Level | Sign-in after contact + PIN |
 |---|---|
-| **G1 Baseline** | Session (default when no org raises the bar) |
+| **G1 Baseline** | Session (default when no org raises the bar). An enrolled phone is an optional, faster way in; it is required only when the person turns on **Require my phone at every sign-in** (`ssi_users.require_device_signin`, `PUT /api/wallet/auth/device-guard`, off by default, turned off when the last sign-in phone is removed) |
 | **G2 Device Guard** | Enrolled phone confirms with a Keystore login key unlocked by OS biometrics locally |
 | **G3 Card Guard** | Device Guard **and** a live holder-bound staff or identity card presentation |
 | **Recovery** | Explicit “I lost my phone”: OTP only if `allowOtpRecovery`; then a **security-scoped** session (`guardReenrol`) until Device Guard is enrolled again. Dual-admin wipe when `dualAdminRecovery` |
 
-Org policy: `GET/PATCH /api/organizations/{id}/credentis-guard`. Enrolling a login device revokes other login keys and bumps `session_version`. Partner Sign in with Credentis returns an `assurance` receipt (`level`, `factors`, `deviceKeyHash`). Biometrics are never uploaded.
+Org policy: `GET/PATCH /api/organizations/{id}/credentis-guard`. Enrolling a login device revokes other login keys and bumps `session_version`. Partner Sign in with Credentis returns an `assurance` receipt (`level`, `factors`, `deviceKeyHash`). Biometrics are never uploaded. The same rule holds for wallet-card sign-in (`loginWithVC`): the enrolled phone must sign the nonce only when the org asks for G2/G3 or the person's switch is on. `GET /api/wallet/auth/security-status` reports `deviceGuardPersonal` and `deviceGuardByOrg`.
+
+Where the person is (2026-12-18). A browser has no device key, so on the website Guard is always "the phone approves": on a computer the dialog shows only the QR code to scan with the phone; on a phone browser it shows **Open the app** first (the `credentis://device-login` link) with **Show QR code instead**. The wallet returns to the browser by itself after approving. Laptop biometrics (passkeys / WebAuthn on the computer) are the next Guard step and are not built.
 
 ### A shared ledger, if one is added
 

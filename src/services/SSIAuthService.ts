@@ -39,6 +39,7 @@ import { deploymentSecret } from '../utils/deploymentSecret'
 import { rootLogger } from '../utils/pinoLogger'
 import { getIssuerApiKey } from '../utils/serviceApiKey'
 
+import { credentisGuardService } from './CredentisGuardService'
 import { type DeviceAssertion, deviceTrustService } from './DeviceTrustService'
 import { billDocumentClaims, documentClaims } from './documentFacts'
 import { MONEY_STEP_ROLES } from './GuideProgressService'
@@ -142,6 +143,10 @@ export interface SecurityStatus {
   phoneSignIn: boolean
   /** A phone asks for fingerprint or face before a money step. */
   moneyConfirm: boolean
+  /** The person turned on "Require my phone at every sign-in". */
+  deviceGuardPersonal: boolean
+  /** An organisation they belong to requires Device Guard (G2 or G3); the switch is locked on. */
+  deviceGuardByOrg: boolean
   /** This person releases, pays out or records money in an organisation. */
   handlesMoney: boolean
 }
@@ -505,10 +510,14 @@ export class SSIAuthService {
     return this.sessionForVerifiedPresentation(presentation, identity.holderDid, identity)
   }
 
-  /** An enrolled phone must sign the same login nonce. A browser cannot. */
+  /**
+   * When Device Guard is on (org G2/G3 or the person's own switch), the enrolled phone must sign the
+   * same login nonce. A browser cannot. An enrolled phone alone does not make it compulsory.
+   */
   private requireEnrolledDevice(walletTenantId: string, nonce: string, assertion?: DeviceAssertion): void {
     const enrolled = deviceTrustService.list(walletTenantId).some((device) => !device.revokedAt)
     if (!enrolled) return
+    if (!credentisGuardService.deviceGuardRequiredForWallet(walletTenantId)) return
     if (!assertion) {
       throw new PlatformIdentityError(
         'holder_binding_failed',
@@ -924,14 +933,9 @@ export class SSIAuthService {
     )
 
     const mustChangePin = openedTeamAccount ? false : Number(user.pin_change_required || 0) === 1
-    // The other account's fingerprint is not on this sign-in. Asking for it would stop the email
-    // (or the phone) they already use from opening the team.
-    const phoneSignIn = openedTeamAccount ? false : this.securityStatus(sessionUser.id).phoneSignIn
-    const { credentisGuardService } = await import('./CredentisGuardService')
     const guard = credentisGuardService.challengeAfterPin({
       userId: sessionUser.id,
       walletTenantId: sessionUser.tenant_id,
-      phoneSignIn,
       recovery: credentials.recovery === true,
     })
     if (guard) {
@@ -1682,6 +1686,7 @@ export class SSIAuthService {
           phone_hash?: string | null
           email_hash?: string | null
           secret_kind?: string | null
+          require_device_signin?: number
         }
       | undefined
     if (!user) throw new Error('This account is unavailable')
@@ -1710,6 +1715,8 @@ export class SSIAuthService {
       hasEmail: Boolean(user.email_hash),
       phoneSignIn: phoneKey('login'),
       moneyConfirm: phoneKey('payment'),
+      deviceGuardPersonal: Number(user.require_device_signin || 0) === 1 && phoneKey('login'),
+      deviceGuardByOrg: credentisGuardService.requiredLevelForUser(userId) !== 'G1',
       handlesMoney,
     }
   }

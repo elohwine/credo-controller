@@ -24,6 +24,7 @@ condition rather than silently hiding the button.
 1. **Self-serve lost phone:** Sign in → “I lost my phone — recover access” (`recovery: true`) → OTP if the org allows → session with `guardReenrol` (scoped to Sign-in and security / device enrol only; API code `guard_reenrol_required`) → enrol Device Guard on this phone. Enrolment revokes other login keys and bumps `session_version` (old JWTs die). The app opens Security until then.
 2. **Admin-assisted:** Owner/admin temporary PIN (`pin_change_required`) and/or dual-admin Guard recovery (`POST …/credentis-guard/recovery` then confirm by a second admin) wipes login devices.
 3. **Do not** treat SMS OTP as everyday 2FA when a login phone is enrolled; Guard refuses that bypass unless recovery mode (or no device yet).
+4. **When the phone is asked for (2026-12-18):** only when an organisation requires G2/G3 or the person turned on **Require my phone at every sign-in** in Settings, Sign-in and security. Otherwise an enrolled phone is optional: PIN alone signs in, and "Sign in with this phone" is a faster way in.
 
 ### Organisation and installation recovery
 

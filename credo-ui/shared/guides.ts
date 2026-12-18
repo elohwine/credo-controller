@@ -419,31 +419,6 @@ export function checklistMarkedDone(stepIds: ChecklistStep[], status: ChecklistS
 
 export type ChecklistStep = keyof ChecklistStatus
 
-/**
- * Phone security steps stay up after the shared checklist is closed, until each is turned on or the
- * prompt is dismissed. Returns the steps still open; empty when there is nothing to show.
- */
-export function phoneSecurityStepsStillOpen(
-  server: GettingStartedStatus,
-  input: { deviceLogin: boolean; devicePromptDone: boolean },
-): ChecklistStep[] {
-  if (input.devicePromptDone) return []
-  const steps = phoneSecuritySteps(server, input.deviceLogin)
-  const done: Partial<Record<ChecklistStep, boolean>> = { deviceSignIn: server.deviceSignIn, moneyConfirm: Boolean(server.moneyConfirm) }
-  return steps.some((step) => !done[step]) ? steps : []
-}
-
-/**
- * Phone security steps still to do, in order: sign in with the phone, then (for people who handle
- * money) fingerprint or face on money steps. Phone only; the portal never shows them.
- */
-export function phoneSecuritySteps(server: GettingStartedStatus, withDevice: boolean): ChecklistStep[] {
-  if (!withDevice || !server.identityCard) return []
-  const steps: ChecklistStep[] = ['deviceSignIn']
-  if (server.handlesMoney) steps.push('moneyConfirm')
-  return steps
-}
-
 /** Server state plus progress only the app knows, such as having looked at Records. */
 export interface ChecklistStatus extends Omit<GettingStartedStatus, 'staffCardWaiting' | 'setupToFinish' | 'orgToOpen' | 'moneyConfirm' | 'handlesMoney' | 'workplace' | 'practice' | 'identityHeld'> {
   /** Ticked once this phone confirms money steps with fingerprint or face. */
@@ -486,7 +461,7 @@ export interface ChecklistCopy {
  * The steps this person sees, in order. Until the identity card is accepted, that is the only step.
  * After it, saving other cards is a choice, then Records, then either a waiting staff card, unfinished
  * organisation setup, or what they want to do next. An organisation is never required.
- * `withDevice` adds phone sign-in (phone only).
+ * Phone sign-in and fingerprint for money are not steps here: Home's "Secure your account" card is the one place for them.
  */
 export function checklistFor(
   server: GettingStartedStatus,
@@ -519,7 +494,6 @@ export function checklistFor(
     ...(identityNotHeld ? [] : ['identityCard' as const]),
     'cardSaving',
     'records',
-    ...phoneSecuritySteps(server, local.withDevice),
   ]
   if (identityNotHeld) {
     copy.cardSaving = {

@@ -792,7 +792,7 @@ function AddPerson({
           )}
           <Text size="xs" c="dimmed">
             Nobody types a password for them. They get a one-time link that works for 7 days, confirm their name and
-            choose their own PIN, then can turn on Device Guard on their phone.
+            choose their own PIN, then can turn on sign-in with their phone.
           </Text>
         </>
       )}

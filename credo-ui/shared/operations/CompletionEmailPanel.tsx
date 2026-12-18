@@ -25,7 +25,8 @@ export function CompletionEmailPanel({
   notify: (message: string, tone: 'success' | 'error' | 'info') => void
   onChanged: () => void
 }) {
-  const [busy, setBusy] = useState(false)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const busy = busyKey !== null
   const [waiveOpen, setWaiveOpen] = useState(false)
   const [reason, setReason] = useState('')
   if (!waiting || !canClear || !api) return null
@@ -34,7 +35,7 @@ export function CompletionEmailPanel({
   const touch = surface === 'phone' ? { minHeight: 48 } : undefined
 
   const markReceived = async () => {
-    setBusy(true)
+    setBusyKey('received')
     try {
       await api.markCompletionEmail(runId, {})
       notify('Marked the completion email as received. The job continues.', 'success')
@@ -42,7 +43,7 @@ export function CompletionEmailPanel({
     } catch (error: any) {
       notify(String(error?.message || 'Could not mark the completion email.'), 'error')
     } finally {
-      setBusy(false)
+      setBusyKey(null)
     }
   }
 
@@ -52,7 +53,7 @@ export function CompletionEmailPanel({
       notify('Say why the completion email is not needed.', 'error')
       return
     }
-    setBusy(true)
+    setBusyKey('waive')
     try {
       await api.markCompletionEmail(runId, { waived: true, reason: why })
       setWaiveOpen(false)
@@ -62,7 +63,7 @@ export function CompletionEmailPanel({
     } catch (error: any) {
       notify(String(error?.message || 'Could not update the completion email.'), 'error')
     } finally {
-      setBusy(false)
+      setBusyKey(null)
     }
   }
 
@@ -80,7 +81,8 @@ export function CompletionEmailPanel({
               radius="xl"
               style={touch}
               leftSection={<IconMailCheck size={18} />}
-              loading={busy}
+              loading={busyKey === 'received'}
+              disabled={busy && busyKey !== 'received'}
               onClick={() => void markReceived()}
             >
               Mark as received
@@ -125,7 +127,7 @@ export function CompletionEmailPanel({
             <Button variant="default" radius="xl" disabled={busy} onClick={() => setWaiveOpen(false)}>
               Cancel
             </Button>
-            <Button radius="xl" loading={busy} onClick={() => void waive()}>
+            <Button radius="xl" loading={busyKey === 'waive'} disabled={busy && busyKey !== 'waive'} onClick={() => void waive()}>
               Continue without it
             </Button>
           </Group>

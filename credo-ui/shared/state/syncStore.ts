@@ -21,6 +21,8 @@ export const useSyncStore = create<SyncState>((set) => ({
   setOnline: (online) => set({ online }),
 }))
 
+export { countsForProgress } from './actionRules'
+
 let onlineBound = false
 
 export function bindOnlineSyncStore(): () => void {

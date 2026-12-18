@@ -14,6 +14,7 @@ import {
 import { isCapacitorNativeRuntime, resolveMobileApiBaseUrl } from './baseUrl'
 import { appHref, appRoute } from './appPath'
 import { useSyncStore } from './state/sync'
+import { countsForProgress } from '../../shared/state/actionRules'
 import { GUARD_REENROL_FLAG, PIN_CHANGE_FLAG } from '../../shared/security/AccountSecurity'
 
 const API_BASE = resolveMobileApiBaseUrl()
@@ -103,9 +104,10 @@ export const api = axios.create({ baseURL: API_BASE, timeout: 20000 })
 
 // Count server calls for the one progress bar under the header. Registered first, so it runs
 // after the guards below (axios runs request interceptors last-registered-first) and only
-// calls that are really sent are counted. `silentProgress: true` leaves a call out.
+// calls that are really sent are counted. Reads only: a write spins its own button.
+// `silentProgress: true` leaves a read out.
 api.interceptors.request.use((config) => {
-  if (typeof window !== 'undefined' && !(config as any).silentProgress) {
+  if (typeof window !== 'undefined' && countsForProgress(config as any)) {
     ;(config as any).__progressCounted = true
     useSyncStore.getState().requestStarted()
   }

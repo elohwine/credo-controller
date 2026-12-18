@@ -8,7 +8,7 @@ import type { Request as ExRequest } from 'express'
 import { Agent, W3cCredentialService, getPublicJwkFromVerificationMethod } from '@credo-ts/core'
 import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
-import { Controller, Post, Get, Route, Tags, Body, Request, Path, Header, Security } from 'tsoa'
+import { Controller, Post, Get, Put, Route, Tags, Body, Request, Path, Header, Security } from 'tsoa'
 import { container, inject, injectable } from 'tsyringe'
 
 import { AgentRole } from '../../enums'
@@ -524,6 +524,25 @@ export class WalletAuthController extends Controller {
   public securityStatus(@Request() request: ExRequest): SecurityStatus {
     const user = (request as ExRequest & { user?: { id?: string } }).user
     if (!user?.id) throw new StatusException('Sign in required', 401)
+    return this.ssiAuthService.securityStatus(user.id)
+  }
+
+  /**
+   * The person's own "Require my phone at every sign-in" switch. Needs a phone that signs in.
+   * When an organisation requires Device Guard (G2/G3) it applies whatever this says.
+   */
+  @Put('/device-guard')
+  @Security('jwt')
+  public async setDeviceGuard(
+    @Request() request: ExRequest,
+    @Body() body: { on: boolean },
+  ): Promise<SecurityStatus> {
+    const user = (request as ExRequest & { user?: { id?: string; tenantId?: string; orgRole?: string } }).user
+    if (!user?.id || !user.tenantId) throw new StatusException('Sign in required', 401)
+    if (user.orgRole) throw new StatusException('Switch to your personal account to change how you sign in.', 403)
+    if (typeof body?.on !== 'boolean') throw new StatusException('Say on or off.', 400)
+    const { credentisGuardService } = await import('../../services/CredentisGuardService')
+    credentisGuardService.setPersonalDeviceGuard(user.tenantId, body.on)
     return this.ssiAuthService.securityStatus(user.id)
   }
 

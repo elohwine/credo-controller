@@ -2434,6 +2434,8 @@ export default function FinancePage() {
   } | null>(null)
   const [fieldProofCreating, setFieldProofCreating] = useState(false)
   const [feptActionLoading, setFeptActionLoading] = useState(false)
+  /** Which receipts button is saving, so only that one spins. */
+  const [receiptChoice, setReceiptChoice] = useState<'none' | 'purchase' | null>(null)
   const [attendanceBusy, setAttendanceBusy] = useState(false)
   const [fieldStepSavedRunId, setFieldStepSavedRunId] = useState<string | null>(null)
   const [fieldStepRefreshing, setFieldStepRefreshing] = useState(false)
@@ -5146,6 +5148,7 @@ export default function FinancePage() {
     if (feptActionLoading || fieldStepSavedRunId) return
     fieldStepScopeRef.current = useSessionStore.getState().scope
     setFeptActionLoading(true)
+    setReceiptChoice(source)
     try {
       const res = await api.post(
         `/workflows/runs/${encodeURIComponent(normalizedRunId)}/resume`,
@@ -5171,6 +5174,7 @@ export default function FinancePage() {
       feedback.fromError(err, { title: 'Could not carry on' })
     } finally {
       setFeptActionLoading(false)
+      setReceiptChoice(null)
     }
   }
 
@@ -10214,8 +10218,8 @@ export default function FinancePage() {
                                 <Button
                                   color="orange"
                                   leftSection={<IconCamera size={16} />}
-                                  loading={feptActionLoading}
-                                  disabled={stepsHeld}
+                                  loading={feptActionLoading && !receiptChoice}
+                                  disabled={stepsHeld || Boolean(receiptChoice)}
                                   onClick={() => handleCaptureFieldEvidence(run)}
                                 >
                                   {pauseReason === 'await_evidence_receipt'
@@ -10239,8 +10243,8 @@ export default function FinancePage() {
                                 <Button
                                   color="teal"
                                   variant="light"
-                                  loading={feptActionLoading}
-                                  disabled={stepsHeld}
+                                  loading={receiptChoice === 'purchase'}
+                                  disabled={stepsHeld || (feptActionLoading && receiptChoice !== 'purchase')}
                                   onClick={() => handleNoMaterialsBought(run, 'purchase')}
                                 >
                                   Use the purchase receipts (
@@ -10251,8 +10255,8 @@ export default function FinancePage() {
                               <Button
                                 variant="light"
                                 color="gray"
-                                loading={feptActionLoading}
-                                disabled={stepsHeld}
+                                loading={receiptChoice === 'none'}
+                                disabled={stepsHeld || (feptActionLoading && receiptChoice !== 'none')}
                                 onClick={() => handleNoMaterialsBought(run)}
                               >
                                 No materials bought – carry on

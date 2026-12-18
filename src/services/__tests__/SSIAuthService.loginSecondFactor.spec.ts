@@ -29,7 +29,8 @@ describe('PIN second-factor OTP', () => {
       CREATE TABLE ssi_users (
         id TEXT PRIMARY KEY, tenant_id TEXT, did TEXT, pin_hash TEXT, phone_hash TEXT, email_hash TEXT,
         contact_hash_version INTEGER, pin_change_required INTEGER DEFAULT 0, pin_attempts INTEGER DEFAULT 0,
-        pin_locked_until TEXT, last_login_at TEXT, updated_at TEXT, session_version INTEGER DEFAULT 0
+        pin_locked_until TEXT, last_login_at TEXT, updated_at TEXT, session_version INTEGER DEFAULT 0,
+        require_device_signin INTEGER NOT NULL DEFAULT 0
       );
     `)
     db.exec(`CREATE TABLE wallet_login_sessions (
@@ -177,9 +178,18 @@ describe('PIN second-factor OTP', () => {
     expect(row).toEqual({ otp_hash: null, otp_salt: null, otp_expires_at: null })
   })
 
-  it('does not issue a session after PIN when this account has phone sign-in enabled', async () => {
+  const enrolLoginPhone = () =>
+    db
+      .prepare(
+        `INSERT INTO device_keys (id, wallet_tenant_id, key_usage, revoked_at, verified_at)
+         VALUES ('phone-1', 'wallet-1', 'login', NULL, '2026-01-01')`,
+      )
+      .run()
+
+  it('does not issue a session after PIN when the person requires their phone at every sign-in', async () => {
     service.findUserByContact = () => db.prepare('SELECT * FROM ssi_users WHERE id = ?').get('user-1')
-    service.securityStatus = () => ({ phoneSignIn: true, mustChangePin: false, hasPin: true, secretKind: 'pin', hasPhone: true, hasEmail: false, handlesMoney: false })
+    enrolLoginPhone()
+    db.prepare('UPDATE ssi_users SET require_device_signin = 1 WHERE id = ?').run('user-1')
     service.generateSessionToken = jest.fn(async () => 'should-not-be-issued-yet')
     const result = await service.loginWithPin({ phone: '0771234567', pin: '5682' })
     expect(result).toMatchObject({
@@ -191,9 +201,9 @@ describe('PIN second-factor OTP', () => {
     expect(service.generateSessionToken).not.toHaveBeenCalled()
   })
 
-  it('keeps the existing PIN-only sign-in when phone sign-in is not enabled', async () => {
+  it('keeps PIN-only sign-in when a phone is enrolled but Device Guard is off', async () => {
     service.findUserByContact = () => db.prepare('SELECT * FROM ssi_users WHERE id = ?').get('user-1')
-    service.securityStatus = () => ({ phoneSignIn: false, mustChangePin: false, hasPin: true, secretKind: 'pin', hasPhone: true, hasEmail: false, handlesMoney: false })
+    enrolLoginPhone()
     service.generateSessionToken = jest.fn(async () => 'session-token')
     await expect(service.loginWithPin({ phone: '0771234567', pin: '5682' })).resolves.toMatchObject({
       token: 'session-token',

@@ -1,4 +1,4 @@
-import { useIsFetching, useIsMutating } from '@tanstack/react-query'
+import { useIsFetching } from '@tanstack/react-query'
 import {
   HeaderProgressBar as SharedHeaderProgressBar,
   useBackgroundBusy as useSharedBackgroundBusy,
@@ -6,9 +6,8 @@ import {
 
 export function useBackgroundBusy(): boolean {
   const fetching = useIsFetching()
-  const mutating = useIsMutating()
   return useSharedBackgroundBusy({
-    extraBusy: fetching > 0 || mutating > 0,
+    extraBusy: fetching > 0,
   })
 }
 

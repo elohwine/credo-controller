@@ -5,7 +5,7 @@ import { LottiePlayer } from '@/components/feedback/LottiePlayer'
 import { supportsDeviceLogin } from '@/lib/deviceTrust'
 import { guideClient, TIP_KEYS, useAppGuides } from '@/lib/guides'
 import { GettingStartedChecklist, GuideTip, type ChecklistAction } from '../../../shared/Guides'
-import { clearGuideHide, GUIDE_PATHS, guidePathFor, loadGettingStarted, phoneSecurityStepsStillOpen, TOUR_KEYS, type ChecklistStep, type GettingStartedStatus, type GuideKey, type TipKey } from '../../../shared/guides'
+import { clearGuideHide, GUIDE_PATHS, guidePathFor, loadGettingStarted, TOUR_KEYS, type ChecklistStep, type GettingStartedStatus, type GuideKey, type TipKey } from '../../../shared/guides'
 import { requestHighlight, requestTour, useAvailableTours } from '../../../shared/GuidedTour'
 import { GUIDE_HIGHLIGHTS, tourKeysForTip } from '../../../shared/tours'
 import { captureOrganizationSwitchContext } from '../../../shared/taskContext'
@@ -49,7 +49,6 @@ export function InboxGettingStarted({
   const [deviceLogin, setDeviceLogin] = useState(false)
   const showGuide = guides.ready && guides.guideMode
   const open = showGuide
-  const devicePromptDone = guides.isDone('device_signin')
 
   const refresh = useCallback(() => {
     void loadGettingStarted(guideClient).then((value) => value && setStatus(value))
@@ -60,15 +59,15 @@ export function InboxGettingStarted({
   }, [])
 
   useEffect(() => {
-    if (open || (guides.ready && deviceLogin && !devicePromptDone)) refresh()
-  }, [open, refresh, refreshKey, guides.ready, deviceLogin, devicePromptDone])
+    if (open) refresh()
+  }, [open, refresh, refreshKey])
 
   useEffect(() => {
-    if (!open && !(deviceLogin && !devicePromptDone)) return undefined
+    if (!open) return undefined
     const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [open, refresh, deviceLogin, devicePromptDone])
+  }, [open, refresh])
 
   /** Moves this person from their own space into the organisation. True once the organisation is open. */
   const switchInto = async (org: NonNullable<GettingStartedStatus['setupToFinish']>): Promise<boolean> => {
@@ -110,28 +109,8 @@ export function InboxGettingStarted({
     await router.push('/')
   }
 
-  const securityActions: Pick<Record<ChecklistStep, () => void>, 'deviceSignIn' | 'moneyConfirm'> = {
-    deviceSignIn: () => void router.push('/settings/security/?turnOn=signin'),
-    moneyConfirm: () => void router.push('/settings/security/?turnOn=money'),
-  }
-
   if (!guides.ready) return null
   if (!open) {
-    const securitySteps = status ? phoneSecurityStepsStillOpen(status, { deviceLogin, devicePromptDone }) : []
-    if (status && securitySteps.length) {
-      return (
-        <GettingStartedChecklist
-          status={{
-            ...status,
-            moneyConfirm: Boolean(status.moneyConfirm),
-            records: true, identityCard: true, organisation: true, cardSaving: true, orgSetup: true, staffCard: true, nextUse: true, openOrg: true,
-            practiceJob: true, whereJobs: true, youAreIn: true, inviteTeam: true, connectMailbox: true,
-          }}
-          steps={securitySteps.map((step) => ({ step, onAction: securityActions[step as keyof typeof securityActions] }))}
-          onDismiss={() => void guides.mark('device_signin', 'dismissed')}
-        />
-      )
-    }
     return guides.isDone('tip_inbox') ? null : <GuideTip tip="tip_inbox" onDismiss={() => void guides.mark('tip_inbox', 'done')} />
   }
   if (!status) return null
@@ -185,7 +164,8 @@ export function InboxGettingStarted({
   const actions: Record<ChecklistStep, () => void> = {
     identityCard: onShowIdentityCard,
     records: () => void router.push('/proofs/'),
-    ...securityActions,
+    deviceSignIn: () => void router.push('/settings/security/?turnOn=signin'),
+    moneyConfirm: () => void router.push('/settings/security/?turnOn=money'),
     organisation: () => void router.push('/settings/org/?create=1'),
     staffCard: () => void router.push(status.staffCardWaiting ? `/inbox?item=${encodeURIComponent(status.staffCardWaiting.offerId)}` : '/inbox'),
     orgSetup: () => void openOrgSetup(status.setupToFinish),

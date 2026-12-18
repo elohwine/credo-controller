@@ -3647,6 +3647,8 @@ const models: TsoaRoute.Models = {
             "hasEmail": {"dataType":"boolean","required":true},
             "phoneSignIn": {"dataType":"boolean","required":true},
             "moneyConfirm": {"dataType":"boolean","required":true},
+            "deviceGuardPersonal": {"dataType":"boolean","required":true},
+            "deviceGuardByOrg": {"dataType":"boolean","required":true},
             "handlesMoney": {"dataType":"boolean","required":true},
         },
         "additionalProperties": false,
@@ -18620,6 +18622,43 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'securityStatus',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: undefined,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsWalletAuthController_setDeviceGuard: Record<string, TsoaRoute.ParameterSchema> = {
+                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"on":{"dataType":"boolean","required":true}}},
+        };
+        app.put('/api/wallet/auth/device-guard',
+            authenticateMiddleware([{"jwt":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController)),
+            ...(fetchMiddlewares<RequestHandler>(WalletAuthController.prototype.setDeviceGuard)),
+
+            async function WalletAuthController_setDeviceGuard(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsWalletAuthController_setDeviceGuard, request, response });
+
+                const container: IocContainer = typeof iocContainer === 'function' ? (iocContainer as IocContainerFactory)(request) : iocContainer;
+
+                const controller: any = await container.get<WalletAuthController>(WalletAuthController);
+                if (typeof controller['setStatus'] === 'function') {
+                controller.setStatus(undefined);
+                }
+
+              await templateService.apiHandler({
+                methodName: 'setDeviceGuard',
                 controller,
                 response,
                 next,

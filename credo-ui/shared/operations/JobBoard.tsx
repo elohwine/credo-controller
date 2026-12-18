@@ -1135,7 +1135,7 @@ function BookingSheet({
 }) {
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<'book' | 'clear' | null>(null)
   const size = surface === 'phone' ? 'md' : 'sm'
   const finished = row ? ['completed', 'reconciled', 'cancelled'].includes(row.category) : false
 
@@ -1146,8 +1146,8 @@ function BookingSheet({
   }, [row, day])
 
   const save = async (clear = false) => {
-    if (!api || !row) return
-    setSaving(true)
+    if (!api || !row || saving) return
+    setSaving(clear ? 'clear' : 'book')
     try {
       await api.linkJob(row.id, clear ? { scheduledDate: '' } : { scheduledDate: date, scheduledTime: date ? time : '' })
       notify(
@@ -1158,7 +1158,7 @@ function BookingSheet({
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The booking was not saved.', 'error')
     } finally {
-      setSaving(false)
+      setSaving(null)
     }
   }
 
@@ -1225,7 +1225,8 @@ function BookingSheet({
                     variant="subtle"
                     color="red"
                     radius="xl"
-                    loading={saving}
+                    loading={saving === 'clear'}
+                    disabled={saving === 'book'}
                     style={{ minHeight: surface === 'phone' ? 48 : undefined }}
                     onClick={() => void save(true)}
                   >
@@ -1235,8 +1236,8 @@ function BookingSheet({
                 <Button
                   size={size}
                   radius="xl"
-                  loading={saving}
-                  disabled={!date}
+                  loading={saving === 'book'}
+                  disabled={!date || saving === 'clear'}
                   style={{ minHeight: surface === 'phone' ? 48 : undefined }}
                   onClick={() => void save()}
                 >

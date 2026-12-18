@@ -1,9 +1,9 @@
 import { PRODUCT_NAME } from '@/lib/orgProfile'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
-import { Badge, Button, Group, Paper, PasswordInput, Stack, Text, TextInput, ThemeIcon } from '@mantine/core'
+import { Badge, Button, Group, Paper, PasswordInput, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
-import { IconArrowLeft, IconFingerprint, IconKey, IconLock } from '@tabler/icons-react'
+import { IconArrowLeft, IconFingerprint, IconLock } from '@tabler/icons-react'
 import AppShellMobile from '@/components/layout/AppShellMobile'
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import { milestone } from '@/components/feedback/Milestone'
@@ -23,9 +23,11 @@ import { friendlyRequestError } from '@/lib/requestError'
 import { DeviceSecurityPanel, type AccountDevice } from '../../../shared/security/DeviceSecurityPanel'
 import {
   ChangePinForm,
+  DeviceGuardSwitch,
   GUARD_REENROL_FLAG,
   SignInMethods,
   secretProblem,
+  type DeviceGuardApi,
   type SignInMethodsApi,
 } from '../../../shared/security/AccountSecurity'
 import { SecretField } from '../../../shared/security/SecretField'
@@ -134,6 +136,7 @@ export default function AccountSecurity() {
   const [label, setLabel] = useState('My Android phone')
   const [newPin, setNewPin] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const [forgot, setForgot] = useState(false)
   const [busy, setBusy] = useState<TurnOn | 'pin' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -186,7 +189,7 @@ export default function AccountSecurity() {
       await enrollLoginDevice(pin, label.trim() || 'My Android phone')
       localStorage.removeItem(GUARD_REENROL_FLAG)
       done(
-        'Device Guard is on',
+        'Sign in with this phone is on',
         'Next time, tap "Sign in with this phone" and use your fingerprint, face or screen lock.',
       )
     } catch (failure) {
@@ -204,11 +207,11 @@ export default function AccountSecurity() {
     try {
       await enrollThisPhone(`${label.trim() || 'My Android phone'} — money`, pin)
       done(
-        'Device Guard for money is on',
+        'Fingerprint for money is on',
         'This phone will ask for your fingerprint or face before money is released, paid out or recorded.',
       )
     } catch (failure) {
-      setError(friendlyRequestError(failure, 'Could not turn on Device Guard for money'))
+      setError(friendlyRequestError(failure, 'Could not turn on fingerprint for money'))
       throw failure
     } finally {
       setBusy(null)
@@ -233,6 +236,7 @@ export default function AccountSecurity() {
       applyPersonalWalletContext(result.token, result.tenantId)
       setNewPin('')
       setConfirmation('')
+      setForgot(false)
       done('PIN changed. You were signed out on your other phones and browsers.')
     } catch (failure) {
       setError(friendlyRequestError(failure, 'Could not change your PIN'))
@@ -241,9 +245,10 @@ export default function AccountSecurity() {
     }
   }
 
-  const signInApi = useMemo<SignInMethodsApi>(
+  const signInApi = useMemo<SignInMethodsApi & DeviceGuardApi>(
     () => ({
       status: async () => (await api.get('/api/wallet/auth/security-status', { headers: headers() })).data,
+      setDeviceGuard: async (on) => (await api.put('/api/wallet/auth/device-guard', { on }, { headers: headers() })).data,
       start: async (body) => (await api.post('/api/wallet/auth/contact/start', body, { headers: headers() })).data,
       finish: async (body) => (await api.post('/api/wallet/auth/contact/finish', body, { headers: headers() })).data,
     }),
@@ -272,6 +277,14 @@ export default function AccountSecurity() {
         >
           Settings
         </Button>
+        <Stack gap={4}>
+          <Title order={3} fw={500}>
+            Sign-in and security
+          </Title>
+          <Text size="sm" c="dimmed">
+            Only you can change these. Your organisation cannot.
+          </Text>
+        </Stack>
         <Paper p="md" radius="md" withBorder>
           <SignInMethods
             api={signInApi}
@@ -282,9 +295,68 @@ export default function AccountSecurity() {
             }}
           />
         </Paper>
-        <DeviceSecurityPanel key={panelKey} load={load} remove={remove}>
-          <Text size="sm">These are your own phones, even when an organisation is selected.</Text>
-          {(signInSupported || moneySupported) && (
+        <Paper p="md" radius="md" withBorder>
+          <Stack gap="sm">
+            <Stack gap={2}>
+              <Text fw={500} size="md">
+                Your PIN or password
+              </Text>
+              <Text size="sm" c="dimmed">
+                Changing it signs you out on your other phones and browsers.
+              </Text>
+            </Stack>
+            {forgot ? (
+              <Stack gap="sm">
+                <Text size="sm">
+                  This phone signs you in, so it can set a new one. This is your {PRODUCT_NAME} PIN or password, not
+                  your phone&apos;s screen lock.
+                </Text>
+                <SecretField
+                  choosing
+                  label="New PIN or password"
+                  value={newPin}
+                  onChange={(value) => {
+                    setNewPin(value)
+                    setConfirmation('')
+                  }}
+                />
+                <PasswordInput
+                  label="The same again"
+                  inputMode={/^\d*$/.test(newPin) ? 'numeric' : 'text'}
+                  autoComplete="new-password"
+                  value={confirmation}
+                  onChange={(event) => setConfirmation(event.currentTarget.value)}
+                />
+                <Button radius="xl" h={48} loading={busy === 'pin'} onClick={() => void changePin()}>
+                  Set it with this phone
+                </Button>
+                <Button variant="subtle" radius="xl" h={48} onClick={() => setForgot(false)}>
+                  I know my current one
+                </Button>
+              </Stack>
+            ) : (
+              <>
+                <ChangePinForm submit={changeKnownPin} />
+                {signInOn && (
+                  <Button variant="subtle" radius="xl" h={48} onClick={() => setForgot(true)}>
+                    Forgot it? Set a new one with this phone
+                  </Button>
+                )}
+              </>
+            )}
+          </Stack>
+        </Paper>
+        <Stack gap="sm" aria-label="This phone">
+          <Stack gap={2}>
+            <Text fw={500} size="md">
+              This phone
+            </Text>
+            <Text size="sm" c="dimmed">
+              Optional. Each works only on the phone where you turn it on. Keep your PIN: it gets you back in if you
+              lose the phone.
+            </Text>
+          </Stack>
+          {(signInSupported || moneySupported) && !(signInOn && moneyOn) && (
             <TextInput
               label="Name for this phone"
               value={label}
@@ -303,6 +375,7 @@ export default function AccountSecurity() {
             highlighted={turnOn === 'signin'}
             busy={busy === 'signin'}
             onTurnOn={turnOnSignIn}
+            extra={signInOn ? <DeviceGuardSwitch api={signInApi} surface="phone" reloadKey={panelKey} /> : undefined}
           />
           <SecurityFeature
             id="money"
@@ -322,66 +395,14 @@ export default function AccountSecurity() {
               </Text>
             }
           />
-          <Paper p="md" radius="md" withBorder>
-            <Stack gap="sm">
-              <Group gap="md" wrap="nowrap">
-                <ThemeIcon size={40} radius="xl" variant="light" color="credentis">
-                  <IconKey size={22} />
-                </ThemeIcon>
-                <Stack gap={2} style={{ flex: 1 }}>
-                  <Text fw={500}>Change your PIN or password</Text>
-                  <Text size="sm" c="dimmed">
-                    Choose a PIN or a password. Changing it signs you out on your other phones and browsers.
-                  </Text>
-                </Stack>
-              </Group>
-              <ChangePinForm submit={changeKnownPin} />
-            </Stack>
-          </Paper>
-          {signInSupported && (
-            <Paper p="md" radius="md" withBorder>
-              <Stack gap="sm">
-                <Group gap="md" wrap="nowrap">
-                  <ThemeIcon size={40} radius="xl" variant="light" color="credentis">
-                    <IconKey size={22} />
-                  </ThemeIcon>
-                  <Stack gap={2} style={{ flex: 1 }}>
-                    <Text fw={500}>Forgot your PIN or password?</Text>
-                    <Text size="sm" c="dimmed">
-                      A phone that already signs you in can set a new one. This is your {PRODUCT_NAME} PIN or
-                      password, not your phone&apos;s screen lock.
-                    </Text>
-                  </Stack>
-                </Group>
-                <SecretField
-                  choosing
-                  label="New PIN or password"
-                  value={newPin}
-                  onChange={(value) => {
-                    setNewPin(value)
-                    setConfirmation('')
-                  }}
-                />
-                <PasswordInput
-                  label="The same again"
-                  inputMode={/^\d*$/.test(newPin) ? 'numeric' : 'text'}
-                  autoComplete="new-password"
-                  value={confirmation}
-                  onChange={(event) => setConfirmation(event.currentTarget.value)}
-                />
-                <Button variant="light" radius="xl" h={48} loading={busy === 'pin'} onClick={() => void changePin()}>
-                  Set it with this phone
-                </Button>
-              </Stack>
-            </Paper>
-          )}
-          {error && <ErrorAlert message={error} />}
-          {message && (
-            <Text role="status" c="success">
-              {message}
-            </Text>
-          )}
-        </DeviceSecurityPanel>
+        </Stack>
+        {error && <ErrorAlert message={error} />}
+        {message && (
+          <Text role="status" c="success">
+            {message}
+          </Text>
+        )}
+        <DeviceSecurityPanel key={panelKey} load={load} remove={remove} />
       </Stack>
     </AppShellMobile>
   )

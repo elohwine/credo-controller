@@ -136,14 +136,52 @@ export class CredentisGuardService {
     return Boolean(row)
   }
 
+  /** The person's own "Require my phone at every sign-in" switch. Only meaningful with an enrolled login phone. */
+  public personalDeviceGuard(walletTenantId: string): boolean {
+    const row = DatabaseManager.getDatabase()
+      .prepare('SELECT require_device_signin AS on_ FROM ssi_users WHERE tenant_id = ?')
+      .get(walletTenantId) as { on_: number } | undefined
+    return Number(row?.on_ || 0) === 1 && this.hasLoginDevice(walletTenantId)
+  }
+
+  public setPersonalDeviceGuard(walletTenantId: string, on: boolean): boolean {
+    if (on && !this.hasLoginDevice(walletTenantId)) {
+      throw new StatusException('Turn on Sign in with this phone first, in the Android app.', 400)
+    }
+    DatabaseManager.getDatabase()
+      .prepare('UPDATE ssi_users SET require_device_signin = ?, updated_at = ? WHERE tenant_id = ?')
+      .run(on ? 1 : 0, new Date().toISOString(), walletTenantId)
+    void auditService.logAction({
+      tenantId: walletTenantId,
+      actionType: 'credentis_guard_personal',
+      resourceId: walletTenantId,
+      details: { requireDeviceSignIn: on },
+    })
+    return on
+  }
+
+  /** Device Guard is enforced when an organisation asks for G2/G3 or the person switched it on. */
+  public deviceGuardRequired(userId: string, walletTenantId: string): boolean {
+    return this.requiredLevelForUser(userId) !== 'G1' || this.personalDeviceGuard(walletTenantId)
+  }
+
+  /** Same rule when only the wallet is known (card sign-in). */
+  public deviceGuardRequiredForWallet(walletTenantId: string): boolean {
+    const row = DatabaseManager.getDatabase()
+      .prepare('SELECT id FROM ssi_users WHERE tenant_id = ? LIMIT 1')
+      .get(walletTenantId) as { id: string } | undefined
+    if (!row) return this.personalDeviceGuard(walletTenantId)
+    return this.deviceGuardRequired(row.id, walletTenantId)
+  }
+
   /**
-   * Build the second-factor challenge after PIN. G2/G3 always step up; G1 steps up when a login
-   * device is already enrolled (phoneSignIn). Recovery mode enables OTP when policy allows.
+   * Build the second-factor challenge after PIN. G2/G3 always step up; G1 steps up only when the
+   * person turned on "Require my phone at every sign-in". An enrolled phone alone is optional.
+   * Recovery mode enables OTP when policy allows.
    */
   public challengeAfterPin(input: {
     userId: string
     walletTenantId: string
-    phoneSignIn: boolean
     recovery?: boolean
   }): GuardChallengeSpec | null {
     const requiredLevel = this.requiredLevelForUser(input.userId)
@@ -167,10 +205,8 @@ export class CredentisGuardService {
       }
     }
 
-    if (requiredLevel === 'G1' && !input.phoneSignIn && !enrolled) return null
-
     const level: GuardLevel =
-      requiredLevel !== 'G1' ? requiredLevel : input.phoneSignIn || enrolled ? 'G2' : 'G1'
+      requiredLevel !== 'G1' ? requiredLevel : this.personalDeviceGuard(input.walletTenantId) ? 'G2' : 'G1'
     if (level === 'G1') return null
 
     const factors = factorsForLevel(level)

@@ -22,6 +22,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     office?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
+    const [busyKey, setBusyKey] = useState('');
     const [completedPause, setCompletedPause] = useState<string | null>(null);
     const [locating, setLocating] = useState('');
     const [error, setError] = useState('');
@@ -70,9 +71,11 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
     if (!isWorkerStep) return null;
     if (!canWork) return <Text size="sm" c="dimmed">The assigned worker continues this step from the portal or mobile app.</Text>;
 
-    const save = async (payload: () => Promise<Record<string, unknown>>, isHold = false) => {
+    const save = async (payload: () => Promise<Record<string, unknown>>, isHold = false, key = 'step') => {
+        if (busy) return;
         const evidenceTaskId = `evidence-send:${pauseReason}:${Date.now()}`;
         setBusy(true);
+        setBusyKey(key);
         setError('');
         taskProgress.start({
             id: evidenceTaskId,
@@ -104,6 +107,7 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
             await Promise.resolve(onRefresh());
             taskProgress.end(evidenceTaskId);
             setBusy(false);
+            setBusyKey('');
         }
     };
 
@@ -245,18 +249,18 @@ export default function WorkerJobSteps({ pauseReason, canWork, held, safetyHold,
                     </Group>
                     <LiveJobPhoto requireLocation={phase !== 'receipt'} onCapture={(photo) => setPhotos((current) => [...current, photo])} />
                     <Textarea label="Notes (optional)" value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
-                    <Button disabled={held || photos.length === 0} loading={busy} onClick={() => void save(async () => {
+                    <Button disabled={held || photos.length === 0 || (busy && busyKey !== 'photos')} loading={busy && busyKey === 'photos'} onClick={() => void save(async () => {
                         const [primary, ...attachments] = photos;
                         if (!primary) throw new Error('Take a live photo first.');
                         return fieldEvidenceResumePayload({ ...primary, notes, attachments }, phase);
-                    })}>Save {phase} photo{photos.length > 1 ? 's' : ''}</Button>
+                    }, false, 'photos')}>Save {phase} photo{photos.length > 1 ? 's' : ''}</Button>
                 </>}
                 {phase === 'receipt' && <>
                     {purchaseReceipts.length > 0 && <>
                         {purchaseReceipts.map((receipt, index) => <Text size="sm" key={index}>{purchaseReceiptLine(receipt)}</Text>)}
-                        <Button variant="light" loading={busy} disabled={held} onClick={() => void save(async () => ({ phase, usePurchaseReceipts: true }))}>Use the purchase receipts ({purchaseReceipts.length})</Button>
+                        <Button variant="light" loading={busy && busyKey === 'receipts'} disabled={held || (busy && busyKey !== 'receipts')} onClick={() => void save(async () => ({ phase, usePurchaseReceipts: true }), false, 'receipts')}>Use the purchase receipts ({purchaseReceipts.length})</Button>
                     </>}
-                    <Button variant="light" color="gray" loading={busy} disabled={held} onClick={() => void save(async () => ({ phase, noReceipt: true }))}>No materials bought - carry on</Button>
+                    <Button variant="light" color="gray" loading={busy && busyKey === 'noReceipt'} disabled={held || (busy && busyKey !== 'noReceipt')} onClick={() => void save(async () => ({ phase, noReceipt: true }), false, 'noReceipt')}>No materials bought - carry on</Button>
                 </>}
             </>}
         </Stack>;

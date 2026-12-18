@@ -10,6 +10,7 @@ import {
   PasswordInput,
   PinInput,
   Stack,
+  Switch,
   Text,
   TextInput,
   ThemeIcon,
@@ -20,6 +21,8 @@ import {
   IconCircleCheck,
   IconCircleDashed,
   IconDeviceMobile,
+  IconFingerprint,
+  IconLock,
   IconShieldCheck,
   IconShieldLock,
 } from '@tabler/icons-react'
@@ -39,7 +42,138 @@ export interface SecurityStatus {
   hasEmail?: boolean
   phoneSignIn: boolean
   moneyConfirm?: boolean
+  /** They turned on "Require my phone at every sign-in". */
+  deviceGuardPersonal?: boolean
+  /** An organisation they are in requires their phone at sign-in; the switch is locked on. */
+  deviceGuardByOrg?: boolean
   handlesMoney?: boolean
+}
+
+/** Calls for "Require my phone at every sign-in", made with the person's own session. */
+export interface DeviceGuardApi {
+  status: () => Promise<SecurityStatus>
+  setDeviceGuard: (on: boolean) => Promise<SecurityStatus>
+}
+
+/**
+ * "Require my phone at every sign-in". Off by default: the phone is then an optional, faster way in.
+ * Locked on when an organisation requires it; disabled until a phone signs this person in.
+ */
+export function DeviceGuardSwitch({
+  api,
+  surface,
+  reloadKey,
+}: {
+  api: DeviceGuardApi
+  surface: 'phone' | 'web'
+  /** Change it to read the status again (for example after turning on sign-in with this phone). */
+  reloadKey?: unknown
+}) {
+  const [status, setStatus] = useState<SecurityStatus | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    api
+      .status()
+      .then((value) => {
+        if (live) setStatus(value)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [api, reloadKey])
+
+  const byOrg = Boolean(status?.deviceGuardByOrg)
+  const hasPhone = Boolean(status?.phoneSignIn)
+  const checked = byOrg || Boolean(status?.deviceGuardPersonal)
+  const description = byOrg
+    ? 'Your organisation requires it.'
+    : !hasPhone
+      ? surface === 'phone'
+        ? 'Turn on Sign in with this phone first.'
+        : `Turn on Sign in with this phone in the ${PRODUCT_NAME} Android app first.`
+      : 'When off, your phone is an optional way to sign in.'
+
+  const change = async (on: boolean) => {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      setStatus(await api.setDeviceGuard(on))
+    } catch (err) {
+      setError(errorText(err, 'Could not change it'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Stack gap="xs">
+      <Switch
+        size="md"
+        label="Require my phone at every sign-in"
+        description={description}
+        checked={checked}
+        disabled={!status || byOrg || !hasPhone || saving}
+        onChange={(event) => void change(event.currentTarget.checked)}
+        styles={{ body: { minHeight: 48, alignItems: 'center' } }}
+      />
+      {error && (
+        <Alert color="danger" variant="light" icon={<IconAlertCircle size={16} />}>
+          {error}
+        </Alert>
+      )}
+    </Stack>
+  )
+}
+
+/**
+ * The website's view of the phone protections: read-only status and the switch. Phones turn them
+ * on in the Android app; a browser has no device key.
+ */
+export function PhoneProtections({ api }: { api: DeviceGuardApi }) {
+  const [status, setStatus] = useState<SecurityStatus | null>(null)
+  useEffect(() => {
+    api.status().then(setStatus).catch(() => undefined)
+  }, [api])
+  const rows = [
+    { title: 'Sign in with your phone', on: Boolean(status?.phoneSignIn), icon: <IconLock size={22} /> },
+    ...(status?.handlesMoney || status?.moneyConfirm
+      ? [{ title: 'Confirm money with your fingerprint', on: Boolean(status?.moneyConfirm), icon: <IconFingerprint size={22} /> }]
+      : []),
+  ]
+  return (
+    <Stack gap="sm" aria-label="Your phone">
+      <Stack gap={2}>
+        <Text fw={500} size="md">
+          Your phone
+        </Text>
+        <Text size="sm" c="dimmed">
+          Turn these on in the {PRODUCT_NAME} Android app, in Settings, Sign-in and security. On this website you sign in
+          with your phone by scanning the code.
+        </Text>
+      </Stack>
+      {rows.map((row) => (
+        <Group key={row.title} gap="md" wrap="nowrap" mih={56}>
+          <ThemeIcon size={40} radius="xl" variant="light" color={row.on ? 'success' : 'gray'}>
+            {row.icon}
+          </ThemeIcon>
+          <Text fw={500} size="sm" style={{ flex: 1 }}>
+            {row.title}
+          </Text>
+          {status && (
+            <Badge variant="light" color={row.on ? 'success' : 'gray'} radius="sm">
+              {row.on ? 'On' : 'Off'}
+            </Badge>
+          )}
+        </Group>
+      ))}
+      <DeviceGuardSwitch api={api} surface="web" />
+    </Stack>
+  )
 }
 
 export type SecurityStep = 'pin' | 'phoneSignIn' | 'moneyConfirm'
@@ -70,16 +204,16 @@ const REMINDER_COPY: Record<SecurityStep, { done: string; open: string; phone: s
     action: 'Change PIN',
   },
   phoneSignIn: {
-    done: 'Device Guard on this phone',
-    open: 'Turn on Device Guard',
+    done: 'Sign in with your phone',
+    open: 'Sign in with your phone',
     phone:
-      'Fingerprint or face unlocks this phone’s sign-in key (Credentis Guard). The biometric never leaves the phone.',
-    web: `Turn on Device Guard in the ${PRODUCT_NAME} Android app under Settings, Security. Then scan the code here to sign in without your PIN.`,
+      'Optional: use your fingerprint, face or screen lock instead of typing your PIN. The fingerprint never leaves the phone.',
+    web: `Optional: turn it on in the ${PRODUCT_NAME} Android app, in Settings, Sign-in and security. Then scan the code here to sign in without your PIN.`,
     action: 'Turn on',
   },
   moneyConfirm: {
-    done: 'Device Guard for money',
-    open: 'Confirm money with Device Guard',
+    done: 'Fingerprint for money',
+    open: 'Confirm money with your fingerprint',
     phone: 'Someone who only knows your PIN cannot release, pay out or record money.',
     web: `Someone who only knows your PIN cannot release, pay out or record money. Turn it on in the ${PRODUCT_NAME} Android app.`,
     action: 'Turn on',
@@ -368,8 +502,7 @@ export function SignInMethods({
           How you sign in
         </Text>
         <Text size="sm" c="dimmed">
-          Sign in with your phone number or your email, and your {secretWord}. Only you can add or change these, from
-          here. Your organisation cannot.
+          Your phone number or your email, with your {secretWord}.
         </Text>
       </Stack>
       {loadError && (

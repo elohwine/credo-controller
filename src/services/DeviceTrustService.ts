@@ -261,6 +261,12 @@ export class DeviceTrustService {
       db.prepare('DELETE FROM device_login_approvals WHERE device_key_id = ?').run(deviceKeyId)
       db.prepare('DELETE FROM device_login_challenges WHERE device_key_id = ?').run(deviceKeyId)
       db.prepare('UPDATE ssi_users SET session_version = session_version + 1 WHERE tenant_id = ?').run(walletTenantId)
+      // Without a sign-in phone, "Require my phone at every sign-in" cannot hold; enrolling again starts it off.
+      db.prepare(
+        `UPDATE ssi_users SET require_device_signin = 0
+          WHERE tenant_id = ? AND NOT EXISTS (
+            SELECT 1 FROM device_keys WHERE wallet_tenant_id = ? AND key_usage = 'login' AND revoked_at IS NULL)`,
+      ).run(walletTenantId, walletTenantId)
     })()
   }
 
