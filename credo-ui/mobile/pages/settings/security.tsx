@@ -87,7 +87,7 @@ function SecurityFeature({
               <Text fw={500} size="md">
                 {title}
               </Text>
-              <Badge variant="light" color={on ? 'success' : 'gray'} radius="sm">
+              <Badge variant="light" color={on ? 'success' : 'gray'} radius="sm" style={{ flexShrink: 0 }}>
                 {on ? 'On' : 'Off'}
               </Badge>
             </Group>
