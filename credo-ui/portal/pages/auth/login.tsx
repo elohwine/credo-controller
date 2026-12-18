@@ -38,8 +38,9 @@ type LoginAction = 'pin' | 'recover' | 'phone' | 'otpSend' | 'otpVerify' | 'otpR
 /** A phone or tablet browser: the app opens on this device, so its button comes first. */
 function isPhoneBrowser(): boolean {
   if (typeof window === 'undefined') return false
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches === true
-  return coarse && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '')
+  if ((navigator as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile === true) return true
+  if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '')) return true
+  return window.matchMedia?.('(any-pointer: coarse)').matches === true && window.innerWidth <= 900
 }
 
 /** Only a path inside this site; anything else (another site, `//host`) opens Inbox, the same first screen as the phone. */
@@ -516,7 +517,16 @@ export default function LoginPage() {
                 <QRCode value={link} size={200} />
               </Paper>
             )
-            if (!phoneBrowser) return qr
+            if (!phoneBrowser) {
+              return (
+                <Stack w="100%" gap="sm" align="center">
+                  {qr}
+                  <Button variant="subtle" component="a" href={link}>
+                    Open the {PRODUCT_NAME} app on this device
+                  </Button>
+                </Stack>
+              )
+            }
             return (
               <Stack w="100%" gap="sm" align="center">
                 <Button fullWidth component="a" href={link}>

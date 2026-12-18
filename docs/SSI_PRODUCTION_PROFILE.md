@@ -272,7 +272,7 @@ Proprietary MFA product surface (not passkeys, not primary SMS/TOTP):
 
 Org policy: `GET/PATCH /api/organizations/{id}/credentis-guard`. Enrolling a login device revokes other login keys and bumps `session_version`. Partner Sign in with Credentis returns an `assurance` receipt (`level`, `factors`, `deviceKeyHash`). Biometrics are never uploaded. The same rule holds for wallet-card sign-in (`loginWithVC`): the enrolled phone must sign the nonce only when the org asks for G2/G3 or the person's switch is on. `GET /api/wallet/auth/security-status` reports `deviceGuardPersonal` and `deviceGuardByOrg`.
 
-Where the person is (2026-12-18). A browser has no device key, so on the website Guard is always "the phone approves": on a computer the dialog shows only the QR code to scan with the phone; on a phone browser it shows **Open the app** first (the `credentis://device-login` link) with **Show QR code instead**. The wallet returns to the browser by itself after approving. Laptop biometrics (passkeys / WebAuthn on the computer) are the next Guard step and are not built.
+Where the person is (2026-12-18). A browser has no device key, so on the website Guard is always "the phone approves": on a computer the dialog shows the QR code first (with a subtle **Open the app on this device** link as a fallback); on a phone browser it shows **Open the app** first (the `credentis://device-login` link) with **Show QR code instead**. The wallet returns to the browser by itself after approving. Laptop biometrics (passkeys / WebAuthn on the computer) are the next Guard step and are not built.
 
 ### A shared ledger, if one is added
 
