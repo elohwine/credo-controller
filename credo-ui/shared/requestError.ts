@@ -9,6 +9,15 @@ function isLocalError(err: any): boolean {
   return !!err && !err.response && !err.request && !err.isAxiosError && err.code !== 'ECONNABORTED' && !!err.message
 }
 
+/** A plain-language 503 message from the API (e.g. a missing server setting) that the user/admin can act on. */
+function isPlainServerNotice(message: string): boolean {
+  if (!message || message.length > 200 || /[\r\n<>]/.test(message)) return false
+  if (/\b(internal|exception|stack|sqlite|econn|enoent|enotfound|bad gateway|service unavailable|gateway timeout)\b/i.test(message)) {
+    return false
+  }
+  return true
+}
+
 /** `reading`: the request only loaded something, so there are no entries to keep. */
 export function friendlyRequestError(err: any, fallback = 'Something went wrong. Try again.', options: { reading?: boolean } = {}): string {
   if (isLocalError(err)) return String(err.message)
@@ -24,6 +33,7 @@ export function friendlyRequestError(err: any, fallback = 'Something went wrong.
   }
   if (status === 413) return 'That is too large to send. Use a smaller photo or fewer photos.'
   if (status >= 500) {
+    if (status === 503 && isPlainServerNotice(serverMessage)) return serverMessage
     return status === 502 || status === 503 || status === 504
       ? 'The server is not reachable right now. Your entries are kept; try again in a moment.'
       : 'The server hit a problem saving this. Your entries are kept; try again.'

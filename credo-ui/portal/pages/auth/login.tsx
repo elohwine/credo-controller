@@ -71,6 +71,7 @@ export default function LoginPage() {
   const [otpLoading, setOtpLoading] = useState(false)
   const walletAttempt = useRef(0)
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pollNow = useRef<(() => void) | null>(null)
   const [authChecked, setAuthChecked] = useState(false)
 
   useEffect(
@@ -80,6 +81,19 @@ export default function LoginPage() {
     },
     [],
   )
+
+  // On a phone the browser tab is frozen while the wallet app approves; check at once on return.
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === 'visible') pollNow.current?.()
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('focus', resume)
+    return () => {
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('focus', resume)
+    }
+  }, [])
 
   const [form, setForm] = useState({
     identifier: '',
@@ -305,17 +319,20 @@ export default function LoginPage() {
 
   // Poll for SSI login verification
   const pollForVerification = async (loginId: string, pollToken: string, attempt: number, identifier?: string) => {
-    const maxAttempts = 150 // 5 minutes at 2s intervals, the sign-in lifetime
-    let attempts = 0
+    const deadline = Date.now() + 5 * 60 * 1000 // the sign-in lifetime
+    let inFlight = false
 
     const poll = async () => {
-      if (attempt !== walletAttempt.current) return
-      if (attempts >= maxAttempts) {
+      if (attempt !== walletAttempt.current || inFlight) return
+      if (pollTimer.current) clearTimeout(pollTimer.current)
+      if (Date.now() > deadline) {
+        pollNow.current = null
         setError('Login timed out. Please try again.')
         setSsiModalOpen(false)
         return
       }
 
+      inFlight = true
       try {
         const response = await axios.get(
           `${holderBackend}/api/wallet/auth/login-wallet/${encodeURIComponent(loginId)}`,
@@ -324,24 +341,31 @@ export default function LoginPage() {
         if (attempt !== walletAttempt.current) return
 
         if (response.data.status === 'verified') {
+          pollNow.current = null
           completeLogin(response.data, identifier || pendingSecondFactor?.identifier)
           return
         }
       } catch (err: any) {
         if (attempt !== walletAttempt.current) return
-        // A rejected, used or expired sign-in will not recover by polling.
-        setError(
-          signInMissingCardMessage(
-            err.response?.data?.details || err.response?.data?.message || 'Phone sign-in failed. Please try again.',
-          ),
-        )
-        return
+        const status = Number(err.response?.status || 0)
+        // A rejected, used or expired sign-in will not recover by polling; a dropped connection will.
+        if (status && status < 500 && status !== 429) {
+          pollNow.current = null
+          setError(
+            signInMissingCardMessage(
+              err.response?.data?.details || err.response?.data?.message || 'Phone sign-in failed. Please try again.',
+            ),
+          )
+          return
+        }
+      } finally {
+        inFlight = false
       }
 
-      attempts++
       pollTimer.current = setTimeout(poll, 2000)
     }
 
+    pollNow.current = () => void poll()
     poll()
   }
 

@@ -13,9 +13,16 @@ describe('request feedback', () => {
     expect(isRetryableRequestError(error)).toBe(true)
   })
 
-  it.each([500, 502, 503, 504])('maps server failure %i to plain words and permits retry', (status) => {
+  it.each([500, 502, 503, 504])('maps opaque server failure %i to plain words and permits retry', (status) => {
     const error = { response: { status, data: { message: 'Internal implementation details' } } }
     expect(friendlyRequestError(error)).not.toContain('Internal implementation details')
+    expect(isRetryableRequestError(error)).toBe(true)
+  })
+
+  it('keeps plain actionable 503 notices instead of claiming the server is unreachable', () => {
+    const msg = 'Android signing-certificate verification is not configured.'
+    const error = { response: { status: 503, data: { message: msg } } }
+    expect(friendlyRequestError(error)).toBe(msg)
     expect(isRetryableRequestError(error)).toBe(true)
   })
 

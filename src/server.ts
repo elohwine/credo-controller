@@ -385,6 +385,13 @@ export const setupServer = async (agent: Agent, config: ServerConfig, apiKey?: s
     agent?.config?.logger?.warn?.(`Jobs mailbox polling failed to start: ${msg}`)
   }
 
+  const androidCertDigest = (process.env.ANDROID_APP_CERT_SHA256 || '').replace(/:/g, '').toLowerCase()
+  if (!/^[a-f0-9]{64}$/.test(androidCertDigest)) {
+    agent?.config?.logger?.warn?.(
+      'ANDROID_APP_CERT_SHA256 is not set (or invalid); Device Guard Android enrollment will return 503 until configured.',
+    )
+  }
+
   // await otelSDK.start()
   // agent.config.logger.info('OpenTelemetry SDK started')
 

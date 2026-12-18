@@ -6,6 +6,16 @@ import { completeDeviceAuthorization, loginDevices, prepareDeviceAuthorization, 
 import ErrorAlert from '@/components/shared/ErrorAlert'
 import { friendlyRequestError } from '@/lib/requestError'
 
+/** Hand the screen back to the browser tab that opened this request (Android only). */
+async function backToBrowser(): Promise<void> {
+  try {
+    const { App } = await import('@capacitor/app')
+    await App.minimizeApp()
+  } catch {
+    /* Not on Android: the person switches back themselves. */
+  }
+}
+
 export default function DeviceLoginApproval() {
   const router = useRouter()
   const [walletId, setWalletId] = useState<string | null>(null)
@@ -43,6 +53,7 @@ export default function DeviceLoginApproval() {
       const result = await completeDeviceAuthorization(challenge)
       if (!result.presented) throw new Error('The wallet did not confirm this request.')
       setDone(true)
+      window.setTimeout(() => void backToBrowser(), 800)
     } catch (error) {
       setChallenge(null)
       setError(friendlyRequestError(error, 'Sign-in was not approved. Open a new request to try again.'))
@@ -55,7 +66,10 @@ export default function DeviceLoginApproval() {
       <Paper className="login-content" p="lg">
         <Stack gap="lg">
           <Title order={1} size="h2">{done ? 'Sign-in approved' : 'Approve a website sign-in'}</Title>
-          {done ? <Text>Return to the browser where you started. You can close this screen.</Text> : <>
+          {done ? <>
+            <Text>Return to the browser where you started. The website continues by itself.</Text>
+            <Button size="lg" radius="xl" fullWidth onClick={() => void backToBrowser()}>Back to the website</Button>
+          </> : <>
             <Text>Only approve a request you started yourself. Your device screen lock protects access to your {PRODUCT_NAME} account.</Text>
             {accounts.length > 1 && <Select<string> label="Your enrolled account" data={accounts} value={walletId} onChange={setWalletId} allowDeselect={false} />}
             {!accounts.length && <Text>First sign in with your PIN in the Android app, accept your {editionStaffCardSignsIn() ? 'staff card' : 'identity card'}, then turn on sign-in with this phone in Settings, Sign-in and security.</Text>}
